@@ -1862,7 +1862,11 @@ function ctrlTargetText(sw){
   return t('ctrl.targetAll');
 }
 function ctrlLastCmd(sw){
+  // A zero time serializes as 0001-01-01 (Go's time.Time has no omitempty
+  // for structs); that is "never", not a real command.
   if(!sw.last_command_at) return t('ctrl.neverCmd');
+  const d = new Date(sw.last_command_at);
+  if(isNaN(d.getTime()) || d.getFullYear() < 1970) return t('ctrl.neverCmd');
   return t('ctrl.lastCmd') + ' · ' + esc(sw.last_command_source || '') + ' · ' + fmtDateTime(sw.last_command_at);
 }
 function switchRowHtml(sw, compact){

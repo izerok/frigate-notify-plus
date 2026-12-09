@@ -27,8 +27,10 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math/big"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -63,8 +65,10 @@ type identity struct {
 	SetupID string `json:"setup_id"` // 4 chars from 0-9A-Z
 }
 
-// Status is the GET /api/v1/controls/homekit response.
-type Status struct {
+// BridgeStatus is the GET /api/v1/controls/homekit response. Named
+// BridgeStatus (not Status) so huma's OpenAPI schema registry does not
+// collide with models.Status.
+type BridgeStatus struct {
 	HomekitEnabled  bool   `json:"homekit_enabled"`
 	ServerRunning   bool   `json:"server_running"`
 	RestartRequired bool   `json:"restart_required"`
@@ -162,7 +166,9 @@ func (s *Service) Start() error {
 	s.mu.Unlock()
 
 	go func() {
-		if err := server.ListenAndServe(ctx); err != nil && err != context.Canceled {
+		// http.ErrServerClosed is the normal stop path (context cancel
+		// closes the listener); only genuine errors are recorded.
+		if err := server.ListenAndServe(ctx); err != nil && err != context.Canceled && !errors.Is(err, http.ErrServerClosed) {
 			s.mu.Lock()
 			s.lastErr = err
 			s.running = false
@@ -234,10 +240,10 @@ func (s *Service) NoteRename() {
 }
 
 // Status snapshots the bridge state for the API/console.
-func (s *Service) Status() Status {
+func (s *Service) Status() BridgeStatus {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	st := Status{
+	st := BridgeStatus{
 		HomekitEnabled:  s.enabled,
 		ServerRunning:   s.running,
 		RestartRequired: s.restartRequired,

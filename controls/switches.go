@@ -120,7 +120,7 @@ var (
 	// (storeLoaded), so unit tests that never load the store cannot create
 	// a switches.json next to their working directory.
 	switches = map[string]switchRow{
-		"global": {Type: TypeGlobal, Target: Target{Kind: TargetAll}, Enabled: true, UpdatedAt: time.Now(), AID: aidGlobal},
+		"global": {Name: "全局通知", Type: TypeGlobal, Target: Target{Kind: TargetAll}, Enabled: true, UpdatedAt: time.Now(), AID: aidGlobal},
 	}
 	storeLoaded     bool
 	nextCameraAID   uint64 = aidCameraFirst
@@ -498,7 +498,7 @@ func LoadSwitches() {
 		}
 		swMu.Lock()
 		switches = map[string]switchRow{
-			"global": {Type: TypeGlobal, Target: Target{Kind: TargetAll}, Enabled: true, UpdatedAt: time.Now(), AID: aidGlobal},
+			"global": {Name: "全局通知", Type: TypeGlobal, Target: Target{Kind: TargetAll}, Enabled: true, UpdatedAt: time.Now(), AID: aidGlobal},
 		}
 		nextCameraAID = aidCameraFirst
 		nextCustomAID = aidCustomFirst
@@ -513,7 +513,7 @@ func LoadSwitches() {
 		log.Warn().Err(err).Msg("Unable to parse switches file, starting with defaults")
 		swMu.Lock()
 		switches = map[string]switchRow{
-			"global": {Type: TypeGlobal, Target: Target{Kind: TargetAll}, Enabled: true, UpdatedAt: time.Now(), AID: aidGlobal},
+			"global": {Name: "全局通知", Type: TypeGlobal, Target: Target{Kind: TargetAll}, Enabled: true, UpdatedAt: time.Now(), AID: aidGlobal},
 		}
 		nextCameraAID = aidCameraFirst
 		nextCustomAID = aidCustomFirst
@@ -526,10 +526,26 @@ func LoadSwitches() {
 		file.Switches = map[string]switchRow{}
 	}
 	if _, ok := file.Switches["global"]; !ok {
-		file.Switches["global"] = switchRow{Type: TypeGlobal, Target: Target{Kind: TargetAll}, Enabled: true, UpdatedAt: time.Now(), AID: aidGlobal}
+		file.Switches["global"] = switchRow{Name: "全局通知", Type: TypeGlobal, Target: Target{Kind: TargetAll}, Enabled: true, UpdatedAt: time.Now(), AID: aidGlobal}
+	}
+	changed := false
+	// Backfill display names for rows persisted without one (files
+	// written before the global row carried a name).
+	for slug, row := range file.Switches {
+		if row.Name != "" {
+			continue
+		}
+		if row.Type == TypeGlobal {
+			row.Name = "全局通知"
+		} else if row.Type == TypeCamera {
+			row.Name = strings.TrimPrefix(slug, "camera_")
+		}
+		if row.Name != "" {
+			file.Switches[slug] = row
+			changed = true
+		}
 	}
 	// Backfill aids for rows that lack one (hand-edited files).
-	changed := false
 	for slug, row := range file.Switches {
 		if row.AID != 0 {
 			continue

@@ -165,41 +165,45 @@ func GetControlsMQTT(ctx context.Context, input *struct{}) (*ControlsMQTTOutput,
 	return resp, nil
 }
 
+// HomeKitStatusOutput is the HAP bridge status as a JSON body. The status
+// must ride in Body: a bare *homekit.BridgeStatus return would make huma
+// treat the fields as response headers and answer 204 No Content.
+type HomeKitStatusOutput struct {
+	Body homekit.BridgeStatus
+}
+
 // GetControlsHomeKit reports the embedded HAP bridge (12 fields per the
 // v0.1.3 plan §4).
-func GetControlsHomeKit(ctx context.Context, input *struct{}) (*homekit.Status, error) {
+func GetControlsHomeKit(ctx context.Context, input *struct{}) (*HomeKitStatusOutput, error) {
 	if HomeKitService == nil {
 		return nil, huma.Error503ServiceUnavailable("HomeKit bridge is not running")
 	}
-	st := HomeKitService.Status()
-	return &st, nil
+	return &HomeKitStatusOutput{Body: HomeKitService.Status()}, nil
 }
 
 // PostHomeKitForgetPairings deletes every iPhone pairing and restarts the
 // bridge. The bridge identity (PIN/SetupId) is unchanged.
-func PostHomeKitForgetPairings(ctx context.Context, input *struct{}) (*homekit.Status, error) {
+func PostHomeKitForgetPairings(ctx context.Context, input *struct{}) (*HomeKitStatusOutput, error) {
 	if HomeKitService == nil {
 		return nil, huma.Error503ServiceUnavailable("HomeKit bridge is not running")
 	}
 	if err := HomeKitService.ForgetPairings(); err != nil {
 		return nil, huma.Error500InternalServerError(err.Error())
 	}
-	st := HomeKitService.Status()
-	return &st, nil
+	return &HomeKitStatusOutput{Body: HomeKitService.Status()}, nil
 }
 
 // PostHomeKitResetIdentity deletes the bridge identity and all pairings,
 // generates a fresh PIN/SetupId and restarts. Every iPhone must pair again
 // with the new setup code.
-func PostHomeKitResetIdentity(ctx context.Context, input *struct{}) (*homekit.Status, error) {
+func PostHomeKitResetIdentity(ctx context.Context, input *struct{}) (*HomeKitStatusOutput, error) {
 	if HomeKitService == nil {
 		return nil, huma.Error503ServiceUnavailable("HomeKit bridge is not running")
 	}
 	if err := HomeKitService.ResetIdentity(); err != nil {
 		return nil, huma.Error500InternalServerError(err.Error())
 	}
-	st := HomeKitService.Status()
-	return &st, nil
+	return &HomeKitStatusOutput{Body: HomeKitService.Status()}, nil
 }
 
 // PostControlsDemo publishes a set command to the broker through the same
