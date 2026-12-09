@@ -18,6 +18,7 @@ import (
 	"golang.org/x/text/language"
 
 	"github.com/izerok/frigate-notify-plus/config"
+	"github.com/izerok/frigate-notify-plus/controls"
 	"github.com/izerok/frigate-notify-plus/models"
 	"github.com/izerok/frigate-notify-plus/util"
 )
@@ -144,6 +145,28 @@ func sendAlert(events []models.Event, opts sendOptions) {
 	}
 	if len(senders) == 0 {
 		return
+	}
+
+	// Control switches are the single source of truth for whether an alert
+	// may go out at all. This is the ONLY global gate in the send path:
+	// every entry point (MQTT events, audio-only reviews, GenAI updates,
+	// escalations, summaries) funnels through sendAlert, so a switch that
+	// is OFF cannot leak a notification through a side path. Test
+	// notifications intentionally bypass the switches.
+	if !opts.isTest {
+		// First sight of a camera creates its switch (default ON), so the
+		// per-camera list in the console always matches real traffic.
+		controls.EnsureCameraSwitch(events[0].Camera)
+		if !controls.GlobalEnabled() {
+			log.Info().Str("event_id", events[0].ID).Msg("Notification dropped - Global switch off")
+			RecordSwitchOffDrop(events[0], "全局通知已关闭")
+			return
+		}
+		if !controls.CameraEnabled(events[0].Camera) {
+			log.Info().Str("camera", events[0].Camera).Msg("Notification dropped - Camera switch off")
+			RecordSwitchOffDrop(events[0], "相机通知已关闭")
+			return
+		}
 	}
 
 	// Per-camera mute: drop the alert without consuming a cooldown or
@@ -354,7 +377,17 @@ func allAlertSenders() []alertSender {
 			}})
 		}
 	}
-	return senders
+	// Channel switches: a custom switch bound to one profile ("telegram#0")
+	// removes that profile from the sender list while it is OFF. The gate
+	// lives here, not in eligibleAlertSenders, so scheduled summaries (which
+	// call allAlertSenders directly) respect it too.
+	var kept []alertSender
+	for _, sender := range senders {
+		if controls.ChannelEnabled(sender.name, sender.index) {
+			kept = append(kept, sender)
+		}
+	}
+	return kept
 }
 
 // eligibleAlertSenders applies each profile's filters before reserving a cooldown.

@@ -1,0 +1,240 @@
+package apiv1
+
+import (
+	"context"
+	"net/http"
+
+	"github.com/danielgtaylor/huma/v2"
+	"github.com/rs/zerolog/log"
+	"github.com/skip2/go-qrcode"
+
+	"github.com/izerok/frigate-notify-plus/config"
+	"github.com/izerok/frigate-notify-plus/controls"
+	"github.com/izerok/frigate-notify-plus/events"
+	"github.com/izerok/frigate-notify-plus/homekit"
+)
+
+// HomeKitService is the embedded HAP bridge, wired by main.go. Handlers
+// that need it answer 503 while it is nil (it is only nil in tests that do
+// not start the bridge).
+var HomeKitService *homekit.Service
+
+type ControlsListOutput struct {
+	Body struct {
+		Switches []controls.Switch `json:"switches"`
+	}
+}
+
+type ControlOutput struct {
+	Body controls.Switch `json:"switch"`
+}
+
+type ControlSlugInput struct {
+	Slug string `path:"slug" doc:"Switch slug (global, camera_<id>, or a custom slug)"`
+}
+
+type ControlSetInput struct {
+	ControlSlugInput
+	Body struct {
+		Enabled bool   `json:"enabled" required:"true" doc:"Switch state"`
+		Source  string `json:"source,omitempty" doc:"Who flipped the switch (console, API, ...); unknown values read as API"`
+	}
+}
+
+type ControlCreateInput struct {
+	Body struct {
+		Name   string          `json:"name" required:"true" doc:"Display name"`
+		Slug   string          `json:"slug" required:"true" doc:"URL-safe slug ([a-z0-9_], 1-64 chars; 'global' and 'camera_*' are reserved)"`
+		Target controls.Target `json:"target" required:"true" doc:"What the switch controls: {kind: camera|all|channel, id: camera id / '' / provider#index}"`
+	}
+}
+
+type ControlRenameInput struct {
+	ControlSlugInput
+	Body struct {
+		Name string `json:"name" required:"true" doc:"New display name"`
+	}
+}
+
+type ControlsMQTTOutput struct {
+	Body struct {
+		Enabled         bool   `json:"mqtt_enabled"`
+		Connected       bool   `json:"connected"`
+		TopicPrefix     string `json:"topic_prefix"`
+		AvailableTopic  string `json:"available_topic"`
+		StateTopic      string `json:"state_topic"`
+		SetTopic        string `json:"set_topic"`
+		BrokerConnected bool   `json:"broker_connected"`
+	}
+}
+
+type ControlsDemoInput struct {
+	Body struct {
+		Slug    string `json:"slug" required:"true" doc:"Switch slug to command"`
+		Enabled bool   `json:"enabled" required:"true" doc:"State to publish to the set topic"`
+	}
+}
+
+type ControlsDemoOutput struct {
+	Body struct {
+		Published bool   `json:"published"`
+		Slug      string `json:"slug"`
+		Enabled   bool   `json:"enabled"`
+		Topic     string `json:"topic"`
+	}
+}
+
+// GetControls lists every control switch: the built-in global switch, one
+// per camera seen so far, and user-defined switches.
+func GetControls(ctx context.Context, input *struct{}) (*ControlsListOutput, error) {
+	log.Trace().Str("uri", V1_PREFIX+"/controls").Str("method", "GET").Msg("Received API request")
+	resp := &ControlsListOutput{}
+	resp.Body.Switches = controls.ListSwitches()
+	return resp, nil
+}
+
+// GetControl returns one switch by slug.
+func GetControl(ctx context.Context, input *ControlSlugInput) (*ControlOutput, error) {
+	sw, ok := controls.GetSwitch(input.Slug)
+	if !ok {
+		return nil, huma.Error404NotFound("unknown switch " + input.Slug)
+	}
+	return &ControlOutput{Body: sw}, nil
+}
+
+// PostControls creates a user-defined switch.
+func PostControls(ctx context.Context, input *ControlCreateInput) (*ControlOutput, error) {
+	sw, err := controls.CreateSwitch(input.Body.Name, input.Body.Slug, input.Body.Target)
+	if err != nil {
+		return nil, huma.Error422UnprocessableEntity(err.Error())
+	}
+	return &ControlOutput{Body: sw}, nil
+}
+
+// PostControlSet flips one switch. The source is recorded on the switch
+// (last_command_source); the console passes "控制台", direct API callers
+// omit it and read as "API". Every flip fans out to MQTT (retained state
+// echo) and HomeKit (accessory push) from the store.
+func PostControlSet(ctx context.Context, input *ControlSetInput) (*ControlOutput, error) {
+	sw, err := controls.SetSwitch(input.Slug, input.Body.Enabled, input.Body.Source)
+	if err != nil {
+		return nil, huma.Error404NotFound(err.Error())
+	}
+	return &ControlOutput{Body: sw}, nil
+}
+
+// DeleteControl removes a user-defined switch. Built-ins cannot be
+// deleted. The MQTT transport clears the switch's retained state and
+// unsubscribes its set topic via the store listener.
+func DeleteControl(ctx context.Context, input *ControlSlugInput) (*ControlOutput, error) {
+	sw, err := controls.DeleteSwitch(input.Slug)
+	if err != nil {
+		return nil, huma.Error422UnprocessableEntity(err.Error())
+	}
+	return &ControlOutput{Body: sw}, nil
+}
+
+// PostControlRename changes a custom switch's display name. The slug never
+// changes, so MQTT topics and the HomeKit accessory identity are stable.
+// The bridge is flagged for restart (the running server keeps the old
+// accessory name until then, and iOS may cache the old name even after).
+func PostControlRename(ctx context.Context, input *ControlRenameInput) (*ControlOutput, error) {
+	sw, err := controls.RenameSwitch(input.Slug, input.Body.Name)
+	if err != nil {
+		return nil, huma.Error422UnprocessableEntity(err.Error())
+	}
+	if HomeKitService != nil {
+		HomeKitService.NoteRename()
+	}
+	return &ControlOutput{Body: sw}, nil
+}
+
+// GetControlsMQTT reports the generic MQTT transport: whether it is
+// enabled (needs frigate.mqtt enabled), whether the shared client is
+// connected, and the topic shapes in use.
+func GetControlsMQTT(ctx context.Context, input *struct{}) (*ControlsMQTTOutput, error) {
+	enabled, connected, prefix := events.ControlMQTTStatus()
+	resp := &ControlsMQTTOutput{}
+	resp.Body.Enabled = enabled
+	resp.Body.Connected = connected
+	resp.Body.BrokerConnected = connected
+	resp.Body.TopicPrefix = prefix
+	resp.Body.AvailableTopic = prefix + "/available"
+	resp.Body.StateTopic = prefix + "/switch/<slug>/state"
+	resp.Body.SetTopic = prefix + "/switch/<slug>/set"
+	return resp, nil
+}
+
+// GetControlsHomeKit reports the embedded HAP bridge (12 fields per the
+// v0.1.3 plan §4).
+func GetControlsHomeKit(ctx context.Context, input *struct{}) (*homekit.Status, error) {
+	if HomeKitService == nil {
+		return nil, huma.Error503ServiceUnavailable("HomeKit bridge is not running")
+	}
+	st := HomeKitService.Status()
+	return &st, nil
+}
+
+// PostHomeKitForgetPairings deletes every iPhone pairing and restarts the
+// bridge. The bridge identity (PIN/SetupId) is unchanged.
+func PostHomeKitForgetPairings(ctx context.Context, input *struct{}) (*homekit.Status, error) {
+	if HomeKitService == nil {
+		return nil, huma.Error503ServiceUnavailable("HomeKit bridge is not running")
+	}
+	if err := HomeKitService.ForgetPairings(); err != nil {
+		return nil, huma.Error500InternalServerError(err.Error())
+	}
+	st := HomeKitService.Status()
+	return &st, nil
+}
+
+// PostHomeKitResetIdentity deletes the bridge identity and all pairings,
+// generates a fresh PIN/SetupId and restarts. Every iPhone must pair again
+// with the new setup code.
+func PostHomeKitResetIdentity(ctx context.Context, input *struct{}) (*homekit.Status, error) {
+	if HomeKitService == nil {
+		return nil, huma.Error503ServiceUnavailable("HomeKit bridge is not running")
+	}
+	if err := HomeKitService.ResetIdentity(); err != nil {
+		return nil, huma.Error500InternalServerError(err.Error())
+	}
+	st := HomeKitService.Status()
+	return &st, nil
+}
+
+// PostControlsDemo publishes a set command to the broker through the same
+// path any real MQTT client uses (non-retained). The broker delivers it
+// back through the subscription, so the console demo verifies the whole
+// round trip: publish -> set -> state echo. The switch's last_command_source
+// reads "模拟 MQTT".
+func PostControlsDemo(ctx context.Context, input *ControlsDemoInput) (*ControlsDemoOutput, error) {
+	if _, ok := controls.GetSwitch(input.Body.Slug); !ok {
+		return nil, huma.Error404NotFound("unknown switch " + input.Body.Slug)
+	}
+	if err := events.PublishSet(input.Body.Slug, input.Body.Enabled); err != nil {
+		return nil, huma.Error422UnprocessableEntity(err.Error())
+	}
+	resp := &ControlsDemoOutput{}
+	resp.Body.Published = true
+	resp.Body.Slug = input.Body.Slug
+	resp.Body.Enabled = input.Body.Enabled
+	resp.Body.Topic = config.ConfigData.Alerts.Controls.TopicPrefixOrDefault() + "/switch/" + input.Body.Slug + "/set"
+	return resp, nil
+}
+
+// GetHomeKitQR serves the pairing QR code as a PNG. Plain handler, not
+// huma: huma has no binary body type. Registered on the raw mux.
+func GetHomeKitQR(w http.ResponseWriter, r *http.Request) {
+	if HomeKitService == nil {
+		http.Error(w, "HomeKit bridge is not running", http.StatusServiceUnavailable)
+		return
+	}
+	png, err := qrcode.Encode(HomeKitService.Status().SetupURI, qrcode.Medium, 256)
+	if err != nil {
+		http.Error(w, "unable to render QR code: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "image/png")
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write(png)
+}

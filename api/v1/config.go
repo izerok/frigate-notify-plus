@@ -118,6 +118,13 @@ func reloadCfg(newconfig config.Config, skipSave bool, skipBackup bool) {
 	// point where a config becomes live, so a save that failed validation
 	// never reaches here and leaves the previous proxy untouched.
 	config.ApplyProxyRuntime()
+	// The HomeKit bridge follows alerts.controls.homekit_enabled: a config
+	// PUT starts or stops it without a restart. The MQTT transport needs
+	// no hook here: reloadCfg disconnects and reconnects the shared MQTT
+	// client below, and the new Will/subscriptions apply on reconnect.
+	if HomeKitService != nil {
+		HomeKitService.SetEnabled(config.ConfigData.Alerts.Controls.HomeKitEnabled())
+	}
 	if !skipSave {
 		config.Save(skipBackup)
 	}

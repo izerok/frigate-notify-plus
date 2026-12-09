@@ -1,0 +1,164 @@
+# Control Switches
+
+Control switches decide whether a notification may go out at all. There are
+three kinds, and one store — `switches.json` next to `config.yml` — is the
+single source of truth for all of them. The console, the REST API, MQTT and
+HomeKit all read and write that store, so a flip in any one place shows up
+everywhere else. A restart restores the last state (before v0.1.3 the global
+switch was memory-only and reset to ON).
+
+| Switch | Slug | What it controls |
+|---|---|---|
+| Global | `global` | Every notification. This is what the topbar pill and `POST /api/v1/notif_state` flip. |
+| Per-camera | `camera_<id>` | One camera, e.g. `camera_front_door`. Created on first sight of the camera (default ON). A camera Frigate no longer reports has its switch pruned when the console fetches Frigate metadata. |
+| Custom | your slug | Bound to one camera, to all cameras, or to one channel profile (`telegram#0`). Created in the console or via `POST /api/v1/controls`. |
+
+A switch that is OFF drops the alert before cooldown, hourly cap and
+delivery, and the drop is recorded in history ("全局通知已关闭" /
+"相机通知已关闭"). The drop consumes nothing: no cooldown, no cap, no
+`LastNotification` stamp. Test notifications intentionally bypass the
+switches. A channel switch bound to `telegram#0` removes that one profile
+from the sender list while it is OFF; the other profiles keep working.
+
+## MQTT (generic, no discovery)
+
+Switch state is published on the same MQTT connection the app already uses
+for Frigate events (same ClientID — a second connection would kick the
+first off the broker). The topic prefix defaults to
+`frigate-notify-plus` (`alerts.controls.topic_prefix`).
+
+| Topic | Retained | QoS | Payload |
+|---|---|---|---|
+| `<prefix>/switch/<slug>/state` | yes | 1 | `ON` / `OFF` |
+| `<prefix>/switch/<slug>/set` | **no** | 1 | `ON` / `OFF` |
+| `<prefix>/available` | yes | 1 | `online` / `offline` (last-will) |
+
+Rules of the contract:
+
+- State is retained, commands are never retained.
+- `set` and `state` are separate topics; a `set` is only ever answered by a
+  state echo, never by writing the `set` topic back.
+- Payloads are absolute `ON`/`OFF`, never `TOGGLE`. Anything else — and
+  empty payloads (the retained-state delete marker) — is ignored.
+- Every accepted `set` is echoed as retained state, normally within 500 ms.
+- On (re)connect the app republishes the birth message (`online`), every
+  retained state and re-subscribes to every `set` topic (paho does not
+  re-subscribe by itself). Graceful shutdown sends retained `offline`; an
+  abnormal disconnect is covered by the last-will.
+- Deleting a switch clears its retained state (empty retained payload) and
+  drops its `set` subscription. Accessory/switch ids are never reused.
+- This is a generic contract for any MQTT client. There is no Home
+  Assistant discovery in v0.1.3; configure the switch by hand. Example
+  (manual MQTT switch, no discovery):
+
+```yaml
+switch:
+  - platform: mqtt
+    name: "Instant notify"
+    state_topic: "frigate-notify-plus/switch/instant_notify/state"
+    command_topic: "frigate-notify-plus/switch/instant_notify/set"
+    availability_topic: "frigate-notify-plus/available"
+    payload_on: "ON"
+    payload_off: "OFF"
+    state_on: "ON"
+    state_off: "OFF"
+```
+
+```sh
+# Watch a switch (retained state arrives immediately):
+mosquitto_sub -h <broker> -t 'frigate-notify-plus/switch/global/state' -v
+# Flip it like any client would:
+mosquitto_pub -h <broker> -t 'frigate-notify-plus/switch/global/set' -m OFF
+```
+
+WebAPI polling mode has no MQTT client, so the controls page reports
+"MQTT 未启用" and the demo refuses to run until MQTT is enabled in the
+Frigate settings. Note that Frigate's own `frigate/notifications/set|state`
+is a different layer: Frigate decides whether events are pushed at all,
+this service decides whether received events are sent to channels.
+
+## HomeKit (native, no Home Assistant)
+
+The app embeds a HomeKit (HAP) bridge — `brutella/hap` v0.0.35 — so an
+iPhone pairs directly with the app. No Home Assistant, no HomeKit Bridge
+plugin, no hub needed for local control (a home hub — Apple TV, HomePod
+or a resident iPad — is still needed for remote access and automations).
+
+- One bridge, "Frigate Notify", plus one Switch accessory per control
+  switch, on port **51826**.
+- Pairing state lives in `<data-dir>/homekit` (the HAP store) plus
+  `identity.json` in the same directory (PIN + SetupId).
+- The PIN (8 digits) and SetupId are randomly generated on first run and
+  persisted. There is no default PIN. The console shows the QR code
+  (`X-HM://` URI) and the setup code; the QR is also served at
+  `/api/v1/controls/homekit/qr.png`.
+- First pairing shows an "Uncertified Accessory" warning — tap "Add
+  Anyway". No MFi certification is needed for non-commercial open-source
+  use, and there is no "Works with Apple Home" badge.
+
+### Pairing
+
+1. Open the iPhone Home app, tap + → Add Accessory.
+2. Scan the QR code on the controls page, or tap "I Don't Have a Code"
+   and enter the setup code manually.
+3. The switches appear in Home — tap to toggle. The console cannot
+   confirm pairing by itself; if nothing appears, check the phone is on
+   the same LAN as the app.
+
+### After pairing
+
+- Toggling a switch in the Home app flips the same store, so MQTT state
+  and the console follow immediately (and the other way round).
+- Adding or removing a switch restarts only the HAP server (a few
+  seconds); pairing is unaffected. The console says so on the controls
+  page.
+- Renaming a switch does not restart the bridge, and iOS may keep showing
+  the old name — it caches accessory names.
+- **Forget all pairings** deletes every iPhone pairing and restarts the
+  bridge; the bridge identity (PIN/SetupId) is unchanged, so the same
+  setup code works again.
+- **Reset bridge identity** deletes the identity and all pairings,
+  generates a fresh PIN/SetupId and restarts. The bridge appears as a
+  brand-new accessory: every iPhone must pair again with the new code.
+
+## Console
+
+`#/config/controls` (settings directory, 11 cards) holds the MQTT status
+bar, the HomeKit pairing card, the switch list, a new-switch form and an
+MQTT demo. The demo really publishes a `set` through the broker — the
+same path a Home Assistant client uses — and waits for the state echo
+before reporting success; if no echo arrives it says so instead of
+showing a green check. The dashboard right rail carries a switch widget,
+and the dashboard and controls pages poll every 5 seconds.
+
+## API
+
+| Endpoint | Description |
+|---|---|
+| `GET /api/v1/controls` | List all switches |
+| `POST /api/v1/controls` | Create a custom switch `{name, slug, target:{kind, id}}` |
+| `GET /api/v1/controls/<slug>` | One switch |
+| `POST /api/v1/controls/<slug>/set` | Flip a switch `{enabled, source?}` |
+| `DELETE /api/v1/controls/<slug>` | Delete a custom switch |
+| `POST /api/v1/controls/<slug>/rename` | Rename a custom switch `{name}` |
+| `GET /api/v1/controls/mqtt` | MQTT transport status + topic shapes |
+| `GET /api/v1/controls/homekit` | HAP bridge status (12 fields incl. `setup_uri`, `setup_code`, `paired`, `paired_count`) |
+| `POST /api/v1/controls/homekit/forget-pairings` | Forget all pairings, restart bridge |
+| `POST /api/v1/controls/homekit/reset-identity` | New identity + PIN, restart bridge |
+| `POST /api/v1/controls/demo` | Publish a `set` through the broker (simulated MQTT client) |
+| `GET /api/v1/controls/homekit/qr.png` | Pairing QR code (PNG) |
+| `GET/POST /api/v1/notif_state` | The global switch's alias (unchanged path, now persisted) |
+
+`last_command_source` on a switch is one of `MQTT`, `HomeKit`, `控制台`,
+`API` (and `模拟 MQTT`, reserved). A demo flip round-trips through the
+broker, so it is honestly recorded as `MQTT`.
+
+## Config
+
+```yaml
+alerts:
+  controls:
+    mqtt_enabled: true        # publish switch state to MQTT (needs frigate.mqtt enabled)
+    topic_prefix: frigate-notify-plus
+    homekit_enabled: true     # run the built-in HomeKit bridge on :51826
+```

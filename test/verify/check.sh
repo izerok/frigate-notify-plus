@@ -412,4 +412,154 @@ curl -fsS -X PUT -H 'Content-Type: application/json' --data @/tmp/config-put.jso
 sleep 3
 echo "proxy config restored"
 
+echo "== controls phase (1): switch list + transports =="
+curl -fsS $API/api/v1/controls > /tmp/controls.json
+python3 - <<'EOF'
+import json
+d = json.load(open('/tmp/controls.json'))
+slugs = {s["slug"]: s for s in d["switches"]}
+assert "global" in slugs, slugs
+assert slugs["global"]["enabled"] is True, slugs["global"]
+assert slugs["global"]["aid"] == 2, slugs["global"]
+assert "camera_front_door" in slugs, slugs  # created on first sight of the camera
+assert slugs["camera_front_door"]["type"] == "camera", slugs["camera_front_door"]
+assert slugs["camera_front_door"]["aid"] == 10, slugs["camera_front_door"]
+print("controls list ok:", sorted(slugs))
+EOF
+curl -fsS $API/api/v1/controls/mqtt | python3 -c "
+import json,sys
+d = json.load(sys.stdin)
+assert d['mqtt_enabled'] is True, d
+assert d['connected'] is True, d
+assert d['topic_prefix'] == 'frigate-notify-plus', d
+assert d['state_topic'] == 'frigate-notify-plus/switch/<slug>/state', d
+print('controls mqtt status ok:', d)
+"
+curl -fsS $API/api/v1/controls/homekit > /tmp/homekit.json
+python3 - <<'EOF'
+import json, re
+d = json.load(open('/tmp/homekit.json'))
+assert d["homekit_enabled"] is True, d
+assert d["server_running"] is True, d
+assert d["port"] == 51826, d
+assert d["bridge_name"] == "Frigate Notify", d
+assert d["paired"] is False, d
+assert d["paired_count"] == 0, d
+assert d["accessory_count"] >= 2, d
+assert d["setup_uri"].startswith("X-HM://"), d
+assert re.fullmatch(r"\d{3}-\d{2}-\d{3}", d["setup_code"]), d["setup_code"]
+print("homekit status ok:", {k: d[k] for k in ("server_running", "setup_code", "accessory_count")})
+EOF
+curl -fsS $API/api/v1/controls/homekit/qr.png -o /tmp/hk-qr.png
+python3 -c "
+d = open('/tmp/hk-qr.png', 'rb').read()
+assert d[:8] == b'\x89PNG\r\n\x1a\n', d[:8]
+print('homekit QR ok:', len(d), 'bytes PNG')
+"
+
+echo "== controls phase (2): custom switch CRUD + MQTT round trip =="
+curl -fsS -X POST -H 'Content-Type: application/json' -d '{"name":"Verify Demo","slug":"verify-demo","target":{"kind":"all","id":""}}' $API/api/v1/controls -o /tmp/ctrl-created.json -w '%{http_code}' | grep -q '^201$'
+python3 - <<'EOF'
+import json
+d = json.load(open('/tmp/ctrl-created.json'))["switch"]
+assert d["slug"] == "verify-demo" and d["aid"] == 100 and d["enabled"] is True, d
+print("custom switch created ok:", d)
+EOF
+# Retained state for the new switch must already be on the broker.
+state=$(python3 test/verify/mqtt_probe.py sub frigate-notify-plus/switch/verify-demo/state 10)
+[ "$state" = "ON" ] || { echo "FAIL: retained state for verify-demo is '$state', want ON"; exit 1; }
+echo "retained state ON ok"
+# A real MQTT client flips it via the set topic (never retained).
+python3 test/verify/mqtt_probe.py pub frigate-notify-plus/switch/verify-demo/set OFF
+for _ in $(seq 1 20); do
+  enabled=$(curl -fsS $API/api/v1/controls/verify-demo | python3 -c "import json,sys; print(json.load(sys.stdin)['switch']['enabled'])")
+  [ "$enabled" = "False" ] && break
+  sleep 1
+done
+[ "$enabled" = "False" ] || { echo "FAIL: MQTT set OFF did not flip verify-demo"; exit 1; }
+curl -fsS $API/api/v1/controls/verify-demo | python3 -c "
+import json,sys
+d = json.load(sys.stdin)['switch']
+assert d['last_command_source'] == 'MQTT', d
+print('mqtt set round trip ok, source:', d['last_command_source'])
+"
+state=$(python3 test/verify/mqtt_probe.py sub frigate-notify-plus/switch/verify-demo/state 10)
+[ "$state" = "OFF" ] || { echo "FAIL: retained state after MQTT set is '$state', want OFF"; exit 1; }
+echo "state echo OFF ok"
+# API flip back on.
+curl -fsS -X POST -H 'Content-Type: application/json' -d '{"enabled":true}' $API/api/v1/controls/verify-demo/set | python3 -c "
+import json,sys
+d = json.load(sys.stdin)['switch']
+assert d['enabled'] is True and d['last_command_source'] == 'API', d
+print('api set ok, source:', d['last_command_source'])
+"
+# Demo endpoint: publishes a set through the broker like any real client,
+# so the flip is honestly recorded as MQTT (the broker round-trips it).
+curl -fsS -X POST -H 'Content-Type: application/json' -d '{"slug":"verify-demo","enabled":false}' $API/api/v1/controls/demo | python3 -c "
+import json,sys
+d = json.load(sys.stdin)
+assert d['published'] is True and d['topic'] == 'frigate-notify-plus/switch/verify-demo/set', d
+print('demo publish ok:', d)
+"
+for _ in $(seq 1 20); do
+  src=$(curl -fsS $API/api/v1/controls/verify-demo | python3 -c "import json,sys; d=json.load(sys.stdin)['switch']; print(str(d['enabled'])+'/'+d.get('last_command_source',''))")
+  [ "$src" = "False/MQTT" ] && break
+  sleep 1
+done
+[ "$src" = "False/MQTT" ] || { echo "FAIL: demo set did not round-trip (got $src)"; exit 1; }
+echo "demo round trip ok: $src"
+# Rename, then delete: retained state must be cleared from the broker.
+curl -fsS -X POST -H 'Content-Type: application/json' -d '{"name":"Verify Renamed"}' $API/api/v1/controls/verify-demo/rename | python3 -c "
+import json,sys
+d = json.load(sys.stdin)['switch']
+assert d['name'] == 'Verify Renamed' and d['slug'] == 'verify-demo', d
+print('rename ok:', d['name'])
+"
+curl -fsS -X DELETE $API/api/v1/controls/verify-demo | grep -q '"slug":"verify-demo"'
+code=$(curl -s -o /dev/null -w '%{http_code}' $API/api/v1/controls/verify-demo)
+[ "$code" = "404" ] || { echo "FAIL: deleted switch still answers ($code)"; exit 1; }
+if python3 test/verify/mqtt_probe.py sub frigate-notify-plus/switch/verify-demo/state 8; then
+  echo "FAIL: retained state for deleted switch still on the broker"
+  exit 1
+fi
+echo "delete ok: switch gone, retained state cleared"
+
+echo "== controls phase (3): global switch gate =="
+n_before=$(wc -l < /tmp/webhook-posts.jsonl)
+curl -fsS -X POST -H 'Content-Type: application/json' -d '{"enabled":false,"source":"控制台"}' $API/api/v1/controls/global/set | python3 -c "
+import json,sys
+d = json.load(sys.stdin)['switch']
+assert d['enabled'] is False and d['last_command_source'] == '控制台', d
+print('global OFF ok, source:', d['last_command_source'])
+"
+python3 test/verify/publish_mqtt.py genai
+sleep 12
+n=$(wc -l < /tmp/webhook-posts.jsonl)
+[ "$n" -eq "$n_before" ] || { echo "FAIL: alert leaked with global switch OFF (posts $n, want $n_before)"; exit 1; }
+curl -fsS $API/api/v1/history > /tmp/history.json
+python3 - <<'EOF'
+import json
+h = json.load(open('/tmp/history.json'))["history"]
+assert h, h
+assert h[0]["ok"] is False and "全局通知已关闭" in h[0].get("detail", ""), h[0]
+print("global-off drop history ok:", h[0]["detail"])
+EOF
+# notif_state is the global alias: it must read OFF now, and flipping it
+# back ON through the alias must restore delivery.
+curl -fsS $API/api/v1/notif_state | python3 -c "import json,sys; assert json.load(sys.stdin)['enabled'] is False; print('notif_state alias reads OFF ok')"
+curl -fsS -X POST -H 'Content-Type: application/json' -d '{"enabled":true}' $API/api/v1/notif_state | grep -q '"enabled":true'
+curl -fsS $API/api/v1/controls/global | python3 -c "import json,sys; assert json.load(sys.stdin)['switch']['enabled'] is True; print('notif_state alias set ON ok')"
+publish_genai_expect $((n_before + 1))
+echo "global gate ok: blocked while OFF, delivered after ON"
+
+echo "== controls phase (4): switch persistence =="
+if [ -n "${DATA_DIR:-}" ]; then
+  test -f "$DATA_DIR/switches.json" || { echo "FAIL: no switches.json in data dir"; exit 1; }
+  grep -q '"global"' "$DATA_DIR/switches.json" || { echo "FAIL: switches.json lacks the global switch"; exit 1; }
+  grep -q 'camera_front_door' "$DATA_DIR/switches.json" || { echo "FAIL: switches.json lacks the camera switch"; exit 1; }
+  echo "switches.json ok in $DATA_DIR"
+else
+  echo "DATA_DIR unset, skipping switches.json assertions"
+fi
+
 echo "ALL CHECKS PASSED"

@@ -9,6 +9,7 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"github.com/izerok/frigate-notify-plus/config"
+	"github.com/izerok/frigate-notify-plus/controls"
 	"github.com/izerok/frigate-notify-plus/models"
 	"github.com/izerok/frigate-notify-plus/util"
 )
@@ -293,6 +294,14 @@ func summaryEvent(summary string, windowStart time.Time) models.Event {
 // history as one entry whose detail names the kind (label). Returns the
 // provider names it was sent to.
 func dispatchSummary(event models.Event, targets []models.RoutingTarget, label string) []string {
+	// Summaries bypass sendAlert (they carry no snapshot and no cooldown),
+	// so the global switch gate lives here directly. The hourly cap still
+	// applies below; the drop is recorded like any other summary outcome.
+	if !controls.GlobalEnabled() {
+		log.Info().Str("summary", label).Msg("Summary dropped - Global switch off")
+		RecordScheduledSummary(event, nil, label+" · 全局通知已关闭")
+		return nil
+	}
 	senders := allAlertSenders()
 	if len(targets) > 0 {
 		wanted := make(map[notifMeta]bool)

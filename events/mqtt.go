@@ -37,6 +37,12 @@ func SubscribeMQTT() {
 	opts.SetOrderMatters(false)
 	opts.SetConnectionLostHandler(connectionLostHandler)
 	opts.SetOnConnectHandler(connectHandler)
+	// Control switches: last-will availability. The Will is only set when
+	// the controls transport is enabled; the birth message ("online") is
+	// published from connectHandler on every (re)connect.
+	if config.ConfigData.Frigate.MQTT.Enabled && config.ConfigData.Alerts.Controls.MQTTEnabled() {
+		opts.SetWill(controlsPrefix()+"/available", "offline", 1, true)
+	}
 	if config.ConfigData.Frigate.MQTT.Username != "" && config.ConfigData.Frigate.MQTT.Password != "" {
 		opts.SetUsername(config.ConfigData.Frigate.MQTT.Username)
 		opts.SetPassword(config.ConfigData.Frigate.MQTT.Password)
@@ -115,6 +121,11 @@ func connectHandler(client mqtt.Client) {
 	} else {
 		log.Info().Msgf("Subscribed to MQTT topic: %s", mqtt_tracked_object_topic)
 	}
+
+	// Control switches: paho does not re-subscribe after a reconnect, so
+	// the birth message, every retained state and every set subscription
+	// are republished here on every (re)connect.
+	onControlsConnected(client)
 }
 
 // handleMQTTMsg processes incoming MQTT messages depending on topic

@@ -31,6 +31,9 @@ func RunAPIServer(webuiFS fs.FS) error {
 
 	apiv1.Registerv1Routes(api)
 
+	// HomeKit pairing QR code (plain handler: huma has no binary body type).
+	router.HandleFunc("/api/v1/controls/homekit/qr.png", apiv1.GetHomeKitQR)
+
 	// Raw YAML config endpoints (plain handlers: huma has no YAML body type).
 	router.HandleFunc("/api/v1/config/yaml", func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {

@@ -18,8 +18,11 @@ import (
 	"gopkg.in/natefinch/lumberjack.v2"
 
 	"github.com/izerok/frigate-notify-plus/api"
+	apiv1 "github.com/izerok/frigate-notify-plus/api/v1"
 	"github.com/izerok/frigate-notify-plus/config"
+	"github.com/izerok/frigate-notify-plus/controls"
 	"github.com/izerok/frigate-notify-plus/events"
+	"github.com/izerok/frigate-notify-plus/homekit"
 	"github.com/izerok/frigate-notify-plus/notifier"
 	"github.com/izerok/frigate-notify-plus/util"
 )
@@ -151,6 +154,23 @@ func main() {
 	// the call must not fail there, and ConfigFile is set by now.
 	notifier.LoadMutes()
 
+	// Load control switches (switches.json next to the config file). The
+	// store is the single source of truth for the global, per-camera and
+	// custom switches; a missing file starts with the global switch ON.
+	controls.LoadSwitches()
+
+	// HomeKit bridge: pairing state lives in <data-dir>/homekit (or next
+	// to the config file in legacy mode without a data directory). The
+	// service is created now and started below, once the config is known.
+	homekitDir := config.DataDir
+	if homekitDir == "" {
+		homekitDir = filepath.Dir(config.ConfigFile)
+	}
+	hkSvc := homekit.New(homekitDir)
+	apiv1.HomeKitService = hkSvc
+	defer hkSvc.Stop()
+	events.InitControlsMQTT()
+
 	setupMode := false
 	if len(errs) > 0 {
 		// First run without a config file: start in setup mode instead of
@@ -243,6 +263,12 @@ func main() {
 		}
 	}
 
+	// Start the HomeKit bridge (if enabled in config). It runs alongside
+	// the API server and the MQTT client; a config PUT toggles it through
+	// reloadCfg. In setup mode it starts with just the global switch and
+	// picks camera switches up as they appear.
+	hkSvc.SetEnabled(config.ConfigData.Alerts.Controls.HomeKitEnabled())
+
 	// In setup mode there is no event source configured yet: serve the
 	// API + Web UI and wait until the user finishes the setup (or stops us).
 	if setupMode {
@@ -273,6 +299,11 @@ func main() {
 		sig := make(chan os.Signal, 1)
 		signal.Notify(sig, os.Interrupt)
 		<-sig
+		// Graceful shutdown: tell MQTT consumers we are going away
+		// (retained offline) before the client disconnects. An abnormal
+		// disconnect (SIGTERM from docker stop, crash) is covered by the
+		// last-will instead.
+		events.PublishControlsOffline()
 	}
 
 }
