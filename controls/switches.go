@@ -59,7 +59,35 @@ const (
 	// created or deleted): the HomeKit bridge must be rebuilt to pick the
 	// new accessory list up, and MQTT retained state must be cleaned up.
 	ChangeStructure
+	// ChangeRename is a name change of a switch (aid and slug unchanged).
+	// HomeKit must push the new name to the accessory live, v0.1.4.
+	ChangeRename
 )
+
+// HKSyncState is the per-switch HomeKit sync state (v0.1.4, in-memory only
+// — switches.json is unchanged). It is set by the HomeKit transport as
+// structure/rename changes are synced live; it is never persisted, so a
+// restart starts every switch at pending until the bridge rebuilds.
+type HKSyncState string
+
+const (
+	// HKSyncPending: not yet synced to HomeKit (bridge down, or the
+	// switch was created before the bridge started).
+	HKSyncPending HKSyncState = "pending"
+	// HKSyncSyncing: a live sync is in flight.
+	HKSyncSyncing HKSyncState = "syncing"
+	// HKSyncSynced: the switch is live in the HomeKit bridge.
+	HKSyncSynced HKSyncState = "synced"
+	// HKSyncFailed: the last live sync failed (hk_sync_error explains).
+	HKSyncFailed HKSyncState = "failed"
+)
+
+// hkSyncRow is one in-memory HomeKit sync state.
+type hkSyncRow struct {
+	state    HKSyncState
+	err      string
+	syncedAt time.Time
+}
 
 // Target is what a custom switch controls.
 type Target struct {
@@ -78,6 +106,10 @@ type Switch struct {
 	LastCommandAt     time.Time `json:"last_command_at,omitempty"`
 	LastCommandSource string    `json:"last_command_source,omitempty"`
 	AID               uint64    `json:"aid"`
+	// HomeKit sync state (v0.1.4, in-memory only — never persisted).
+	HKSync      HKSyncState `json:"hk_sync"`
+	HKSyncError string      `json:"hk_sync_error,omitempty"`
+	HKSyncedAt  *time.Time  `json:"hk_synced_at,omitempty"`
 }
 
 // switchRow is the persisted form of one switch (the slug is the map key).
@@ -126,6 +158,11 @@ var (
 	nextCameraAID   uint64 = aidCameraFirst
 	nextCustomAID   uint64 = aidCustomFirst
 	changeListeners []func(sw Switch, kind ChangeKind, source string)
+	// hkMu guards hkSync. It is a separate lock from swMu and is never
+	// held while swMu is taken (toSwitch reads it while swMu is held, so
+	// the order is always swMu -> hkMu, never the reverse).
+	hkMu   sync.RWMutex
+	hkSync = map[string]hkSyncRow{}
 )
 
 var slugRe = regexp.MustCompile(`^[a-z0-9_]{1,64}$`)
@@ -173,12 +210,62 @@ func notifyListeners(sw Switch, kind ChangeKind, source string) {
 	}
 }
 
+// SetHKSync records one switch's HomeKit sync state. Called by the
+// HomeKit transport as it syncs structure/rename changes live; the state
+// is in-memory only and resets to pending on restart.
+func SetHKSync(slug string, state HKSyncState, errMsg string) {
+	hkMu.Lock()
+	row := hkSyncRow{state: state, err: errMsg}
+	if state == HKSyncSynced {
+		now := time.Now()
+		row.syncedAt = now
+	}
+	hkSync[slug] = row
+	hkMu.Unlock()
+}
+
+// HKSyncFor returns one switch's HomeKit sync state; unknown slugs read
+// as pending (nothing synced yet).
+func HKSyncFor(slug string) (HKSyncState, string, *time.Time) {
+	hkMu.RLock()
+	defer hkMu.RUnlock()
+	row, ok := hkSync[slug]
+	if !ok {
+		return HKSyncPending, "", nil
+	}
+	var at *time.Time
+	if !row.syncedAt.IsZero() {
+		t := row.syncedAt
+		at = &t
+	}
+	return row.state, row.err, at
+}
+
+// deleteHKSync drops one switch's sync row (used after a delete: the
+// delete response already carries the final sync result, and the row
+// would otherwise linger for a slug that no longer exists).
+func deleteHKSync(slug string) {
+	hkMu.Lock()
+	delete(hkSync, slug)
+	hkMu.Unlock()
+}
+
+// refreshSync re-reads the in-memory HomeKit sync state into sw. Mutators
+// call it after notifyListeners returns, because the transports update the
+// sync state synchronously inside the notification, so the API response
+// already carries the final sync result.
+func refreshSync(sw *Switch) {
+	st, errMsg, at := HKSyncFor(sw.Slug)
+	sw.HKSync, sw.HKSyncError, sw.HKSyncedAt = st, errMsg, at
+}
+
 func toSwitch(slug string, row switchRow) Switch {
+	st, errMsg, at := HKSyncFor(slug)
 	return Switch{
 		Slug: slug, Name: row.Name, Type: row.Type, Target: row.Target,
 		Enabled: row.Enabled, UpdatedAt: row.UpdatedAt,
 		LastCommandAt: row.LastCommandAt, LastCommandSource: row.LastCommandSource,
-		AID: row.AID,
+		AID: row.AID, HKSync: st, HKSyncError: errMsg, HKSyncedAt: at,
 	}
 }
 
@@ -294,6 +381,10 @@ func SetSwitch(slug string, enabled bool, source string) (Switch, error) {
 	}
 	if changed {
 		notifyListeners(sw, ChangeState, source)
+		// A state flip can self-heal a missing accessory (the HomeKit
+		// listener adds it live), so the response carries the sync state
+		// the flip ended in.
+		refreshSync(&sw)
 	}
 	return sw, nil
 }
@@ -367,6 +458,7 @@ func CreateSwitch(name, slug string, target Target) (Switch, error) {
 
 	saveSwitches()
 	notifyListeners(sw, ChangeStructure, SourceConsole)
+	refreshSync(&sw)
 	return sw, nil
 }
 
@@ -390,12 +482,18 @@ func DeleteSwitch(slug string) (Switch, error) {
 
 	saveSwitches()
 	notifyListeners(sw, ChangeStructure, SourceConsole)
+	// The response carries the final sync result; the row itself is
+	// dropped so a deleted slug leaves no state behind.
+	refreshSync(&sw)
+	deleteHKSync(slug)
 	return sw, nil
 }
 
 // RenameSwitch changes a custom switch's display name. The slug never
 // changes, so MQTT topics and the HomeKit accessory identity are stable.
-// (HomeKit may keep showing the old name: iOS caches accessory names.)
+// The rename is fanned out as a ChangeRename event (v0.1.4): HomeKit
+// pushes the new name to the accessory live. iOS may still keep showing
+// the old name — it caches accessory names.
 func RenameSwitch(slug, name string) (Switch, error) {
 	if strings.TrimSpace(name) == "" {
 		return Switch{}, fmt.Errorf("name must not be empty")
@@ -418,6 +516,8 @@ func RenameSwitch(slug, name string) (Switch, error) {
 	swMu.Unlock()
 
 	saveSwitches()
+	notifyListeners(sw, ChangeRename, SourceConsole)
+	refreshSync(&sw)
 	return sw, nil
 }
 
@@ -486,6 +586,15 @@ func PruneCameraSwitches(known []string) []string {
 	return slugs
 }
 
+// clearHKSync drops every in-memory HomeKit sync state. A store reload
+// is a restart as far as the bridge is concerned: the bridge rebuilds
+// from the store and every switch starts at pending again.
+func clearHKSync() {
+	hkMu.Lock()
+	hkSync = map[string]hkSyncRow{}
+	hkMu.Unlock()
+}
+
 // LoadSwitches reads switches.json next to the config file. A missing file
 // starts with the global switch ON and is written out immediately; a
 // corrupt file warns and starts with defaults in memory (the file is left
@@ -504,6 +613,7 @@ func LoadSwitches() {
 		nextCustomAID = aidCustomFirst
 		storeLoaded = true
 		swMu.Unlock()
+		clearHKSync()
 		saveSwitches()
 		SyncGlobalStatus()
 		return
@@ -519,6 +629,7 @@ func LoadSwitches() {
 		nextCustomAID = aidCustomFirst
 		storeLoaded = true
 		swMu.Unlock()
+		clearHKSync()
 		SyncGlobalStatus()
 		return
 	}
@@ -579,6 +690,7 @@ func LoadSwitches() {
 	nextCustomAID = file.NextCustomAID
 	storeLoaded = true
 	swMu.Unlock()
+	clearHKSync()
 	if changed {
 		saveSwitches()
 	}

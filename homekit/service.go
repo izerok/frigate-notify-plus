@@ -8,17 +8,25 @@
 // on :51826. Pairing state lives in <data-dir>/homekit (hap FsStore) plus
 // identity.json (PIN + SetupId) in the same directory.
 //
+// v0.1.4: the app pins the izerok/hap fork instead (replace directive in
+// go.mod), which adds public AddAccessory/RemoveAccessory/
+// UpdateAccessoryName so switch changes sync live without a restart.
+//
 // Constraints the implementation must respect (all verified against the
 // pinned library, see the v0.1.3 plan §3):
-//   - The library has no dynamic add/remove API: adding or removing a
-//     switch restarts the HAP server only (pairing is unaffected).
+//   - The library has no dynamic add/remove API upstream, so the app pins
+//     the izerok/hap fork (v0.1.4, D2-1), which adds public AddAccessory /
+//     RemoveAccessory / UpdateAccessoryName. Create/delete/rename sync
+//     live without restarting the HAP server (pairing is unaffected);
+//     Restart() remains as the manual fallback.
 //   - Accessory ids are pre-assigned from the persisted switch aids
 //     (bridge=1, global=2, camera=10-99, custom=100+), so an accessory
 //     keeps its HAP identity across restarts.
 //   - Accessories are rebuilt FRESH from the switch store on every start.
 //     Reusing an accessory object across NewServer calls trips a bug in
-//     the pinned library (its TestConfigHash fails the same way): a
+//     the upstream library (its TestConfigHash fails the same way): a
 //     service added after the first NewServer call collides on iid 1.
+//     The fork fixes the iid allocator, but the fresh-rebuild rule stays.
 //   - SetValue does not fire OnValueRemoteUpdate, so pushing a state from
 //     the console/MQTT cannot echo-loop back into the store.
 package homekit
@@ -81,6 +89,13 @@ type BridgeStatus struct {
 	SetupCode       string `json:"setup_code"`
 	StorePath       string `json:"store_path"`
 	LastError       string `json:"last_error,omitempty"`
+	// v0.1.4: live-sync state. SyncState is idle | syncing | error for the
+	// bridge as a whole; SyncError is the last sync failure, if any.
+	// RestartState is idle normally and restarting while a manual
+	// Restart() is in flight (kept for the console's live status chip).
+	SyncState    string `json:"sync_state"`
+	SyncError    string `json:"sync_error,omitempty"`
+	RestartState string `json:"restart_state"`
 }
 
 // Service owns the embedded HAP server.
@@ -99,7 +114,10 @@ type Service struct {
 	restartPending  bool
 	lastErr         error
 	accessories     map[string]*accessory.Switch // slug -> live accessory
-	accessoryCount  int
+	// syncState/syncErr are the bridge-level live-sync state (v0.1.4):
+	// idle | syncing | error, plus the last sync failure.
+	syncState string
+	syncErr   string
 }
 
 // New creates the service for a data directory. It loads (or generates and
@@ -161,7 +179,6 @@ func (s *Service) Start() error {
 	s.server = server
 	s.cancel = cancel
 	s.accessories = bySlug
-	s.accessoryCount = len(switches)
 	s.restartRequired = false
 	s.mu.Unlock()
 
@@ -181,6 +198,8 @@ func (s *Service) Start() error {
 	s.running = true
 	s.lastErr = nil
 	s.mu.Unlock()
+	// A fresh build from the store is synced by definition.
+	markAllSync(controls.HKSyncSynced, "")
 	log.Info().Msgf("HomeKit bridge listening on :%d (%d switches)", Port, len(switches))
 	return nil
 }
@@ -197,12 +216,14 @@ func (s *Service) Stop() {
 	s.cancel = nil
 	s.server = nil
 	s.accessories = map[string]*accessory.Switch{}
-	s.accessoryCount = 0
 	s.running = false
 	s.mu.Unlock()
 	if cancel != nil {
 		cancel()
 	}
+	// Nothing is in the bridge any more; the next Start rebuilds and
+	// marks everything synced again.
+	markAllSync(controls.HKSyncPending, "")
 	log.Info().Msg("HomeKit bridge stopped")
 }
 
@@ -229,16 +250,6 @@ func (s *Service) Restart() error {
 	return nil
 }
 
-// NoteRename records that a switch was renamed. The running server keeps
-// the old accessory name until the next HAP restart, and iOS may keep
-// showing the old name even then (it caches accessory names), so the
-// console must say so.
-func (s *Service) NoteRename() {
-	s.mu.Lock()
-	s.restartRequired = true
-	s.mu.Unlock()
-}
-
 // Status snapshots the bridge state for the API/console.
 func (s *Service) Status() BridgeStatus {
 	s.mu.Lock()
@@ -252,7 +263,16 @@ func (s *Service) Status() BridgeStatus {
 		SetupURI:        SetupURI(s.id.SetupID, s.id.PIN),
 		SetupCode:       FormatPIN(s.id.PIN),
 		StorePath:       StoreDir(s.dataDir),
-		AccessoryCount:  s.accessoryCount,
+		AccessoryCount:  len(s.accessories),
+		SyncState:       s.syncState,
+		SyncError:       s.syncErr,
+		RestartState:    "idle",
+	}
+	if s.syncState == "" {
+		st.SyncState = "idle"
+	}
+	if s.restartPending {
+		st.RestartState = "restarting"
 	}
 	if s.server != nil {
 		st.Paired = s.server.IsPaired()
@@ -320,40 +340,247 @@ func (s *Service) ResetIdentity() error {
 	return s.Start()
 }
 
-// onSwitchChanged fans store changes into the running bridge. A state flip
-// pushes the value to the accessory (SetValue does not fire the remote
-// callback, so there is no echo loop). A structure change (create/delete)
-// restarts the HAP server only, with accessories rebuilt fresh.
+// onSwitchChanged fans store changes into the running bridge, live and
+// synchronously (v0.1.4, D1-A): the API response already carries the sync
+// result. A state flip pushes the value to the accessory (SetValue does
+// not fire the remote callback, so there is no echo loop). A structure
+// change (create/delete) adds or removes the accessory through the fork's
+// public API without restarting the HAP server. A rename pushes the new
+// name live. When the server is not running the switch is marked pending
+// and picked up by the next Start, which rebuilds from the store.
 func (s *Service) onSwitchChanged(sw controls.Switch, kind controls.ChangeKind, source string) {
-	s.mu.Lock()
-	running := s.running
-	acc, known := s.accessories[sw.Slug]
-	s.mu.Unlock()
 	switch kind {
 	case controls.ChangeState:
+		s.mu.Lock()
+		acc, known := s.accessories[sw.Slug]
+		running := s.running
+		s.mu.Unlock()
 		if known {
 			acc.Switch.On.SetValue(sw.Enabled)
 			return
 		}
-		// The running server has no accessory for this switch (it was
-		// created after the last restart and the restart has not run yet).
-		// Flag it instead of dropping the state silently.
-		s.mu.Lock()
-		s.restartRequired = true
-		s.mu.Unlock()
-	case controls.ChangeStructure:
-		if running {
-			go func() {
-				if err := s.Restart(); err != nil {
-					log.Error().Err(err).Msg("Unable to restart HomeKit bridge after switch change")
-				}
-			}()
-		} else {
+		if !running {
+			// The server is down and has no accessory for this switch.
+			// Flag it instead of dropping the state silently; the next
+			// Start rebuilds from the store.
 			s.mu.Lock()
 			s.restartRequired = true
 			s.mu.Unlock()
+			return
+		}
+		// The running server has no accessory for this switch (a create
+		// raced ahead of its sync, or the last sync failed). Add it live
+		// first, then push the state.
+		s.syncStructure(sw)
+		s.mu.Lock()
+		acc, known = s.accessories[sw.Slug]
+		s.mu.Unlock()
+		if known {
+			acc.Switch.On.SetValue(sw.Enabled)
+		}
+	case controls.ChangeStructure:
+		s.syncStructure(sw)
+	case controls.ChangeRename:
+		s.syncRename(sw)
+	}
+}
+
+// setBridgeSync records the bridge-level sync state (guarded by s.mu).
+func (s *Service) setBridgeSync(state, errMsg string) {
+	s.mu.Lock()
+	s.syncState = state
+	s.syncErr = errMsg
+	s.mu.Unlock()
+}
+
+// markAllSync sets the same HomeKit sync state on every switch in the
+// store (called after Start/Stop, when the whole bridge is rebuilt or
+// torn down).
+func markAllSync(state controls.HKSyncState, errMsg string) {
+	for _, sw := range controls.ListSwitches() {
+		controls.SetHKSync(sw.Slug, state, errMsg)
+	}
+}
+
+// syncStructure adds or removes one accessory live, without restarting
+// the HAP server. Whether the switch still exists in the store decides
+// the direction: present means add, absent means remove. The per-switch
+// sync state records the outcome; a failure leaves the row at failed with
+// the error, and the console's retry button can re-run it via Resync.
+func (s *Service) syncStructure(sw controls.Switch) {
+	s.mu.Lock()
+	running := s.running
+	server := s.server
+	s.mu.Unlock()
+	if !running || server == nil {
+		controls.SetHKSync(sw.Slug, controls.HKSyncPending, "")
+		return
+	}
+	s.setBridgeSync("syncing", "")
+	controls.SetHKSync(sw.Slug, controls.HKSyncSyncing, "")
+	_, exists := controls.GetSwitch(sw.Slug)
+	var err error
+	if exists {
+		err = s.addLiveAccessory(sw, server)
+	} else {
+		err = s.removeLiveAccessory(sw, server)
+	}
+	if err != nil {
+		controls.SetHKSync(sw.Slug, controls.HKSyncFailed, err.Error())
+		s.setBridgeSync("error", err.Error())
+		log.Error().Err(err).Str("switch", sw.Slug).Msg("HomeKit structure sync failed")
+		return
+	}
+	controls.SetHKSync(sw.Slug, controls.HKSyncSynced, "")
+	s.setBridgeSync("idle", "")
+}
+
+// syncRename pushes a new accessory name live. The fork's
+// UpdateAccessoryName always bumps the config version, because the
+// config hash strips characteristic values and a rename would otherwise
+// never change it.
+func (s *Service) syncRename(sw controls.Switch) {
+	s.mu.Lock()
+	running := s.running
+	server := s.server
+	s.mu.Unlock()
+	if !running || server == nil {
+		controls.SetHKSync(sw.Slug, controls.HKSyncPending, "")
+		return
+	}
+	s.setBridgeSync("syncing", "")
+	controls.SetHKSync(sw.Slug, controls.HKSyncSyncing, "")
+	if err := server.UpdateAccessoryName(sw.AID, sw.Name); err != nil {
+		controls.SetHKSync(sw.Slug, controls.HKSyncFailed, err.Error())
+		s.setBridgeSync("error", err.Error())
+		log.Error().Err(err).Str("switch", sw.Slug).Msg("HomeKit rename sync failed")
+		return
+	}
+	controls.SetHKSync(sw.Slug, controls.HKSyncSynced, "")
+	s.setBridgeSync("idle", "")
+}
+
+// addLiveAccessory registers one fresh accessory on the running server.
+// The whole check-add-record is done under s.mu so a concurrent state
+// flip cannot add the same accessory twice. Already present is a no-op.
+func (s *Service) addLiveAccessory(sw controls.Switch, server *hap.Server) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.accessories[sw.Slug]; ok {
+		return nil
+	}
+	acc := buildSwitchAccessory(sw)
+	if err := server.AddAccessory(acc.A); err != nil {
+		return err
+	}
+	s.accessories[sw.Slug] = acc
+	return nil
+}
+
+// removeLiveAccessory unregisters one accessory from the running server.
+// Already gone is a no-op.
+func (s *Service) removeLiveAccessory(sw controls.Switch, server *hap.Server) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.accessories[sw.Slug]; !ok {
+		return nil
+	}
+	if err := server.RemoveAccessory(sw.AID); err != nil {
+		return err
+	}
+	delete(s.accessories, sw.Slug)
+	return nil
+}
+
+// Resync reconciles the running bridge with the switch store: missing
+// accessories are added live, stale ones removed, current states
+// re-pushed, and the config version bumped so controllers re-fetch the
+// list. It is the self-service recovery for a failed sync (the console's
+// "重新同步 HomeKit" button). It returns an error only when the bridge is
+// not running; a per-row failure is recorded in that switch's sync state
+// and in the bridge sync state instead of failing the whole call.
+func (s *Service) Resync() error {
+	s.mu.Lock()
+	if !s.running || s.server == nil {
+		s.mu.Unlock()
+		return errors.New("HomeKit bridge is not running")
+	}
+	server := s.server
+	s.mu.Unlock()
+	s.setBridgeSync("syncing", "")
+	var firstErr error
+	for _, sw := range controls.ListSwitches() {
+		s.mu.Lock()
+		_, known := s.accessories[sw.Slug]
+		s.mu.Unlock()
+		if !known {
+			if err := s.addLiveAccessory(sw, server); err != nil {
+				controls.SetHKSync(sw.Slug, controls.HKSyncFailed, err.Error())
+				if firstErr == nil {
+					firstErr = err
+				}
+				continue
+			}
+			controls.SetHKSync(sw.Slug, controls.HKSyncSynced, "")
+		}
+		s.mu.Lock()
+		acc, ok := s.accessories[sw.Slug]
+		s.mu.Unlock()
+		if ok {
+			acc.Switch.On.SetValue(sw.Enabled)
 		}
 	}
+	// Remove accessories whose switch is gone from the store.
+	s.mu.Lock()
+	stale := []struct {
+		slug string
+		aid  uint64
+	}{}
+	for slug, acc := range s.accessories {
+		if _, ok := controls.GetSwitch(slug); !ok {
+			stale = append(stale, struct {
+				slug string
+				aid  uint64
+			}{slug, acc.A.Id})
+		}
+	}
+	s.mu.Unlock()
+	for _, st := range stale {
+		if err := s.removeLiveAccessory(controls.Switch{Slug: st.slug, AID: st.aid}, server); err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+		}
+	}
+	server.RefreshConfig()
+	if firstErr != nil {
+		s.setBridgeSync("error", firstErr.Error())
+		log.Error().Err(firstErr).Msg("HomeKit resync finished with failures")
+	} else {
+		s.setBridgeSync("idle", "")
+	}
+	return nil
+}
+
+// buildSwitchAccessory builds one fresh Switch accessory for a control
+// switch, with its HAP aid pre-assigned from the persisted switch aid and
+// the remote-update callback wired to the store. Used both by the full
+// rebuild in buildAccessories and by the live add in addLiveAccessory.
+func buildSwitchAccessory(sw controls.Switch) *accessory.Switch {
+	fw := config.Internal.AppVersion
+	acc := accessory.NewSwitch(accessory.Info{
+		Name: sw.Name, Manufacturer: "Frigate Notify Plus",
+		Model: "FNP-Switch", SerialNumber: "FNP-" + sw.Slug, Firmware: fw,
+	})
+	acc.A.Id = sw.AID
+	acc.Switch.On.SetValue(sw.Enabled)
+	slug := sw.Slug
+	acc.Switch.On.OnValueRemoteUpdate(func(v bool) {
+		if _, err := controls.SetSwitch(slug, v, controls.SourceHomeKit); err != nil {
+			log.Warn().Err(err).Str("switch", slug).Msg("HomeKit toggle for unknown switch")
+		}
+	})
+	return acc
 }
 
 // buildAccessories builds the bridge plus one fresh Switch accessory per
@@ -372,18 +599,7 @@ func buildAccessories() (*accessory.A, []*accessory.A, map[string]*accessory.Swi
 	bySlug := map[string]*accessory.Switch{}
 	var list []*accessory.A
 	for _, sw := range controls.ListSwitches() {
-		acc := accessory.NewSwitch(accessory.Info{
-			Name: sw.Name, Manufacturer: "Frigate Notify Plus",
-			Model: "FNP-Switch", SerialNumber: "FNP-" + sw.Slug, Firmware: fw,
-		})
-		acc.A.Id = sw.AID
-		acc.Switch.On.SetValue(sw.Enabled)
-		slug := sw.Slug
-		acc.Switch.On.OnValueRemoteUpdate(func(v bool) {
-			if _, err := controls.SetSwitch(slug, v, controls.SourceHomeKit); err != nil {
-				log.Warn().Err(err).Str("switch", slug).Msg("HomeKit toggle for unknown switch")
-			}
-		})
+		acc := buildSwitchAccessory(sw)
 		bySlug[sw.Slug] = acc
 		list = append(list, acc.A)
 	}

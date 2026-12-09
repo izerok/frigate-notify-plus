@@ -66,3 +66,5 @@ require (
 	gopkg.in/Regis24GmbH/go-diacritics.v2 v2.0.3 // indirect
 	gopkg.in/check.v1 v1.0.0-20201130134442-10cb98267c6c // indirect
 )
+
+replace github.com/brutella/hap => github.com/izerok/hap v0.0.36-0.20261209180903-e1c43ff41600
