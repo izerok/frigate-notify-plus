@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/izerok/frigate-notify-plus/config"
+	"github.com/izerok/frigate-notify-plus/controls"
 	"github.com/izerok/frigate-notify-plus/util"
 	"github.com/rs/zerolog/log"
 )
@@ -175,6 +176,17 @@ func GetFrigateMeta(ctx context.Context, input *struct{}) (*FrigateMetaOutput, e
 		resp.Body.Version = strings.TrimSpace(string(body))
 	} else {
 		log.Warn().Err(err).Msg("Unable to reach Frigate /api/version")
+	}
+
+	// Prune per-camera switches for cameras Frigate no longer reports
+	// (e.g. after a camera rename). The switch list in the console then
+	// always matches the real camera list; pruned aids are never reused.
+	if len(resp.Body.Cameras) > 0 {
+		known := make([]string, 0, len(resp.Body.Cameras))
+		for _, cam := range resp.Body.Cameras {
+			known = append(known, cam.Name)
+		}
+		controls.PruneCameraSwitches(known)
 	}
 
 	return resp, nil

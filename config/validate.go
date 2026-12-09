@@ -56,6 +56,11 @@ func (c *Config) Validate() []string {
 		}
 	}
 
+	// Validate control-switch transport settings
+	if results := c.validateControls(); len(results) > 0 {
+		validationErrors = append(validationErrors, results...)
+	}
+
 	// Check / Log info on Camera exclusions
 	c.validateCameraExclusions()
 
@@ -411,6 +416,22 @@ func (c *Config) validateFrigateServer() []string {
 	return connectivityErrors
 }
 
+// validateControls checks the control-switch transport settings. An empty
+// topic prefix is filled with the default (like validateMQTT does for the
+// Frigate prefix); wildcards, spaces and leading/trailing slashes are
+// rejected because the prefix is interpolated into every switch topic.
+func (c *Config) validateControls() []string {
+	var configErrors []string
+	if c.Alerts.Controls.TopicPrefix == "" {
+		c.Alerts.Controls.TopicPrefix = "frigate-notify-plus"
+	}
+	p := c.Alerts.Controls.TopicPrefix
+	if strings.ContainsAny(p, "+# ") || strings.HasPrefix(p, "/") || strings.HasSuffix(p, "/") {
+		configErrors = append(configErrors, "alerts.controls.topic_prefix must be a plain MQTT topic prefix (no +/# wildcards, spaces, or leading/trailing /)")
+	}
+	return configErrors
+}
+
 func (c *Config) validateMQTT() []string {
 	var configErrors []string
 	// Check MQTT Config
@@ -550,6 +571,12 @@ func (c *Config) normalizePointerDefaults() {
 				rule.Targets[j].Index = models.IntPtr(-1)
 			}
 		}
+	}
+	if c.Alerts.Controls.MqttEnabled == nil {
+		c.Alerts.Controls.MqttEnabled = models.BoolPtr(true)
+	}
+	if c.Alerts.Controls.HomekitEnabled == nil {
+		c.Alerts.Controls.HomekitEnabled = models.BoolPtr(true)
 	}
 	for i := range c.Alerts.General.GenAI.Schedules {
 		s := &c.Alerts.General.GenAI.Schedules[i]

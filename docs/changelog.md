@@ -1,5 +1,14 @@
 # Changelog
 
+## [v0.1.3](https://github.com/izerok/frigate-notify-plus/releases/tag/v0.1.3) - Dec 09 2026
+ - Add notification control switches: a built-in global switch, one switch per camera (created on first sight), and user-defined named switches bound to a camera, all cameras or one channel profile (`telegram#0`); the switch store is the single source of truth, persisted in `switches.json` next to the config file, so a restart restores the last state (previously the global switch reset to ON)
+ - Publish switch state to MQTT under `frigate-notify-plus/switch/<slug>/state` (retained, QoS 1) and accept `.../set` commands (never retained, absolute `ON`/`OFF` only), plus a retained `frigate-notify-plus/available` birth/last-will; the existing Frigate MQTT connection is reused, states are republished and subscriptions renewed on every reconnect, and graceful shutdown sends retained `offline`
+ - Embed a native HomeKit (HAP) bridge (`brutella/hap` v0.0.35): one bridge ("Frigate Notify") plus one Switch accessory per control switch on :51826, pairing store under `<data-dir>/homekit`, QR code + setup code in the console; PIN/SetupId are randomly generated on first run and persisted, never a default; adding or removing a switch restarts only the HAP server (pairing unaffected)
+ - New console page `#/config/controls` (also a settings-directory card, 11 cards) with the MQTT status bar, the HomeKit pairing card, the switch list, a new-switch form and an MQTT demo that really publishes a `set` through the broker and waits for the state echo; the dashboard gains a switch widget in the right rail; dashboard and controls pages poll every 5 seconds
+ - Close the four global-switch bypasses: audio-only reviews, GenAI updates and GenAI summaries now respect the global switch (test notifications intentionally still bypass it); a switch-off drop is recorded in history as "全局通知已关闭" / "相机通知已关闭"
+ - Fix the dashboard MQTT tile reporting "disconnected" while connected: the backend status is `ok`, the console compared against `connected`
+ - The `notif_state` API is now the global switch's alias: it reads and flips the persisted switch, so the change survives restarts and fans out to MQTT and HomeKit
+
 ## [v0.1.2](https://github.com/izerok/frigate-notify-plus/releases/tag/v0.1.2) - Nov 26 2026
  - Add outbound proxy support for notification delivery: a global `alerts.general.proxy` (`url` + `no_proxy`) applies to every notification channel and the monitor check-in, and each provider profile accepts its own `proxy` override — empty follows the global proxy, `direct` forces a direct connection, or a proxy URL of its own (`http://`, `https://`, `socks5://` or `socks5h://`, optionally with credentials)
  - The Frigate server itself is never proxied: its host is always on the bypass list, the `no_proxy` list also covers SMTP deliveries, and Frigate-bound requests keep following the Frigate HTTP contract

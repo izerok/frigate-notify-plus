@@ -230,4 +230,121 @@ func Registerv1Routes(api huma.API) {
 		Description: "Retrieve Frigate cameras, zones, labels, sub-labels, MQTT settings and version",
 		Tags:        []string{"Config"},
 	}, GetFrigateMeta)
+
+	// GET /controls
+	huma.Register(api, huma.Operation{
+		OperationID: "get-controls",
+		Method:      http.MethodGet,
+		Path:        V1_PREFIX + "/controls",
+		Summary:     V1_PREFIX + "/controls",
+		Description: "List notification control switches (global, per-camera, custom)",
+		Tags:        []string{"Control"},
+	}, GetControls)
+
+	// POST /controls
+	huma.Register(api, huma.Operation{
+		OperationID:   "post-controls",
+		Method:        http.MethodPost,
+		Path:          V1_PREFIX + "/controls",
+		Summary:       V1_PREFIX + "/controls",
+		Description:   "Create a user-defined control switch",
+		Tags:          []string{"Control"},
+		DefaultStatus: http.StatusCreated,
+	}, PostControls)
+
+	// GET /controls/{slug}
+	huma.Register(api, huma.Operation{
+		OperationID: "get-control",
+		Method:      http.MethodGet,
+		Path:        V1_PREFIX + "/controls/{slug}",
+		Summary:     V1_PREFIX + "/controls/{slug}",
+		Description: "Retrieve one control switch by slug",
+		Tags:        []string{"Control"},
+	}, GetControl)
+
+	// POST /controls/{slug}/set
+	huma.Register(api, huma.Operation{
+		OperationID:   "post-control-set",
+		Method:        http.MethodPost,
+		Path:          V1_PREFIX + "/controls/{slug}/set",
+		Summary:       V1_PREFIX + "/controls/{slug}/set",
+		Description:   "Flip one control switch (fans out to MQTT retained state and HomeKit)",
+		Tags:          []string{"Control"},
+		DefaultStatus: http.StatusAccepted,
+	}, PostControlSet)
+
+	// DELETE /controls/{slug}
+	huma.Register(api, huma.Operation{
+		OperationID:   "delete-control",
+		Method:        http.MethodDelete,
+		Path:          V1_PREFIX + "/controls/{slug}",
+		Summary:       V1_PREFIX + "/controls/{slug}",
+		Description:   "Delete a user-defined control switch (built-ins cannot be deleted)",
+		Tags:          []string{"Control"},
+		DefaultStatus: http.StatusAccepted,
+	}, DeleteControl)
+
+	// POST /controls/{slug}/rename
+	huma.Register(api, huma.Operation{
+		OperationID:   "post-control-rename",
+		Method:        http.MethodPost,
+		Path:          V1_PREFIX + "/controls/{slug}/rename",
+		Summary:       V1_PREFIX + "/controls/{slug}/rename",
+		Description:   "Rename a user-defined control switch (slug and HomeKit identity are unchanged)",
+		Tags:          []string{"Control"},
+		DefaultStatus: http.StatusAccepted,
+	}, PostControlRename)
+
+	// GET /controls/mqtt
+	huma.Register(api, huma.Operation{
+		OperationID: "get-controls-mqtt",
+		Method:      http.MethodGet,
+		Path:        V1_PREFIX + "/controls/mqtt",
+		Summary:     V1_PREFIX + "/controls/mqtt",
+		Description: "Report the generic MQTT control-switch transport (enabled, connected, topics)",
+		Tags:        []string{"Control"},
+	}, GetControlsMQTT)
+
+	// GET /controls/homekit
+	huma.Register(api, huma.Operation{
+		OperationID: "get-controls-homekit",
+		Method:      http.MethodGet,
+		Path:        V1_PREFIX + "/controls/homekit",
+		Summary:     V1_PREFIX + "/controls/homekit",
+		Description: "Report the embedded HomeKit (HAP) bridge (pairing, setup code, server state)",
+		Tags:        []string{"Control"},
+	}, GetControlsHomeKit)
+
+	// POST /controls/homekit/forget-pairings
+	huma.Register(api, huma.Operation{
+		OperationID:   "post-homekit-forget-pairings",
+		Method:        http.MethodPost,
+		Path:          V1_PREFIX + "/controls/homekit/forget-pairings",
+		Summary:       V1_PREFIX + "/controls/homekit/forget-pairings",
+		Description:   "Forget all HomeKit pairings and restart the bridge (identity unchanged)",
+		Tags:          []string{"Control"},
+		DefaultStatus: http.StatusAccepted,
+	}, PostHomeKitForgetPairings)
+
+	// POST /controls/homekit/reset-identity
+	huma.Register(api, huma.Operation{
+		OperationID:   "post-homekit-reset-identity",
+		Method:        http.MethodPost,
+		Path:          V1_PREFIX + "/controls/homekit/reset-identity",
+		Summary:       V1_PREFIX + "/controls/homekit/reset-identity",
+		Description:   "Reset the HomeKit bridge identity (new PIN/SetupId) and restart; every iPhone must pair again",
+		Tags:          []string{"Control"},
+		DefaultStatus: http.StatusAccepted,
+	}, PostHomeKitResetIdentity)
+
+	// POST /controls/demo
+	huma.Register(api, huma.Operation{
+		OperationID:   "post-controls-demo",
+		Method:        http.MethodPost,
+		Path:          V1_PREFIX + "/controls/demo",
+		Summary:       V1_PREFIX + "/controls/demo",
+		Description:   "Publish a set command to the MQTT broker (simulated MQTT client demo); the broker echoes it back through the subscription",
+		Tags:          []string{"Control"},
+		DefaultStatus: http.StatusAccepted,
+	}, PostControlsDemo)
 }

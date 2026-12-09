@@ -266,6 +266,29 @@ func RecordMutedDrop(event models.Event, until time.Time) {
 	prependHistory(entry)
 }
 
+// RecordSwitchOffDrop prepends one entry for an alert dropped because a
+// control switch (global or per-camera) is OFF. Like a mute drop it does
+// not consume cooldown or stamp LastNotification; no providers are listed.
+func RecordSwitchOffDrop(event models.Event, detail string) {
+	entry := HistoryEntry{
+		Time:          time.Now(),
+		EventID:       event.ID,
+		ReviewID:      event.Extra.ReviewID,
+		Camera:        event.Camera,
+		Labels:        labelsOf(event),
+		GenAITitle:    event.Extra.GenAITitle,
+		GenAISummary:  event.Extra.GenAISummary,
+		GenAIThreat:   event.Extra.GenAIThreatLevel,
+		Description:   event.Extra.Description,
+		Providers:     nil,
+		IsGenAIUpdate: event.Extra.IsGenAIUpdate,
+		IsTest:        false,
+		OK:            false,
+		Detail:        detail,
+	}
+	prependHistory(entry)
+}
+
 // RecordCapDrop prepends one entry for an alert dropped by the hourly
 // notification cap. The entry is a failure (OK=false); no providers are listed.
 func RecordCapDrop(event models.Event) {

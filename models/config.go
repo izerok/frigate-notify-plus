@@ -61,25 +61,53 @@ type Cameras struct {
 }
 
 type Alerts struct {
-	General      General      `koanf:"general" yaml:"general,omitempty" json:"general,omitempty" doc:"Common alert settings"`
-	Quiet        Quiet        `koanf:"quiet" yaml:"quiet,omitempty" json:"quiet,omitempty" doc:"Alert quiet periods"`
-	Zones        Zones        `koanf:"zones" yaml:"zones,omitempty" json:"zones,omitempty" doc:"Allow/Block zones from alerting"`
-	Labels       Labels       `koanf:"labels" yaml:"labels,omitempty" json:"labels,omitempty" doc:"Allow/Block labels from alerting"`
-	SubLabels    Labels       `koanf:"sublabels" yaml:"sublabels,omitempty" json:"sublabels,omitempty" doc:"Allow/Block sublabels from alerting"`
-	LicensePlate LicensePlate `koanf:"license_plate" yaml:"license_plate,omitempty" json:"license_plate,omitempty" doc:"License plate recognition settings"`
-	AppriseAPI   []AppriseAPI `koanf:"apprise_api" yaml:"apprise_api,omitempty" json:"apprise_api,omitempty" doc:"Apprise API notification settings"`
-	Bark         []Bark       `koanf:"bark" yaml:"bark,omitempty" json:"bark,omitempty" doc:"Bark notification settings (iOS push via bark.day or a self-hosted server)"`
-	Discord      []Discord    `koanf:"discord" yaml:"discord,omitempty" json:"discord,omitempty" doc:"Discord notification settings"`
-	Gotify       []Gotify     `koanf:"gotify" yaml:"gotify,omitempty" json:"gotify,omitempty" doc:"Gotify notification settings"`
-	Matrix       []Matrix     `koanf:"matrix" yaml:"matrix,omitempty" json:"matrix,omitempty" doc:"Matrix notification settings"`
-	Mattermost   []Mattermost `koanf:"mattermost" yaml:"mattermost,omitempty" json:"mattermost,omitempty" doc:"Mattermost notification settings"`
-	Ntfy         []Ntfy       `koanf:"ntfy" yaml:"ntfy,omitempty" json:"ntfy,omitempty" doc:"Ntfy notification settings"`
-	Pushover     []Pushover   `koanf:"pushover" yaml:"pushover,omitempty" json:"pushover,omitempty" doc:"Pushover notification settings"`
-	Signal       []Signal     `koanf:"signal" yaml:"signal,omitempty" json:"signal,omitempty" doc:"Signal notification settings"`
-	SMTP         []SMTP       `koanf:"smtp" yaml:"smtp,omitempty" json:"smtp,omitempty" doc:"SMTP notification settings"`
-	Telegram     []Telegram   `koanf:"telegram" yaml:"telegram,omitempty" json:"telegram,omitempty" doc:"Telegram notification settings"`
-	Webhook      []Webhook    `koanf:"webhook" yaml:"webhook,omitempty" json:"webhook,omitempty" doc:"Webhook notification settings"`
-	Routing      Routing      `koanf:"routing" yaml:"routing,omitempty" json:"routing,omitempty" doc:"Routing rules that narrow an alert to selected providers; with no rules, or no matching rule, every eligible provider receives the alert"`
+	General      General        `koanf:"general" yaml:"general,omitempty" json:"general,omitempty" doc:"Common alert settings"`
+	Quiet        Quiet          `koanf:"quiet" yaml:"quiet,omitempty" json:"quiet,omitempty" doc:"Alert quiet periods"`
+	Zones        Zones          `koanf:"zones" yaml:"zones,omitempty" json:"zones,omitempty" doc:"Allow/Block zones from alerting"`
+	Labels       Labels         `koanf:"labels" yaml:"labels,omitempty" json:"labels,omitempty" doc:"Allow/Block labels from alerting"`
+	SubLabels    Labels         `koanf:"sublabels" yaml:"sublabels,omitempty" json:"sublabels,omitempty" doc:"Allow/Block sublabels from alerting"`
+	LicensePlate LicensePlate   `koanf:"license_plate" yaml:"license_plate,omitempty" json:"license_plate,omitempty" doc:"License plate recognition settings"`
+	AppriseAPI   []AppriseAPI   `koanf:"apprise_api" yaml:"apprise_api,omitempty" json:"apprise_api,omitempty" doc:"Apprise API notification settings"`
+	Bark         []Bark         `koanf:"bark" yaml:"bark,omitempty" json:"bark,omitempty" doc:"Bark notification settings (iOS push via bark.day or a self-hosted server)"`
+	Discord      []Discord      `koanf:"discord" yaml:"discord,omitempty" json:"discord,omitempty" doc:"Discord notification settings"`
+	Gotify       []Gotify       `koanf:"gotify" yaml:"gotify,omitempty" json:"gotify,omitempty" doc:"Gotify notification settings"`
+	Matrix       []Matrix       `koanf:"matrix" yaml:"matrix,omitempty" json:"matrix,omitempty" doc:"Matrix notification settings"`
+	Mattermost   []Mattermost   `koanf:"mattermost" yaml:"mattermost,omitempty" json:"mattermost,omitempty" doc:"Mattermost notification settings"`
+	Ntfy         []Ntfy         `koanf:"ntfy" yaml:"ntfy,omitempty" json:"ntfy,omitempty" doc:"Ntfy notification settings"`
+	Pushover     []Pushover     `koanf:"pushover" yaml:"pushover,omitempty" json:"pushover,omitempty" doc:"Pushover notification settings"`
+	Signal       []Signal       `koanf:"signal" yaml:"signal,omitempty" json:"signal,omitempty" doc:"Signal notification settings"`
+	SMTP         []SMTP         `koanf:"smtp" yaml:"smtp,omitempty" json:"smtp,omitempty" doc:"SMTP notification settings"`
+	Telegram     []Telegram     `koanf:"telegram" yaml:"telegram,omitempty" json:"telegram,omitempty" doc:"Telegram notification settings"`
+	Webhook      []Webhook      `koanf:"webhook" yaml:"webhook,omitempty" json:"webhook,omitempty" doc:"Webhook notification settings"`
+	Routing      Routing        `koanf:"routing" yaml:"routing,omitempty" json:"routing,omitempty" doc:"Routing rules that narrow an alert to selected providers; with no rules, or no matching rule, every eligible provider receives the alert"`
+	Controls     ControlsConfig `koanf:"controls" yaml:"controls,omitempty" json:"controls,omitempty" doc:"Control-switch transports: generic MQTT publishing and the built-in HomeKit bridge"`
+}
+
+// ControlsConfig holds the control-switch transports. Switch definitions
+// and states live in switches.json, not here; these settings only decide
+// whether each transport runs and which MQTT topic prefix it publishes
+// under. The *bool fields use pointers (see models/pointers.go): a nil
+// means the key was absent and reads as the documented default, so an
+// explicit false in a config PUT is never silently replaced. No `default:`
+// tags on new fields.
+type ControlsConfig struct {
+	MqttEnabled    *bool  `koanf:"mqtt_enabled" yaml:"mqtt_enabled,omitempty" json:"mqtt_enabled,omitempty" doc:"Publish switch state to MQTT and accept set commands (needs frigate.mqtt enabled)"`
+	TopicPrefix    string `koanf:"topic_prefix" yaml:"topic_prefix,omitempty" json:"topic_prefix,omitempty" doc:"MQTT topic prefix for switch state/set/availability topics"`
+	HomekitEnabled *bool  `koanf:"homekit_enabled" yaml:"homekit_enabled,omitempty" json:"homekit_enabled,omitempty" doc:"Run the built-in HomeKit (HAP) bridge on :51826"`
+}
+
+// MQTTEnabled reports whether switch state is published to MQTT.
+func (c ControlsConfig) MQTTEnabled() bool { return DerefBool(c.MqttEnabled, true) }
+
+// HomeKitEnabled reports whether the built-in HomeKit bridge runs.
+func (c ControlsConfig) HomeKitEnabled() bool { return DerefBool(c.HomekitEnabled, true) }
+
+// TopicPrefixOrDefault returns the configured MQTT topic prefix.
+func (c ControlsConfig) TopicPrefixOrDefault() string {
+	if c.TopicPrefix == "" {
+		return "frigate-notify-plus"
+	}
+	return c.TopicPrefix
 }
 
 // Routing holds the ordered routing rules evaluated for each alert. Rules

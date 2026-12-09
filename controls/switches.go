@@ -1,0 +1,613 @@
+// Package controls owns the notification control switches: the built-in
+// global switch, one switch per camera, and user-defined named switches.
+// The switch store is the single source of truth for switch state — the
+// console, the REST API, the MQTT transport and the HomeKit transport all
+// read and write it, and it fans every change out to the transports.
+//
+// Persistence mirrors notifier/mute.go: one JSON file next to the config
+// file (switches.json), loaded at startup, fully rewritten on every change.
+// A restart restores the last state (a deliberate behaviour change from the
+// old memory-only global switch, which reset to ON).
+package controls
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/rs/zerolog/log"
+
+	"github.com/izerok/frigate-notify-plus/config"
+)
+
+// Switch types.
+const (
+	TypeGlobal = "global"
+	TypeCamera = "camera"
+	TypeCustom = "custom"
+)
+
+// Binding-target kinds for custom switches.
+const (
+	TargetCamera  = "camera"  // a single camera, by Frigate camera id
+	TargetAll     = "all"     // all cameras (equivalent to the global switch)
+	TargetChannel = "channel" // one notification channel profile, "provider#index"
+)
+
+// Command sources recorded on each switch (last_command_source).
+const (
+	SourceMQTT      = "MQTT"
+	SourceHomeKit   = "HomeKit"
+	SourceConsole   = "控制台"
+	SourceAPI       = "API"
+	SourceSimulated = "模拟 MQTT"
+)
+
+// ChangeKind tells listeners what a switch change means for the transports.
+type ChangeKind int
+
+const (
+	// ChangeState is a pure ON/OFF flip: transports only republish/push.
+	ChangeState ChangeKind = iota
+	// ChangeStructure means the switch set itself changed (a switch was
+	// created or deleted): the HomeKit bridge must be rebuilt to pick the
+	// new accessory list up, and MQTT retained state must be cleaned up.
+	ChangeStructure
+)
+
+// Target is what a custom switch controls.
+type Target struct {
+	Kind string `json:"kind"` // camera | all | channel
+	ID   string `json:"id"`   // camera id, "" for all, "provider#index" for channel
+}
+
+// Switch is one control switch as served by the API and the console.
+type Switch struct {
+	Slug              string    `json:"slug"`
+	Name              string    `json:"name"`
+	Type              string    `json:"type"` // global | camera | custom
+	Target            Target    `json:"target"`
+	Enabled           bool      `json:"enabled"`
+	UpdatedAt         time.Time `json:"updated_at"`
+	LastCommandAt     time.Time `json:"last_command_at,omitempty"`
+	LastCommandSource string    `json:"last_command_source,omitempty"`
+	AID               uint64    `json:"aid"`
+}
+
+// switchRow is the persisted form of one switch (the slug is the map key).
+type switchRow struct {
+	Name              string    `json:"name,omitempty"`
+	Type              string    `json:"type"`
+	Target            Target    `json:"target"`
+	Enabled           bool      `json:"enabled"`
+	UpdatedAt         time.Time `json:"updated_at"`
+	LastCommandAt     time.Time `json:"last_command_at,omitempty"`
+	LastCommandSource string    `json:"last_command_source,omitempty"`
+	AID               uint64    `json:"aid,omitempty"`
+}
+
+// switchFile is the on-disk shape of switches.json. The aid counters are
+// high-water marks: an aid is never reused after its switch is deleted, so
+// the next aid must come from a persisted counter, not from max()+1.
+type switchFile struct {
+	Version       int                  `json:"version"`
+	NextCameraAID uint64               `json:"next_camera_aid"`
+	NextCustomAID uint64               `json:"next_custom_aid"`
+	Switches      map[string]switchRow `json:"switches"`
+}
+
+// HAP accessory-id allocation (plan §3.5): bridge=1, global=2, per-camera
+// 10-99, custom 100+. Aids are persisted with the switch definition and
+// never recycled.
+const (
+	aidGlobal      = 2
+	aidCameraFirst = 10
+	aidCameraLast  = 99
+	aidCustomFirst = 100
+)
+
+var (
+	swMu sync.RWMutex
+	// In-memory defaults, so the store is usable (reads as global ON) even
+	// before LoadSwitches runs. LoadSwitches replaces the map with the
+	// persisted contents; nothing is written to disk until it has run
+	// (storeLoaded), so unit tests that never load the store cannot create
+	// a switches.json next to their working directory.
+	switches = map[string]switchRow{
+		"global": {Name: "全局通知", Type: TypeGlobal, Target: Target{Kind: TargetAll}, Enabled: true, UpdatedAt: time.Now(), AID: aidGlobal},
+	}
+	storeLoaded     bool
+	nextCameraAID   uint64 = aidCameraFirst
+	nextCustomAID   uint64 = aidCustomFirst
+	changeListeners []func(sw Switch, kind ChangeKind, source string)
+)
+
+var slugRe = regexp.MustCompile(`^[a-z0-9_]{1,64}$`)
+var channelTargetRe = regexp.MustCompile(`^([a-z_]+)#([0-9]+)$`)
+
+// Known notification channel provider keys (must match PROVIDER_NAMES).
+var channelProviders = map[string]bool{
+	"telegram": true, "discord": true, "gotify": true, "matrix": true,
+	"mattermost": true, "ntfy": true, "pushover": true, "signal": true,
+	"smtp": true, "webhook": true, "apprise_api": true, "bark": true,
+}
+
+// switchFilePath is switches.json next to the config file.
+func switchFilePath() string {
+	return filepath.Join(filepath.Dir(config.ConfigFile), "switches.json")
+}
+
+// NormalizeSource maps an arbitrary source label to one of the known
+// last-command sources; anything unknown reads as API.
+func NormalizeSource(source string) string {
+	switch source {
+	case SourceMQTT, SourceHomeKit, SourceConsole, SourceAPI, SourceSimulated:
+		return source
+	default:
+		return SourceAPI
+	}
+}
+
+// RegisterChangeListener adds a fan-out listener invoked (without holding
+// the store lock) after every switch change. Transports register here:
+// the MQTT layer republishes state, the HomeKit layer pushes values and
+// rebuilds the bridge on structure changes.
+func RegisterChangeListener(fn func(sw Switch, kind ChangeKind, source string)) {
+	swMu.Lock()
+	changeListeners = append(changeListeners, fn)
+	swMu.Unlock()
+}
+
+func notifyListeners(sw Switch, kind ChangeKind, source string) {
+	swMu.RLock()
+	listeners := append([]func(Switch, ChangeKind, string){}, changeListeners...)
+	swMu.RUnlock()
+	for _, fn := range listeners {
+		fn(sw, kind, source)
+	}
+}
+
+func toSwitch(slug string, row switchRow) Switch {
+	return Switch{
+		Slug: slug, Name: row.Name, Type: row.Type, Target: row.Target,
+		Enabled: row.Enabled, UpdatedAt: row.UpdatedAt,
+		LastCommandAt: row.LastCommandAt, LastCommandSource: row.LastCommandSource,
+		AID: row.AID,
+	}
+}
+
+func typeRank(t string) int {
+	switch t {
+	case TypeGlobal:
+		return 0
+	case TypeCamera:
+		return 1
+	default:
+		return 2
+	}
+}
+
+// ListSwitches returns all switches: global first, then per-camera, then
+// custom, each group sorted by slug.
+func ListSwitches() []Switch {
+	swMu.RLock()
+	defer swMu.RUnlock()
+	out := make([]Switch, 0, len(switches))
+	for slug, row := range switches {
+		out = append(out, toSwitch(slug, row))
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if ri, rj := typeRank(out[i].Type), typeRank(out[j].Type); ri != rj {
+			return ri < rj
+		}
+		return out[i].Slug < out[j].Slug
+	})
+	return out
+}
+
+// GetSwitch returns one switch by slug.
+func GetSwitch(slug string) (Switch, bool) {
+	swMu.RLock()
+	defer swMu.RUnlock()
+	row, ok := switches[slug]
+	if !ok {
+		return Switch{}, false
+	}
+	return toSwitch(slug, row), true
+}
+
+// GlobalEnabled reports whether the global switch allows notifications.
+// A missing row reads as ON (the pre-v0.1.3 behaviour).
+func GlobalEnabled() bool {
+	swMu.RLock()
+	defer swMu.RUnlock()
+	if row, ok := switches["global"]; ok {
+		return row.Enabled
+	}
+	return true
+}
+
+// CameraEnabled reports whether a camera's switch allows notifications.
+// A camera with no row yet reads as ON; the row is created on first use.
+func CameraEnabled(camera string) bool {
+	if camera == "" {
+		return true
+	}
+	swMu.RLock()
+	defer swMu.RUnlock()
+	if row, ok := switches["camera_"+camera]; ok {
+		return row.Enabled
+	}
+	return true
+}
+
+// ChannelEnabled reports whether a channel profile may send. A custom
+// switch bound to that profile (target "provider#index") disables it when
+// OFF; with no such switch the profile is enabled.
+func ChannelEnabled(provider string, index int) bool {
+	want := fmt.Sprintf("%s#%d", provider, index)
+	swMu.RLock()
+	defer swMu.RUnlock()
+	for _, row := range switches {
+		if row.Type == TypeCustom && row.Target.Kind == TargetChannel && row.Target.ID == want {
+			return row.Enabled
+		}
+	}
+	return true
+}
+
+// SyncGlobalStatus mirrors the persisted global switch into the legacy
+// in-memory flag the event filters and status API still read.
+func SyncGlobalStatus() {
+	config.Internal.Status.Notifications.Enabled = GlobalEnabled()
+}
+
+// SetSwitch flips one switch, persists it, mirrors the global flag, and
+// fans the change out to the transports. Unknown slugs are an error.
+func SetSwitch(slug string, enabled bool, source string) (Switch, error) {
+	source = NormalizeSource(source)
+	now := time.Now()
+	swMu.Lock()
+	row, ok := switches[slug]
+	if !ok {
+		swMu.Unlock()
+		return Switch{}, fmt.Errorf("unknown switch %q", slug)
+	}
+	changed := row.Enabled != enabled
+	row.Enabled = enabled
+	row.UpdatedAt = now
+	row.LastCommandAt = now
+	row.LastCommandSource = source
+	switches[slug] = row
+	sw := toSwitch(slug, row)
+	swMu.Unlock()
+
+	saveSwitches()
+	if slug == "global" {
+		SyncGlobalStatus()
+	}
+	if changed {
+		notifyListeners(sw, ChangeState, source)
+	}
+	return sw, nil
+}
+
+// ValidateSlug checks a user-supplied slug: lowercase letters, digits and
+// underscores only, and not a name the built-in switches own.
+func ValidateSlug(slug string) error {
+	if !slugRe.MatchString(slug) {
+		return fmt.Errorf("slug must match [a-z0-9_] (1-64 chars)")
+	}
+	if slug == "global" || strings.HasPrefix(slug, "camera_") {
+		return fmt.Errorf("slug %q is reserved for built-in switches", slug)
+	}
+	return nil
+}
+
+// ValidateTarget checks a custom-switch binding target.
+func ValidateTarget(t Target) error {
+	switch t.Kind {
+	case TargetAll:
+		if t.ID != "" {
+			return fmt.Errorf("target \"all\" takes no id")
+		}
+	case TargetCamera:
+		if t.ID == "" {
+			return fmt.Errorf("target \"camera\" needs a camera id")
+		}
+		if strings.ContainsAny(t.ID, "/# ") {
+			return fmt.Errorf("camera id %q is not a valid camera id", t.ID)
+		}
+	case TargetChannel:
+		m := channelTargetRe.FindStringSubmatch(t.ID)
+		if m == nil {
+			return fmt.Errorf("target \"channel\" id must look like \"telegram#0\"")
+		}
+		if !channelProviders[m[1]] {
+			return fmt.Errorf("unknown channel provider %q", m[1])
+		}
+	default:
+		return fmt.Errorf("unknown target kind %q (want camera, all or channel)", t.Kind)
+	}
+	return nil
+}
+
+// CreateSwitch adds a user-defined switch, assigns it a never-reused aid,
+// persists it and notifies the transports of a structure change.
+func CreateSwitch(name, slug string, target Target) (Switch, error) {
+	if strings.TrimSpace(name) == "" {
+		return Switch{}, fmt.Errorf("name must not be empty")
+	}
+	if err := ValidateSlug(slug); err != nil {
+		return Switch{}, err
+	}
+	if err := ValidateTarget(target); err != nil {
+		return Switch{}, err
+	}
+	now := time.Now()
+	swMu.Lock()
+	if _, exists := switches[slug]; exists {
+		swMu.Unlock()
+		return Switch{}, fmt.Errorf("switch %q already exists", slug)
+	}
+	row := switchRow{
+		Name: name, Type: TypeCustom, Target: target,
+		Enabled: true, UpdatedAt: now, AID: nextCustomAID,
+	}
+	nextCustomAID++
+	switches[slug] = row
+	sw := toSwitch(slug, row)
+	swMu.Unlock()
+
+	saveSwitches()
+	notifyListeners(sw, ChangeStructure, SourceConsole)
+	return sw, nil
+}
+
+// DeleteSwitch removes a user-defined switch (built-ins cannot be deleted).
+// The caller is responsible for cleaning up the switch's MQTT retained
+// state; the aid is never reused.
+func DeleteSwitch(slug string) (Switch, error) {
+	swMu.Lock()
+	row, ok := switches[slug]
+	if !ok {
+		swMu.Unlock()
+		return Switch{}, fmt.Errorf("unknown switch %q", slug)
+	}
+	if row.Type != TypeCustom {
+		swMu.Unlock()
+		return Switch{}, fmt.Errorf("built-in switch %q cannot be deleted", slug)
+	}
+	delete(switches, slug)
+	sw := toSwitch(slug, row)
+	swMu.Unlock()
+
+	saveSwitches()
+	notifyListeners(sw, ChangeStructure, SourceConsole)
+	return sw, nil
+}
+
+// RenameSwitch changes a custom switch's display name. The slug never
+// changes, so MQTT topics and the HomeKit accessory identity are stable.
+// (HomeKit may keep showing the old name: iOS caches accessory names.)
+func RenameSwitch(slug, name string) (Switch, error) {
+	if strings.TrimSpace(name) == "" {
+		return Switch{}, fmt.Errorf("name must not be empty")
+	}
+	now := time.Now()
+	swMu.Lock()
+	row, ok := switches[slug]
+	if !ok {
+		swMu.Unlock()
+		return Switch{}, fmt.Errorf("unknown switch %q", slug)
+	}
+	if row.Type != TypeCustom {
+		swMu.Unlock()
+		return Switch{}, fmt.Errorf("built-in switch %q cannot be renamed", slug)
+	}
+	row.Name = name
+	row.UpdatedAt = now
+	switches[slug] = row
+	sw := toSwitch(slug, row)
+	swMu.Unlock()
+
+	saveSwitches()
+	return sw, nil
+}
+
+// EnsureCameraSwitch creates the per-camera row on first sight (default ON)
+// and reports whether it was newly created (a structure change).
+func EnsureCameraSwitch(camera string) bool {
+	if camera == "" {
+		return false
+	}
+	slug := "camera_" + camera
+	now := time.Now()
+	swMu.Lock()
+	if _, ok := switches[slug]; ok {
+		swMu.Unlock()
+		return false
+	}
+	aid := nextCameraAID
+	if aid > aidCameraLast {
+		// More than 90 cameras: fall back to the custom range so aids
+		// stay unique (still never reused).
+		aid = nextCustomAID
+		nextCustomAID++
+	} else {
+		nextCameraAID++
+	}
+	row := switchRow{
+		Name: camera, Type: TypeCamera,
+		Target:  Target{Kind: TargetCamera, ID: camera},
+		Enabled: true, UpdatedAt: now, AID: aid,
+	}
+	switches[slug] = row
+	sw := toSwitch(slug, row)
+	swMu.Unlock()
+
+	saveSwitches()
+	notifyListeners(sw, ChangeStructure, SourceAPI)
+	return true
+}
+
+// PruneCameraSwitches drops per-camera rows for cameras no longer in the
+// known list (e.g. after a camera rename) and returns the pruned slugs.
+// Their aids are never reused.
+func PruneCameraSwitches(known []string) []string {
+	keep := make(map[string]bool, len(known))
+	for _, c := range known {
+		keep["camera_"+c] = true
+	}
+	swMu.Lock()
+	var pruned []Switch
+	for slug, row := range switches {
+		if row.Type == TypeCamera && !keep[slug] {
+			pruned = append(pruned, toSwitch(slug, row))
+			delete(switches, slug)
+		}
+	}
+	swMu.Unlock()
+	if len(pruned) == 0 {
+		return nil
+	}
+	saveSwitches()
+	var slugs []string
+	for _, sw := range pruned {
+		slugs = append(slugs, sw.Slug)
+		notifyListeners(sw, ChangeStructure, SourceAPI)
+	}
+	return slugs
+}
+
+// LoadSwitches reads switches.json next to the config file. A missing file
+// starts with the global switch ON and is written out immediately; a
+// corrupt file warns and starts with defaults in memory (the file is left
+// alone, so a bad edit can be fixed by hand).
+func LoadSwitches() {
+	data, err := os.ReadFile(switchFilePath())
+	if err != nil {
+		if !os.IsNotExist(err) {
+			log.Warn().Err(err).Msg("Unable to read switches file, starting with defaults")
+		}
+		swMu.Lock()
+		switches = map[string]switchRow{
+			"global": {Name: "全局通知", Type: TypeGlobal, Target: Target{Kind: TargetAll}, Enabled: true, UpdatedAt: time.Now(), AID: aidGlobal},
+		}
+		nextCameraAID = aidCameraFirst
+		nextCustomAID = aidCustomFirst
+		storeLoaded = true
+		swMu.Unlock()
+		saveSwitches()
+		SyncGlobalStatus()
+		return
+	}
+	var file switchFile
+	if err := json.Unmarshal(data, &file); err != nil {
+		log.Warn().Err(err).Msg("Unable to parse switches file, starting with defaults")
+		swMu.Lock()
+		switches = map[string]switchRow{
+			"global": {Name: "全局通知", Type: TypeGlobal, Target: Target{Kind: TargetAll}, Enabled: true, UpdatedAt: time.Now(), AID: aidGlobal},
+		}
+		nextCameraAID = aidCameraFirst
+		nextCustomAID = aidCustomFirst
+		storeLoaded = true
+		swMu.Unlock()
+		SyncGlobalStatus()
+		return
+	}
+	if file.Switches == nil {
+		file.Switches = map[string]switchRow{}
+	}
+	if _, ok := file.Switches["global"]; !ok {
+		file.Switches["global"] = switchRow{Name: "全局通知", Type: TypeGlobal, Target: Target{Kind: TargetAll}, Enabled: true, UpdatedAt: time.Now(), AID: aidGlobal}
+	}
+	changed := false
+	// Backfill display names for rows persisted without one (files
+	// written before the global row carried a name).
+	for slug, row := range file.Switches {
+		if row.Name != "" {
+			continue
+		}
+		if row.Type == TypeGlobal {
+			row.Name = "全局通知"
+		} else if row.Type == TypeCamera {
+			row.Name = strings.TrimPrefix(slug, "camera_")
+		}
+		if row.Name != "" {
+			file.Switches[slug] = row
+			changed = true
+		}
+	}
+	// Backfill aids for rows that lack one (hand-edited files).
+	for slug, row := range file.Switches {
+		if row.AID != 0 {
+			continue
+		}
+		switch row.Type {
+		case TypeGlobal:
+			row.AID = aidGlobal
+		case TypeCamera:
+			row.AID = file.NextCameraAID
+			if file.NextCameraAID <= aidCameraLast {
+				file.NextCameraAID++
+			} else {
+				file.NextCameraAID = aidCustomFirst
+			}
+		default:
+			row.AID = file.NextCustomAID
+			file.NextCustomAID++
+		}
+		file.Switches[slug] = row
+		changed = true
+	}
+	if file.NextCameraAID < aidCameraFirst {
+		file.NextCameraAID = aidCameraFirst
+	}
+	if file.NextCustomAID < aidCustomFirst {
+		file.NextCustomAID = aidCustomFirst
+	}
+	swMu.Lock()
+	switches = file.Switches
+	nextCameraAID = file.NextCameraAID
+	nextCustomAID = file.NextCustomAID
+	storeLoaded = true
+	swMu.Unlock()
+	if changed {
+		saveSwitches()
+	}
+	SyncGlobalStatus()
+}
+
+// saveSwitches persists the current switches best-effort; failures only warn.
+// It is a no-op until LoadSwitches has run, so in-memory-only use (unit
+// tests, or a process that never loads the store) cannot create a file.
+func saveSwitches() {
+	swMu.RLock()
+	if !storeLoaded {
+		swMu.RUnlock()
+		return
+	}
+	file := switchFile{
+		Version: 1, NextCameraAID: nextCameraAID, NextCustomAID: nextCustomAID,
+		Switches: make(map[string]switchRow, len(switches)),
+	}
+	for slug, row := range switches {
+		file.Switches[slug] = row
+	}
+	swMu.RUnlock()
+	data, err := json.Marshal(file)
+	if err != nil {
+		log.Warn().Err(err).Msg("Unable to encode switches")
+		return
+	}
+	if err := os.WriteFile(switchFilePath(), data, 0644); err != nil {
+		log.Warn().Err(err).Msg("Unable to save switches")
+	}
+}

@@ -105,6 +105,11 @@ var DefaultConfig Config = Config{
 			Allow:   nil,
 			Block:   nil,
 		},
+		Controls: models.ControlsConfig{
+			MqttEnabled:    models.BoolPtr(true),
+			TopicPrefix:    "frigate-notify-plus",
+			HomekitEnabled: models.BoolPtr(true),
+		},
 	},
 	Monitor: models.Monitor{
 		Enabled:  false,
