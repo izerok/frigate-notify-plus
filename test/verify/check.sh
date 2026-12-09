@@ -461,7 +461,7 @@ echo "== controls phase (2): custom switch CRUD + MQTT round trip =="
 curl -fsS -X POST -H 'Content-Type: application/json' -d '{"name":"Verify Demo","slug":"verify_demo","target":{"kind":"all","id":""}}' $API/api/v1/controls -o /tmp/ctrl-created.json -w '%{http_code}' | grep -q '^201$'
 python3 - <<'EOF'
 import json
-d = json.load(open('/tmp/ctrl-created.json'))["switch"]
+d = json.load(open('/tmp/ctrl-created.json'))
 assert d["slug"] == "verify_demo" and d["aid"] == 100 and d["enabled"] is True, d
 print("custom switch created ok:", d)
 EOF
@@ -472,14 +472,14 @@ echo "retained state ON ok"
 # A real MQTT client flips it via the set topic (never retained).
 python3 test/verify/mqtt_probe.py pub frigate-notify-plus/switch/verify_demo/set OFF
 for _ in $(seq 1 20); do
-  enabled=$(curl -fsS $API/api/v1/controls/verify_demo | python3 -c "import json,sys; print(json.load(sys.stdin)['switch']['enabled'])")
+  enabled=$(curl -fsS $API/api/v1/controls/verify_demo | python3 -c "import json,sys; print(json.load(sys.stdin)['enabled'])")
   [ "$enabled" = "False" ] && break
   sleep 1
 done
 [ "$enabled" = "False" ] || { echo "FAIL: MQTT set OFF did not flip verify_demo"; exit 1; }
 curl -fsS $API/api/v1/controls/verify_demo | python3 -c "
 import json,sys
-d = json.load(sys.stdin)['switch']
+d = json.load(sys.stdin)
 assert d['last_command_source'] == 'MQTT', d
 print('mqtt set round trip ok, source:', d['last_command_source'])
 "
@@ -489,7 +489,7 @@ echo "state echo OFF ok"
 # API flip back on.
 curl -fsS -X POST -H 'Content-Type: application/json' -d '{"enabled":true}' $API/api/v1/controls/verify_demo/set | python3 -c "
 import json,sys
-d = json.load(sys.stdin)['switch']
+d = json.load(sys.stdin)
 assert d['enabled'] is True and d['last_command_source'] == 'API', d
 print('api set ok, source:', d['last_command_source'])
 "
@@ -502,7 +502,7 @@ assert d['published'] is True and d['topic'] == 'frigate-notify-plus/switch/veri
 print('demo publish ok:', d)
 "
 for _ in $(seq 1 20); do
-  src=$(curl -fsS $API/api/v1/controls/verify_demo | python3 -c "import json,sys; d=json.load(sys.stdin)['switch']; print(str(d['enabled'])+'/'+d.get('last_command_source',''))")
+  src=$(curl -fsS $API/api/v1/controls/verify_demo | python3 -c "import json,sys; d=json.load(sys.stdin); print(str(d['enabled'])+'/'+d.get('last_command_source',''))")
   [ "$src" = "False/MQTT" ] && break
   sleep 1
 done
@@ -511,7 +511,7 @@ echo "demo round trip ok: $src"
 # Rename, then delete: retained state must be cleared from the broker.
 curl -fsS -X POST -H 'Content-Type: application/json' -d '{"name":"Verify Renamed"}' $API/api/v1/controls/verify_demo/rename | python3 -c "
 import json,sys
-d = json.load(sys.stdin)['switch']
+d = json.load(sys.stdin)
 assert d['name'] == 'Verify Renamed' and d['slug'] == 'verify_demo', d
 print('rename ok:', d['name'])
 "
@@ -528,7 +528,7 @@ echo "== controls phase (3): global switch gate =="
 n_before=$(wc -l < /tmp/webhook-posts.jsonl)
 curl -fsS -X POST -H 'Content-Type: application/json' -d '{"enabled":false,"source":"控制台"}' $API/api/v1/controls/global/set | python3 -c "
 import json,sys
-d = json.load(sys.stdin)['switch']
+d = json.load(sys.stdin)
 assert d['enabled'] is False and d['last_command_source'] == '控制台', d
 print('global OFF ok, source:', d['last_command_source'])
 "
@@ -548,7 +548,7 @@ EOF
 # back ON through the alias must restore delivery.
 curl -fsS $API/api/v1/notif_state | python3 -c "import json,sys; assert json.load(sys.stdin)['enabled'] is False; print('notif_state alias reads OFF ok')"
 curl -fsS -X POST -H 'Content-Type: application/json' -d '{"enabled":true}' $API/api/v1/notif_state | grep -q '"enabled":true'
-curl -fsS $API/api/v1/controls/global | python3 -c "import json,sys; assert json.load(sys.stdin)['switch']['enabled'] is True; print('notif_state alias set ON ok')"
+curl -fsS $API/api/v1/controls/global | python3 -c "import json,sys; assert json.load(sys.stdin)['enabled'] is True; print('notif_state alias set ON ok')"
 publish_genai_expect $((n_before + 1))
 echo "global gate ok: blocked while OFF, delivered after ON"
 
