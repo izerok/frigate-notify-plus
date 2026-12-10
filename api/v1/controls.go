@@ -123,9 +123,10 @@ func PostControlSet(ctx context.Context, input *ControlSetInput) (*ControlOutput
 	return &ControlOutput{Body: sw}, nil
 }
 
-// DeleteControl removes a user-defined switch. Built-ins cannot be
-// deleted. The MQTT transport clears the switch's retained state and
-// unsubscribes its set topic via the store listener.
+// DeleteControl removes a user-defined or per-camera switch. The global
+// switch cannot be deleted. The MQTT transport clears the switch's
+// retained state and unsubscribes its set topic via the store listener;
+// the HomeKit transport removes the accessory live the same way.
 func DeleteControl(ctx context.Context, input *ControlSlugInput) (*ControlOutput, error) {
 	sw, err := controls.DeleteSwitch(input.Slug)
 	if err != nil {

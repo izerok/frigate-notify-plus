@@ -498,8 +498,12 @@ func CreateSwitch(name, slug string, target Target) (Switch, error) {
 	return sw, nil
 }
 
-// DeleteSwitch removes a user-defined switch (built-ins cannot be deleted).
-// The caller is responsible for cleaning up the switch's MQTT retained
+// DeleteSwitch removes a user-defined or per-camera switch. The global
+// switch cannot be deleted. A deleted camera switch is re-created on the
+// next sight of that camera (EnsureCameraSwitch), with a fresh aid —
+// deleting a camera that Frigate still reports only hides it until its
+// next event; a camera Frigate no longer reports stays deleted. The
+// caller is responsible for cleaning up the switch's MQTT retained
 // state; the aid is never reused.
 func DeleteSwitch(slug string) (Switch, error) {
 	swMu.Lock()
@@ -508,7 +512,7 @@ func DeleteSwitch(slug string) (Switch, error) {
 		swMu.Unlock()
 		return Switch{}, fmt.Errorf("unknown switch %q", slug)
 	}
-	if row.Type != TypeCustom {
+	if row.Type == TypeGlobal {
 		swMu.Unlock()
 		return Switch{}, fmt.Errorf("built-in switch %q cannot be deleted", slug)
 	}

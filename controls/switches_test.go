@@ -146,6 +146,51 @@ func TestCameraEnsureAndPrune(t *testing.T) {
 	}
 }
 
+func TestDeleteCameraSwitch(t *testing.T) {
+	freshStore(t)
+	// The structure notification is what removes the HomeKit accessory
+	// and clears the MQTT retained state, so the test captures it.
+	var got []string
+	RegisterChangeListener(func(sw Switch, kind ChangeKind, source string) {
+		if kind == ChangeStructure {
+			got = append(got, sw.Slug)
+		}
+	})
+	if !EnsureCameraSwitch("old_cam") {
+		t.Fatal("camera switch must be created on first sight")
+	}
+	got = nil // drop the creation notification; the delete is what matters
+	sw, err := DeleteSwitch("camera_old_cam")
+	if err != nil {
+		t.Fatalf("DeleteSwitch(camera) must succeed, got: %v", err)
+	}
+	if sw.Slug != "camera_old_cam" {
+		t.Fatalf("deleted slug = %q", sw.Slug)
+	}
+	if _, ok := GetSwitch("camera_old_cam"); ok {
+		t.Fatal("deleted camera switch still present")
+	}
+	if len(got) != 1 || got[0] != "camera_old_cam" {
+		t.Fatalf("structure notifications after delete = %v, want [camera_old_cam]", got)
+	}
+	got = nil
+	// The global switch stays undeletable, and a re-created camera gets a
+	// fresh aid (never reused).
+	if _, err := DeleteSwitch("global"); err == nil {
+		t.Fatal("global switch must stay undeletable")
+	}
+	if !EnsureCameraSwitch("old_cam") {
+		t.Fatal("a deleted camera must be re-created on next sight")
+	}
+	sw, _ = GetSwitch("camera_old_cam")
+	if sw.AID == 10 {
+		t.Fatalf("re-created camera reused aid 10")
+	}
+	if len(got) != 1 || got[0] != "camera_old_cam" {
+		t.Fatalf("structure notifications after re-create = %v, want [camera_old_cam]", got)
+	}
+}
+
 func TestChannelGate(t *testing.T) {
 	freshStore(t)
 	if !ChannelEnabled("telegram", 0) {

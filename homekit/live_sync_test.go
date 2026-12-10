@@ -83,6 +83,70 @@ func TestServiceLiveAddRemoveRename(t *testing.T) {
 	}
 }
 
+// TestServiceLiveCameraDelete is the regression test for the reported
+// bug ("camera switches cannot be deleted, the camera keeps showing in
+// HomeKit"): deleting a per-camera switch must remove its accessory
+// from the running bridge live, exactly like a custom switch delete.
+func TestServiceLiveCameraDelete(t *testing.T) {
+	freshControls(t)
+	if !controls.EnsureCameraSwitch("old_cam") {
+		t.Fatal("camera switch must be created on first sight")
+	}
+	svc := wireRunningService(t, t.TempDir())
+	defer svc.Stop()
+	if got := len(svc.server.BridgedAccessories()); got != 2 {
+		t.Fatalf("bridged accessories before delete = %d, want 2 (global + camera_old_cam)", got)
+	}
+	v0 := svc.server.Version()
+	sw, err := controls.DeleteSwitch("camera_old_cam")
+	if err != nil {
+		t.Fatalf("DeleteSwitch(camera) must succeed, got: %v", err)
+	}
+	if sw.HKSync != controls.HKSyncSynced {
+		t.Fatalf("delete hk_sync = %q, want synced", sw.HKSync)
+	}
+	if got := len(svc.server.BridgedAccessories()); got != 1 {
+		t.Fatalf("bridged accessories after camera delete = %d, want 1 (global only)", got)
+	}
+	if _, ok := svc.accessories["camera_old_cam"]; ok {
+		t.Fatal("deleted camera switch still in the service accessory map")
+	}
+	if svc.server.Version() <= v0 {
+		t.Fatal("config version did not bump after a live camera delete (controllers would not re-fetch)")
+	}
+}
+
+// TestServiceLiveCameraPrune is the auto-prune counterpart: when Frigate
+// stops reporting a camera, PruneCameraSwitches must remove its
+// accessory from the running bridge live — no console visit, no restart.
+func TestServiceLiveCameraPrune(t *testing.T) {
+	freshControls(t)
+	if !controls.EnsureCameraSwitch("front_door") {
+		t.Fatal("front_door switch must be created on first sight")
+	}
+	if !controls.EnsureCameraSwitch("old_cam") {
+		t.Fatal("old_cam switch must be created on first sight")
+	}
+	svc := wireRunningService(t, t.TempDir())
+	defer svc.Stop()
+	if got := len(svc.server.BridgedAccessories()); got != 3 {
+		t.Fatalf("bridged accessories before prune = %d, want 3 (global + 2 cameras)", got)
+	}
+	pruned := controls.PruneCameraSwitches([]string{"front_door"})
+	if len(pruned) != 1 || pruned[0] != "camera_old_cam" {
+		t.Fatalf("pruned = %v, want [camera_old_cam]", pruned)
+	}
+	if got := len(svc.server.BridgedAccessories()); got != 2 {
+		t.Fatalf("bridged accessories after prune = %d, want 2 (global + front_door)", got)
+	}
+	if _, ok := svc.accessories["camera_old_cam"]; ok {
+		t.Fatal("pruned camera switch still in the service accessory map")
+	}
+	if _, ok := svc.accessories["camera_front_door"]; !ok {
+		t.Fatal("kept camera switch lost its accessory in the prune")
+	}
+}
+
 // TestServiceLiveInstantKindSwitch is the v0.1.5 spot check: a switch bound
 // to the new "instant" target kind syncs to the running HAP server exactly
 // like any other custom switch — the kind is a store concept, not a bridge
