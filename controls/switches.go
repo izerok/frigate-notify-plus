@@ -35,9 +35,11 @@ const (
 
 // Binding-target kinds for custom switches.
 const (
-	TargetCamera  = "camera"  // a single camera, by Frigate camera id
-	TargetAll     = "all"     // all cameras (equivalent to the global switch)
-	TargetChannel = "channel" // one notification channel profile, "provider#index"
+	TargetCamera    = "camera"    // a single camera, by Frigate camera id
+	TargetAll       = "all"       // all cameras (equivalent to the global switch)
+	TargetChannel   = "channel"   // one notification channel profile, "provider#index"
+	TargetInstant   = "instant"   // instant notifications: the sendAlert funnel
+	TargetScheduled = "scheduled" // scheduled notifications: the dispatchSummary funnel
 )
 
 // Command sources recorded on each switch (last_command_source).
@@ -349,6 +351,36 @@ func ChannelEnabled(provider string, index int) bool {
 	return true
 }
 
+// InstantEnabled reports whether instant notifications may go out. A custom
+// switch bound to "instant" gates the sendAlert funnel; with several such
+// switches ALL must be ON (AND) — unlike ChannelEnabled's first-match-wins
+// scan, the result here is order-independent. With no instant switch the
+// funnel is enabled.
+func InstantEnabled() bool {
+	swMu.RLock()
+	defer swMu.RUnlock()
+	for _, row := range switches {
+		if row.Type == TypeCustom && row.Target.Kind == TargetInstant && !row.Enabled {
+			return false
+		}
+	}
+	return true
+}
+
+// ScheduledEnabled is the dispatchSummary counterpart of InstantEnabled:
+// custom switches bound to "scheduled" gate scheduled summaries (clock
+// schedules and idle activity summaries alike); all of them must be ON.
+func ScheduledEnabled() bool {
+	swMu.RLock()
+	defer swMu.RUnlock()
+	for _, row := range switches {
+		if row.Type == TypeCustom && row.Target.Kind == TargetScheduled && !row.Enabled {
+			return false
+		}
+	}
+	return true
+}
+
 // SyncGlobalStatus mirrors the persisted global switch into the legacy
 // in-memory flag the event filters and status API still read.
 func SyncGlobalStatus() {
@@ -423,8 +455,12 @@ func ValidateTarget(t Target) error {
 		if !channelProviders[m[1]] {
 			return fmt.Errorf("unknown channel provider %q", m[1])
 		}
+	case TargetInstant, TargetScheduled:
+		if t.ID != "" {
+			return fmt.Errorf("target %q takes no id", t.Kind)
+		}
 	default:
-		return fmt.Errorf("unknown target kind %q (want camera, all or channel)", t.Kind)
+		return fmt.Errorf("unknown target kind %q (want camera, all, channel, instant or scheduled)", t.Kind)
 	}
 	return nil
 }

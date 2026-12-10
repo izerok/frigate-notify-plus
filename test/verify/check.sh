@@ -600,4 +600,95 @@ else
   echo "DATA_DIR unset, skipping switches.json assertions"
 fi
 
+echo "== controls phase (5): instant switch gate (v0.1.5) =="
+# An instant-kind switch (ON) must sync live and gate only the instant funnel.
+curl -fsS -X POST -H 'Content-Type: application/json' -d '{"name":"Verify Instant","slug":"verify_instant","target":{"kind":"instant","id":""}}' $API/api/v1/controls -o /tmp/ctrl-instant.json -w '%{http_code}' | grep -q '^201$'
+python3 - <<'EOF'
+import json
+d = json.load(open('/tmp/ctrl-instant.json'))
+assert d["slug"] == "verify_instant" and d["target"]["kind"] == "instant" and d["enabled"] is True, d
+assert d["hk_sync"] == "synced", d
+print("instant switch created ok:", d)
+EOF
+n_before=$(wc -l < /tmp/webhook-posts.jsonl)
+# Instant OFF blocks a real (GenAI update) alert...
+curl -fsS -X POST -H 'Content-Type: application/json' -d '{"enabled":false}' $API/api/v1/controls/verify_instant/set | grep -q '"enabled":false'
+python3 test/verify/publish_mqtt.py genai
+sleep 12
+n=$(wc -l < /tmp/webhook-posts.jsonl)
+[ "$n" -eq "$n_before" ] || { echo "FAIL: instant alert leaked with instant switch OFF (posts $n, want $n_before)"; exit 1; }
+curl -fsS $API/api/v1/history > /tmp/history.json
+python3 - <<'EOF'
+import json
+h = json.load(open('/tmp/history.json'))["history"]
+assert h, h
+assert h[0]["ok"] is False and "即时通知已关闭" in h[0].get("detail", ""), h[0]
+print("instant-off drop history ok:", h[0]["detail"])
+EOF
+# ...but a scheduled summary still goes out (cross-assert: scheduled unaffected).
+curl -fsS -X POST -H 'Content-Type: application/json' -d '{"index":0}' $API/api/v1/genai_summarize/run | grep -q '"status":"ok"'
+wait_hook /tmp/webhook-posts.jsonl $((n_before + 1)) 30 || { echo "FAIL: scheduled summary blocked by instant switch OFF"; exit 1; }
+echo "cross ok: scheduled summary delivered while instant OFF"
+# Instant back ON: the alert flows again.
+curl -fsS -X POST -H 'Content-Type: application/json' -d '{"enabled":true}' $API/api/v1/controls/verify_instant/set | grep -q '"enabled":true'
+publish_genai_expect $((n_before + 2))
+echo "instant gate ok: blocked while OFF, delivered after ON"
+# Cleanup: delete the switch; retained state cleared, accessory gone.
+curl -fsS -X DELETE $API/api/v1/controls/verify_instant | grep -q '"slug":"verify_instant"'
+if python3 test/verify/mqtt_probe.py sub frigate-notify-plus/switch/verify_instant/state 8; then
+  echo "FAIL: retained state for deleted instant switch still on the broker"
+  exit 1
+fi
+curl -fsS $API/api/v1/controls/homekit | python3 -c "
+import json,sys
+d = json.load(sys.stdin)
+assert d['accessory_count'] == 2, d
+print('instant switch cleanup ok: accessory_count =', d['accessory_count'])
+"
+
+echo "== controls phase (6): scheduled switch gate (v0.1.5) =="
+curl -fsS -X POST -H 'Content-Type: application/json' -d '{"name":"Verify Scheduled","slug":"verify_sched","target":{"kind":"scheduled","id":""}}' $API/api/v1/controls -o /tmp/ctrl-sched.json -w '%{http_code}' | grep -q '^201$'
+python3 - <<'EOF'
+import json
+d = json.load(open('/tmp/ctrl-sched.json'))
+assert d["slug"] == "verify_sched" and d["target"]["kind"] == "scheduled" and d["enabled"] is True, d
+assert d["hk_sync"] == "synced", d
+print("scheduled switch created ok:", d)
+EOF
+n_before=$(wc -l < /tmp/webhook-posts.jsonl)
+# Scheduled OFF blocks the immediate run...
+curl -fsS -X POST -H 'Content-Type: application/json' -d '{"enabled":false}' $API/api/v1/controls/verify_sched/set | grep -q '"enabled":false'
+curl -fsS -X POST -H 'Content-Type: application/json' -d '{"index":0}' $API/api/v1/genai_summarize/run | grep -q '"status":"ok"'
+sleep 12
+n=$(wc -l < /tmp/webhook-posts.jsonl)
+[ "$n" -eq "$n_before" ] || { echo "FAIL: scheduled summary leaked with scheduled switch OFF (posts $n, want $n_before)"; exit 1; }
+curl -fsS $API/api/v1/history > /tmp/history.json
+python3 - <<'EOF'
+import json
+h = json.load(open('/tmp/history.json'))["history"]
+assert h, h
+assert h[0]["ok"] is False and "定时通知已关闭" in h[0].get("detail", ""), h[0]
+print("scheduled-off drop history ok:", h[0]["detail"])
+EOF
+# ...but an instant alert still goes out (cross-assert: instant unaffected).
+publish_genai_expect $((n_before + 1))
+echo "cross ok: instant alert delivered while scheduled OFF"
+# Scheduled back ON: the summary flows again.
+curl -fsS -X POST -H 'Content-Type: application/json' -d '{"enabled":true}' $API/api/v1/controls/verify_sched/set | grep -q '"enabled":true'
+curl -fsS -X POST -H 'Content-Type: application/json' -d '{"index":0}' $API/api/v1/genai_summarize/run | grep -q '"status":"ok"'
+wait_hook /tmp/webhook-posts.jsonl $((n_before + 2)) 30 || { echo "FAIL: no scheduled summary after scheduled switch back ON"; exit 1; }
+echo "scheduled gate ok: blocked while OFF, delivered after ON"
+# Cleanup.
+curl -fsS -X DELETE $API/api/v1/controls/verify_sched | grep -q '"slug":"verify_sched"'
+if python3 test/verify/mqtt_probe.py sub frigate-notify-plus/switch/verify_sched/state 8; then
+  echo "FAIL: retained state for deleted scheduled switch still on the broker"
+  exit 1
+fi
+curl -fsS $API/api/v1/controls/homekit | python3 -c "
+import json,sys
+d = json.load(sys.stdin)
+assert d['accessory_count'] == 2, d
+print('scheduled switch cleanup ok: accessory_count =', d['accessory_count'])
+"
+
 echo "ALL CHECKS PASSED"

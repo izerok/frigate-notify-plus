@@ -11,14 +11,31 @@ switch was memory-only and reset to ON).
 |---|---|---|
 | Global | `global` | Every notification. This is what the topbar pill and `POST /api/v1/notif_state` flip. |
 | Per-camera | `camera_<id>` | One camera, e.g. `camera_front_door`. Created on first sight of the camera (default ON). A camera Frigate no longer reports has its switch pruned when the console fetches Frigate metadata. |
-| Custom | your slug | Bound to one camera, to all cameras, or to one channel profile (`telegram#0`). Created in the console or via `POST /api/v1/controls`. |
+| Custom | your slug | Bound to one camera, to one channel profile (`telegram#0`), to **instant notifications**, to **scheduled notifications**, or to nothing at all (`all`). Created in the console or via `POST /api/v1/controls`. |
 
 A switch that is OFF drops the alert before cooldown, hourly cap and
 delivery, and the drop is recorded in history ("全局通知已关闭" /
-"相机通知已关闭"). The drop consumes nothing: no cooldown, no cap, no
+"相机通知已关闭" / "即时通知已关闭" / "定时通知已关闭"). The drop consumes nothing: no cooldown, no cap, no
 `LastNotification` stamp. Test notifications intentionally bypass the
 switches. A channel switch bound to `telegram#0` removes that one profile
 from the sender list while it is OFF; the other profiles keep working.
+
+Two funnels, two gates. Instant notifications are everything that goes
+through `sendAlert` — event alerts, audio-only reviews, GenAI caption
+updates and threat escalations — and a custom switch bound to **instant
+notifications** gates exactly that funnel. Scheduled notifications are
+everything that goes through `dispatchSummary` — clock schedules
+("定时总结") and idle activity summaries ("活动总结") alike — and a
+custom switch bound to **scheduled notifications** gates exactly that
+funnel. The two gates are independent: instant OFF does not stop a
+scheduled summary, scheduled OFF does not stop an event alert. When
+several switches of one kind exist, **all** of them must be ON for that
+funnel to send. With no switch of a kind, the funnel is open. A custom
+switch bound to `all` ("不控制通知（独立开关）") gates **nothing** — it is
+a standalone control bit for MQTT / HomeKit automations, not a
+notification gate; that is why the two example switches below
+(`instant_notify` / `scheduled_notify`) only started controlling
+notifications once they were rebuilt with the new target kinds (v0.1.5).
 
 ## MQTT (generic, no discovery)
 
@@ -49,7 +66,10 @@ Rules of the contract:
   drops its `set` subscription. Accessory/switch ids are never reused.
 - This is a generic contract for any MQTT client. There is no Home
   Assistant discovery in v0.1.3; configure the switch by hand. Example
-  (manual MQTT switch, no discovery):
+  (manual MQTT switch, no discovery). The switch in this example is
+  named `instant_notify` — since v0.1.5, a switch rebuilt with target
+  kind `instant` genuinely controls instant notifications; before that
+  it was a standalone control bit that gated nothing:
 
 ```yaml
 switch:
@@ -139,7 +159,7 @@ and the dashboard and controls pages poll every 5 seconds.
 | Endpoint | Description |
 |---|---|
 | `GET /api/v1/controls` | List all switches (each row carries `hk_sync` / `hk_sync_error` / `hk_synced_at`) |
-| `POST /api/v1/controls` | Create a custom switch `{name, slug, target:{kind, id}}` |
+| `POST /api/v1/controls` | Create a custom switch `{name, slug, target:{kind, id}}` — kind is `camera` \| `all` \| `channel` \| `instant` \| `scheduled`; `instant` / `scheduled` / `all` take no id |
 | `GET /api/v1/controls/<slug>` | One switch |
 | `POST /api/v1/controls/<slug>/set` | Flip a switch `{enabled, source?}` |
 | `DELETE /api/v1/controls/<slug>` | Delete a custom switch |

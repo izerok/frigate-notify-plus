@@ -302,6 +302,11 @@ func dispatchSummary(event models.Event, targets []models.RoutingTarget, label s
 		RecordScheduledSummary(event, nil, label+" · 全局通知已关闭")
 		return nil
 	}
+	if !controls.ScheduledEnabled() {
+		log.Info().Str("summary", label).Msg("Summary dropped - Scheduled switch off")
+		RecordScheduledSummary(event, nil, label+" · 定时通知已关闭")
+		return nil
+	}
 	senders := allAlertSenders()
 	if len(targets) > 0 {
 		wanted := make(map[notifMeta]bool)

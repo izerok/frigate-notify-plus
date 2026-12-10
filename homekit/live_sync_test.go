@@ -83,6 +83,30 @@ func TestServiceLiveAddRemoveRename(t *testing.T) {
 	}
 }
 
+// TestServiceLiveInstantKindSwitch is the v0.1.5 spot check: a switch bound
+// to the new "instant" target kind syncs to the running HAP server exactly
+// like any other custom switch — the kind is a store concept, not a bridge
+// concept, so the live add must just work.
+func TestServiceLiveInstantKindSwitch(t *testing.T) {
+	freshControls(t)
+	svc := wireRunningService(t, t.TempDir())
+	defer svc.Stop()
+
+	sw, err := controls.CreateSwitch("Instant", "instant_verify", controls.Target{Kind: controls.TargetInstant})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sw.HKSync != controls.HKSyncSynced {
+		t.Fatalf("instant create hk_sync = %q, want synced", sw.HKSync)
+	}
+	if got := len(svc.server.BridgedAccessories()); got != 2 {
+		t.Fatalf("bridged accessories after instant create = %d, want 2 (global + instant_verify)", got)
+	}
+	if _, err := controls.DeleteSwitch("instant_verify"); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // TestServiceSyncPendingWhenDown: with the bridge stopped, a create must
 // not fail the API call — the switch is marked pending and picked up by
 // the next Start.
