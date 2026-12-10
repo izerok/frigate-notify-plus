@@ -95,6 +95,8 @@ func TestSlugAndTargetValidation(t *testing.T) {
 		{"ok", Target{Kind: "zone", ID: "x"}},             // unknown kind
 		{"ok", Target{Kind: TargetCamera}},                // camera needs id
 		{"ok", Target{Kind: TargetAll, ID: "x"}},          // all takes no id
+		{"ok", Target{Kind: TargetInstant, ID: "x"}},      // instant takes no id
+		{"ok", Target{Kind: TargetScheduled, ID: "x"}},    // scheduled takes no id
 		{"ok", Target{Kind: TargetChannel, ID: "nope"}},   // channel needs provider#index
 		{"ok", Target{Kind: TargetChannel, ID: "nope#0"}}, // unknown provider
 	}
@@ -105,6 +107,12 @@ func TestSlugAndTargetValidation(t *testing.T) {
 	}
 	if _, err := CreateSwitch("OK", "ok", Target{Kind: TargetChannel, ID: "telegram#0"}); err != nil {
 		t.Fatalf("valid channel target rejected: %v", err)
+	}
+	if _, err := CreateSwitch("Instant", "instant_ok", Target{Kind: TargetInstant}); err != nil {
+		t.Fatalf("valid instant target rejected: %v", err)
+	}
+	if _, err := CreateSwitch("Scheduled", "sched_ok", Target{Kind: TargetScheduled}); err != nil {
+		t.Fatalf("valid scheduled target rejected: %v", err)
 	}
 	if _, err := CreateSwitch("Dupe", "ok", Target{Kind: TargetAll}); err == nil {
 		t.Fatal("duplicate slug must fail")
@@ -158,6 +166,73 @@ func TestChannelGate(t *testing.T) {
 	}
 	if !ChannelEnabled("webhook", 0) {
 		t.Fatal("unrelated channel must be unaffected")
+	}
+}
+
+func TestInstantGate(t *testing.T) {
+	freshStore(t)
+	if !InstantEnabled() {
+		t.Fatal("instant with no switch must be enabled")
+	}
+	if !ScheduledEnabled() {
+		t.Fatal("scheduled with no switch must be enabled")
+	}
+	off, err := CreateSwitch("Instant off", "instant_off", Target{Kind: TargetInstant})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := SetSwitch(off.Slug, false, SourceAPI); err != nil {
+		t.Fatal(err)
+	}
+	if InstantEnabled() {
+		t.Fatal("instant must be disabled while its switch is OFF")
+	}
+	if !ScheduledEnabled() {
+		t.Fatal("an instant switch must not affect the scheduled gate")
+	}
+	if _, err := CreateSwitch("Instant on", "instant_on", Target{Kind: TargetInstant}); err != nil {
+		t.Fatal(err)
+	}
+	if InstantEnabled() {
+		t.Fatal("a second instant switch ON must not override the OFF one (AND semantics)")
+	}
+	if _, err := SetSwitch(off.Slug, true, SourceAPI); err != nil {
+		t.Fatal(err)
+	}
+	if !InstantEnabled() {
+		t.Fatal("instant must be enabled once all instant switches are ON")
+	}
+}
+
+func TestScheduledGate(t *testing.T) {
+	freshStore(t)
+	if !ScheduledEnabled() {
+		t.Fatal("scheduled with no switch must be enabled")
+	}
+	off, err := CreateSwitch("Scheduled off", "sched_off", Target{Kind: TargetScheduled})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := SetSwitch(off.Slug, false, SourceAPI); err != nil {
+		t.Fatal(err)
+	}
+	if ScheduledEnabled() {
+		t.Fatal("scheduled must be disabled while its switch is OFF")
+	}
+	if !InstantEnabled() {
+		t.Fatal("a scheduled switch must not affect the instant gate")
+	}
+	if _, err := CreateSwitch("Scheduled on", "sched_on", Target{Kind: TargetScheduled}); err != nil {
+		t.Fatal(err)
+	}
+	if ScheduledEnabled() {
+		t.Fatal("a second scheduled switch ON must not override the OFF one (AND semantics)")
+	}
+	if _, err := SetSwitch(off.Slug, true, SourceAPI); err != nil {
+		t.Fatal(err)
+	}
+	if !ScheduledEnabled() {
+		t.Fatal("scheduled must be enabled once all scheduled switches are ON")
 	}
 }
 

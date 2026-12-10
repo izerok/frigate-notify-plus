@@ -167,6 +167,11 @@ func sendAlert(events []models.Event, opts sendOptions) {
 			RecordSwitchOffDrop(events[0], "相机通知已关闭")
 			return
 		}
+		if !controls.InstantEnabled() {
+			log.Info().Str("event_id", events[0].ID).Msg("Notification dropped - Instant switch off")
+			RecordSwitchOffDrop(events[0], "即时通知已关闭")
+			return
+		}
 	}
 
 	// Per-camera mute: drop the alert without consuming a cooldown or

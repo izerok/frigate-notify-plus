@@ -45,7 +45,7 @@ type ControlCreateInput struct {
 	Body struct {
 		Name   string          `json:"name" required:"true" doc:"Display name"`
 		Slug   string          `json:"slug" required:"true" doc:"URL-safe slug ([a-z0-9_], 1-64 chars; 'global' and 'camera_*' are reserved)"`
-		Target controls.Target `json:"target" required:"true" doc:"What the switch controls: {kind: camera|all|channel, id: camera id / '' / provider#index}"`
+		Target controls.Target `json:"target" required:"true" doc:"What the switch controls: {kind: camera|all|channel|instant|scheduled, id: camera id / '' / provider#index}"`
 	}
 }
 
