@@ -717,4 +717,43 @@ for gone in 'data-sbpage="templates"' 'sb-setup-link' 'lang-switch block' 'id="d
 done
 echo "v0.1.7 markers ok: maofan theme, single nav tree, collapsible rail, control pairs, mute/guard modals, global density, 30s light poll"
 
+echo "== camera delete phase (9): camera switch DELETE + HomeKit removal =="
+# The served UI must carry the camera-delete affordance + confirm text.
+grep -Fq 'ctrl.deleteCameraConfirm' /tmp/ui.html || { echo "FAIL: served UI lacks ctrl.deleteCameraConfirm"; exit 1; }
+# camera_front_door exists: the genai publishes in phase 2 created it.
+curl -fsS $API/api/v1/controls > /tmp/ctrl-before.json
+python3 - <<'EOF'
+import json
+sws = json.load(open('/tmp/ctrl-before.json'))["switches"]
+assert any(s["slug"] == "camera_front_door" and s["type"] == "camera" for s in sws), sws
+print("camera switch present before delete")
+EOF
+acc_before=$(curl -fsS $API/api/v1/controls/homekit | python3 -c "import json,sys; print(json.load(sys.stdin)['accessory_count'])")
+# Delete it: the switch must go, its retained MQTT state must clear, and
+# the HomeKit accessory must disappear live (no bridge restart).
+curl -fsS -X DELETE $API/api/v1/controls/camera_front_door | grep -q '"slug":"camera_front_door"'
+curl -fsS $API/api/v1/controls | python3 -c "
+import json,sys
+slugs = [s['slug'] for s in json.load(sys.stdin)['switches']]
+assert 'camera_front_door' not in slugs, slugs
+print('camera switch gone from the list')
+"
+if python3 test/verify/mqtt_probe.py sub frigate-notify-plus/switch/camera_front_door/state 8; then
+  echo "FAIL: retained state for deleted camera switch still on the broker"
+  exit 1
+fi
+acc_after=$(curl -fsS $API/api/v1/controls/homekit | python3 -c "import json,sys; print(json.load(sys.stdin)['accessory_count'])")
+[ "$acc_after" -eq "$((acc_before - 1))" ] || { echo "FAIL: accessory_count $acc_after, want $((acc_before - 1)) after camera delete"; exit 1; }
+echo "camera delete ok: accessory_count $acc_before -> $acc_after"
+# A live camera comes back on its next event (re-created on first sight).
+n_before=$(wc -l < /tmp/webhook-posts.jsonl)
+publish_genai_expect $((n_before + 1))
+curl -fsS $API/api/v1/controls | python3 -c "
+import json,sys
+slugs = [s['slug'] for s in json.load(sys.stdin)['switches']]
+assert 'camera_front_door' in slugs, slugs
+print('live camera switch re-created by its next event')
+"
+echo "camera delete phase ok"
+
 echo "ALL CHECKS PASSED"
