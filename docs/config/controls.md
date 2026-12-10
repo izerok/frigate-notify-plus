@@ -79,7 +79,9 @@ this service decides whether received events are sent to channels.
 
 ## HomeKit (native, no Home Assistant)
 
-The app embeds a HomeKit (HAP) bridge — `brutella/hap` v0.0.35 — so an
+The app embeds a HomeKit (HAP) bridge — the `izerok/hap` fork of
+`brutella/hap` v0.0.35, which adds public `AddAccessory` /
+`RemoveAccessory` / `UpdateAccessoryName` so switches sync live — so an
 iPhone pairs directly with the app. No Home Assistant, no HomeKit Bridge
 plugin, no hub needed for local control (a home hub — Apple TV, HomePod
 or a resident iPad — is still needed for remote access and automations).
@@ -109,11 +111,12 @@ or a resident iPad — is still needed for remote access and automations).
 
 - Toggling a switch in the Home app flips the same store, so MQTT state
   and the console follow immediately (and the other way round).
-- Adding or removing a switch restarts only the HAP server (a few
-  seconds); pairing is unaffected. The console says so on the controls
-  page.
-- Renaming a switch does not restart the bridge, and iOS may keep showing
-  the old name — it caches accessory names.
+- Adding or removing a switch syncs the accessory live (a few seconds at
+  most); pairing is unaffected. The console says so on the controls
+  page, and each switch row shows its HomeKit sync state (synced /
+  syncing / pending / failed, with a retry button on failure).
+- Renaming a switch pushes the new name to the accessory live, and iOS
+  may keep showing the old name — it caches accessory names.
 - **Forget all pairings** deletes every iPhone pairing and restarts the
   bridge; the bridge identity (PIN/SetupId) is unchanged, so the same
   setup code works again.
@@ -135,14 +138,16 @@ and the dashboard and controls pages poll every 5 seconds.
 
 | Endpoint | Description |
 |---|---|
-| `GET /api/v1/controls` | List all switches |
+| `GET /api/v1/controls` | List all switches (each row carries `hk_sync` / `hk_sync_error` / `hk_synced_at`) |
 | `POST /api/v1/controls` | Create a custom switch `{name, slug, target:{kind, id}}` |
 | `GET /api/v1/controls/<slug>` | One switch |
 | `POST /api/v1/controls/<slug>/set` | Flip a switch `{enabled, source?}` |
 | `DELETE /api/v1/controls/<slug>` | Delete a custom switch |
-| `POST /api/v1/controls/<slug>/rename` | Rename a custom switch `{name}` |
+| `POST /api/v1/controls/<slug>/rename` | Rename a custom switch `{name}` (syncs to HomeKit live) |
 | `GET /api/v1/controls/mqtt` | MQTT transport status + topic shapes |
-| `GET /api/v1/controls/homekit` | HAP bridge status (12 fields incl. `setup_uri`, `setup_code`, `paired`, `paired_count`) |
+| `GET /api/v1/controls/homekit` | HAP bridge status (incl. `sync_state`, `sync_error`, `restart_state`, `setup_uri`, `setup_code`, `paired`, `paired_count`) |
+| `POST /api/v1/controls/homekit/resync` | Reconcile the running bridge with the switch store (live add/remove, state re-push) |
+| `POST /api/v1/controls/homekit/restart` | Manually restart the HAP bridge (pairing unaffected) |
 | `POST /api/v1/controls/homekit/forget-pairings` | Forget all pairings, restart bridge |
 | `POST /api/v1/controls/homekit/reset-identity` | New identity + PIN, restart bridge |
 | `POST /api/v1/controls/demo` | Publish a `set` through the broker (simulated MQTT client) |

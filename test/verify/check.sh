@@ -463,8 +463,17 @@ python3 - <<'EOF'
 import json
 d = json.load(open('/tmp/ctrl-created.json'))
 assert d["slug"] == "verify_demo" and d["aid"] == 100 and d["enabled"] is True, d
+assert d["hk_sync"] == "synced", d  # v0.1.4: create syncs to HomeKit live
 print("custom switch created ok:", d)
 EOF
+# The new accessory must be live in the bridge (global + camera + verify_demo).
+curl -fsS $API/api/v1/controls/homekit | python3 -c "
+import json,sys
+d = json.load(sys.stdin)
+assert d['accessory_count'] == 3, d
+assert d['sync_state'] == 'idle', d
+print('homekit live add ok: accessory_count =', d['accessory_count'])
+"
 # Retained state for the new switch must already be on the broker.
 state=$(python3 test/verify/mqtt_probe.py sub frigate-notify-plus/switch/verify_demo/state 10)
 [ "$state" = "ON" ] || { echo "FAIL: retained state for verify_demo is '$state', want ON"; exit 1; }
@@ -513,6 +522,7 @@ curl -fsS -X POST -H 'Content-Type: application/json' -d '{"name":"Verify Rename
 import json,sys
 d = json.load(sys.stdin)
 assert d['name'] == 'Verify Renamed' and d['slug'] == 'verify_demo', d
+assert d['hk_sync'] == 'synced', d  # v0.1.4: rename pushes the new name live
 print('rename ok:', d['name'])
 "
 curl -fsS -X DELETE $API/api/v1/controls/verify_demo | grep -q '"slug":"verify_demo"'
@@ -523,6 +533,34 @@ if python3 test/verify/mqtt_probe.py sub frigate-notify-plus/switch/verify_demo/
   exit 1
 fi
 echo "delete ok: switch gone, retained state cleared"
+# The accessory must be gone from the bridge live (back to global + camera).
+curl -fsS $API/api/v1/controls/homekit | python3 -c "
+import json,sys
+d = json.load(sys.stdin)
+assert d['accessory_count'] == 2, d
+assert d['sync_state'] == 'idle', d
+print('homekit live remove ok: accessory_count =', d['accessory_count'])
+"
+# Resync + manual restart endpoints (v0.1.4): both must answer with a live bridge.
+curl -fsS -X POST $API/api/v1/controls/homekit/resync | python3 -c "
+import json,sys
+d = json.load(sys.stdin)
+assert d['server_running'] is True and d['sync_state'] == 'idle', d
+print('homekit resync ok:', d['sync_state'])
+"
+curl -fsS -X POST $API/api/v1/controls/homekit/restart | python3 -c "
+import json,sys
+d = json.load(sys.stdin)
+assert d['server_running'] is True, d
+print('homekit restart ok: server_running =', d['server_running'])
+"
+sleep 2
+curl -fsS $API/api/v1/controls/homekit | python3 -c "
+import json,sys
+d = json.load(sys.stdin)
+assert d['server_running'] is True and d['accessory_count'] == 2, d
+print('homekit still live after restart:', d['accessory_count'], 'accessories')
+"
 
 echo "== controls phase (3): global switch gate =="
 n_before=$(wc -l < /tmp/webhook-posts.jsonl)

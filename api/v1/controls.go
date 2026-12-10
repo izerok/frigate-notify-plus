@@ -136,15 +136,12 @@ func DeleteControl(ctx context.Context, input *ControlSlugInput) (*ControlOutput
 
 // PostControlRename changes a custom switch's display name. The slug never
 // changes, so MQTT topics and the HomeKit accessory identity are stable.
-// The bridge is flagged for restart (the running server keeps the old
-// accessory name until then, and iOS may cache the old name even after).
+// The rename is pushed to the HomeKit accessory live by the store listener
+// (v0.1.4); iOS may still cache the old name, and the console says so.
 func PostControlRename(ctx context.Context, input *ControlRenameInput) (*ControlOutput, error) {
 	sw, err := controls.RenameSwitch(input.Slug, input.Body.Name)
 	if err != nil {
 		return nil, huma.Error422UnprocessableEntity(err.Error())
-	}
-	if HomeKitService != nil {
-		HomeKitService.NoteRename()
 	}
 	return &ControlOutput{Body: sw}, nil
 }
@@ -172,11 +169,38 @@ type HomeKitStatusOutput struct {
 	Body homekit.BridgeStatus
 }
 
-// GetControlsHomeKit reports the embedded HAP bridge (12 fields per the
-// v0.1.3 plan §4).
+// GetControlsHomeKit reports the embedded HAP bridge (status fields per
+// the v0.1.4 plan §4, incl. the live sync state).
 func GetControlsHomeKit(ctx context.Context, input *struct{}) (*HomeKitStatusOutput, error) {
 	if HomeKitService == nil {
 		return nil, huma.Error503ServiceUnavailable("HomeKit bridge is not running")
+	}
+	return &HomeKitStatusOutput{Body: HomeKitService.Status()}, nil
+}
+
+// PostHomeKitRestart manually restarts the HAP server (the v0.1.4 manual
+// fallback; create/delete/rename sync live and do not need it). Pairing is
+// unaffected; accessories are rebuilt fresh from the switch store.
+func PostHomeKitRestart(ctx context.Context, input *struct{}) (*HomeKitStatusOutput, error) {
+	if HomeKitService == nil {
+		return nil, huma.Error503ServiceUnavailable("HomeKit bridge is not running")
+	}
+	if err := HomeKitService.Restart(); err != nil {
+		return nil, huma.Error500InternalServerError(err.Error())
+	}
+	return &HomeKitStatusOutput{Body: HomeKitService.Status()}, nil
+}
+
+// PostHomeKitResync reconciles the running bridge with the switch store:
+// missing accessories are added live, stale ones removed, states
+// re-pushed, and the config version bumped. Per-row failures surface in
+// the switches' hk_sync fields and the bridge sync state, not as a 500.
+func PostHomeKitResync(ctx context.Context, input *struct{}) (*HomeKitStatusOutput, error) {
+	if HomeKitService == nil {
+		return nil, huma.Error503ServiceUnavailable("HomeKit bridge is not running")
+	}
+	if err := HomeKitService.Resync(); err != nil {
+		return nil, huma.Error500InternalServerError(err.Error())
 	}
 	return &HomeKitStatusOutput{Body: HomeKitService.Status()}, nil
 }

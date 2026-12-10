@@ -315,6 +315,28 @@ func Registerv1Routes(api huma.API) {
 		Tags:        []string{"Control"},
 	}, GetControlsHomeKit)
 
+	// POST /controls/homekit/restart
+	huma.Register(api, huma.Operation{
+		OperationID:   "post-homekit-restart",
+		Method:        http.MethodPost,
+		Path:          V1_PREFIX + "/controls/homekit/restart",
+		Summary:       V1_PREFIX + "/controls/homekit/restart",
+		Description:   "Manually restart the HomeKit bridge (pairing unaffected; accessories rebuilt fresh)",
+		Tags:          []string{"Control"},
+		DefaultStatus: http.StatusAccepted,
+	}, PostHomeKitRestart)
+
+	// POST /controls/homekit/resync
+	huma.Register(api, huma.Operation{
+		OperationID:   "post-homekit-resync",
+		Method:        http.MethodPost,
+		Path:          V1_PREFIX + "/controls/homekit/resync",
+		Summary:       V1_PREFIX + "/controls/homekit/resync",
+		Description:   "Reconcile the running HomeKit bridge with the switch store (live add/remove, state re-push)",
+		Tags:          []string{"Control"},
+		DefaultStatus: http.StatusAccepted,
+	}, PostHomeKitResync)
+
 	// POST /controls/homekit/forget-pairings
 	huma.Register(api, huma.Operation{
 		OperationID:   "post-homekit-forget-pairings",

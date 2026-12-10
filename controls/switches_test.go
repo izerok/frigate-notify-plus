@@ -3,6 +3,7 @@ package controls
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/izerok/frigate-notify-plus/config"
@@ -187,6 +188,71 @@ func TestChangeListeners(t *testing.T) {
 	}
 	if len(got) != 2 || got[0] != "0:global:MQTT" || got[1] != "1:x:控制台" {
 		t.Fatalf("listener calls = %v, want [0:global:MQTT 1:x:控制台]", got)
+	}
+}
+
+func TestRenameNotifiesListeners(t *testing.T) {
+	freshStore(t)
+	var got []string
+	RegisterChangeListener(func(sw Switch, kind ChangeKind, source string) {
+		got = append(got, string(rune('0'+int(kind)))+":"+sw.Slug+":"+sw.Name)
+	})
+	if _, err := CreateSwitch("Old", "ren", Target{Kind: TargetAll}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := RenameSwitch("ren", "New"); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0] != "1:ren:Old" || got[1] != "2:ren:New" {
+		t.Fatalf("listener calls = %v, want [1:ren:Old 2:ren:New]", got)
+	}
+}
+
+func TestHKSyncState(t *testing.T) {
+	dir := freshStore(t)
+	// Unknown slugs read as pending.
+	if st, _, _ := HKSyncFor("nope"); st != HKSyncPending {
+		t.Fatalf("unknown slug hk_sync = %q, want pending", st)
+	}
+	// A fresh switch reports pending (no HomeKit listener in this package).
+	sw, err := CreateSwitch("Sync", "sync", Target{Kind: TargetAll})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sw.HKSync != HKSyncPending {
+		t.Fatalf("new switch hk_sync = %q, want pending", sw.HKSync)
+	}
+	// Set/get round trip, with a timestamp only on synced.
+	SetHKSync("sync", HKSyncSyncing, "")
+	if st, _, at := HKSyncFor("sync"); st != HKSyncSyncing || at != nil {
+		t.Fatalf("syncing state = %q/%v, want syncing/nil", st, at)
+	}
+	SetHKSync("sync", HKSyncFailed, "boom")
+	if st, errMsg, _ := HKSyncFor("sync"); st != HKSyncFailed || errMsg != "boom" {
+		t.Fatalf("failed state = %q/%q, want failed/boom", st, errMsg)
+	}
+	SetHKSync("sync", HKSyncSynced, "")
+	st, _, at := HKSyncFor("sync")
+	if st != HKSyncSynced || at == nil || at.IsZero() {
+		t.Fatalf("synced state = %q/%v, want synced/non-zero time", st, at)
+	}
+	// The sync state is in-memory only: switches.json must not mention it.
+	if b, _ := os.ReadFile(filepath.Join(dir, "switches.json")); strings.Contains(string(b), "hk_sync") {
+		t.Fatal("switches.json must not persist hk_sync")
+	}
+	// Deleting the switch drops its sync row (the delete response already
+	// carried the final result).
+	if _, err := DeleteSwitch("sync"); err != nil {
+		t.Fatal(err)
+	}
+	if st, _, _ := HKSyncFor("sync"); st != HKSyncPending {
+		t.Fatalf("deleted slug hk_sync = %q, want pending", st)
+	}
+	// A store reload resets every sync state to pending.
+	SetHKSync("global", HKSyncSynced, "")
+	LoadSwitches()
+	if st, _, _ := HKSyncFor("global"); st != HKSyncPending {
+		t.Fatalf("after reload global hk_sync = %q, want pending", st)
 	}
 }
 
