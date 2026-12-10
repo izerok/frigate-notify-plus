@@ -707,13 +707,13 @@ echo "== v0.1.7 phase (8): maofan skin + layout cleanup markers in served UI =="
 # static strings in the served page (the nav itself renders from NAV_ITEMS
 # at boot, so the rendered buttons are checked by Playwright, not here).
 for needle in 'data-theme-set="maofan"' ':root[data-theme="maofan"]' 'theme.maofan' 'id="sbNav"' 'id="sbCollapseBtn"' 'ctrl-pair' 'id="histMuteModal"' 'id="guardModal"' '[data-density="compact"]' 'common.moreActions' 'cfg.hintSlim' 'dash.autoRefresh' 'loadStatus(true)' 'NAV_ITEMS' 'id="tplSaveBtn"' 'save.keysHint' 'yaml.previewNote'; do
-  grep -q "$needle" /tmp/ui.html || { echo "FAIL: served UI lacks $needle"; exit 1; }
+  grep -Fq "$needle" /tmp/ui.html || { echo "FAIL: served UI lacks $needle"; exit 1; }
 done
 # Removed in v0.1.7: the templates sidebar row, the setup link, the
 # sidebar-bottom language switch, the dashboard result filter, and the
 # one dead CSS rule (F18 withdrawn).
 for gone in 'data-sbpage="templates"' 'sb-setup-link' 'lang-switch block' 'id="dashHistFilterResult"' 'prof-actions .btn-sm span'; do
-  grep -q "$gone" /tmp/ui.html && { echo "FAIL: served UI still has $gone"; exit 1; }
+  grep -Fq "$gone" /tmp/ui.html && { echo "FAIL: served UI still has $gone"; exit 1; }
 done
 echo "v0.1.7 markers ok: maofan theme, single nav tree, collapsible rail, control pairs, mute/guard modals, global density, 30s light poll"
 
