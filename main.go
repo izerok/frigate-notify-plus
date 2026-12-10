@@ -240,6 +240,14 @@ func main() {
 	// restart). Runs in both WebAPI and MQTT modes.
 	notifier.StartGenAIScheduler()
 
+	// Start the camera reconciler: shortly after startup and then every
+	// 15 minutes it re-reads Frigate's camera list and prunes per-camera
+	// switches (and their HomeKit accessories) for cameras Frigate no
+	// longer reports. Without it the only prune trigger was the console
+	// visiting /api/v1/frigate_meta, so a stale camera stayed in the
+	// Home app indefinitely.
+	events.StartCameraReconciler()
+
 	// Start API server if enabled (always on in setup mode, otherwise the
 	// Web UI would be unreachable on first run)
 	if setupMode {
