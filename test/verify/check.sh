@@ -691,4 +691,10 @@ assert d['accessory_count'] == 2, d
 print('scheduled switch cleanup ok: accessory_count =', d['accessory_count'])
 "
 
+echo "== settings sidebar phase (7): sub-nav + leaf chips in served UI =="
+for needle in 'id="sbSettingsSub"' 'id="sbSettingsChev"' 'dirGoLeaf' 'sub-controls-mqtt' 'sub-genai-schedules' 'dir.leaf.genaiSchedules' 'sub-flash'; do
+  curl -fsS $API/ | grep -q "$needle" || { echo "FAIL: served UI lacks $needle"; exit 1; }
+done
+echo "settings sidebar markers ok: sub-list, chevron, leaf chips, deep-link flash"
+
 echo "ALL CHECKS PASSED"
