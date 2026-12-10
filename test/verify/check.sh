@@ -692,8 +692,13 @@ print('scheduled switch cleanup ok: accessory_count =', d['accessory_count'])
 "
 
 echo "== settings sidebar phase (7): sub-nav + leaf chips in served UI =="
+# Download once and grep the file: `curl | grep -q` on this 380 KB page
+# is a false negative under `set -o pipefail` — grep exits on the first
+# (early) match, curl then dies with SIGPIPE (exit 23) and the pipeline
+# fails even though the needle is present.
+curl -fsS $API/ -o /tmp/ui.html
 for needle in 'id="sbSettingsSub"' 'id="sbSettingsChev"' 'dirGoLeaf' 'sub-controls-mqtt' 'sub-genai-schedules' 'dir.leaf.genaiSchedules' 'sub-flash'; do
-  curl -fsS $API/ | grep -q "$needle" || { echo "FAIL: served UI lacks $needle"; exit 1; }
+  grep -q "$needle" /tmp/ui.html || { echo "FAIL: served UI lacks $needle"; exit 1; }
 done
 echo "settings sidebar markers ok: sub-list, chevron, leaf chips, deep-link flash"
 
