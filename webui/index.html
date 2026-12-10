@@ -2304,6 +2304,11 @@ function applyLeaf(){
   attempt();
 }
 function showPage(name){
+  // v0.1.7 (L2): clicking the 设置 branch while the rail is collapsed
+  // expands it first — the chevron is hidden in the rail, so the settings
+  // button itself is the branch control. Hash routing (reload, deep link,
+  // back/forward) does not expand: the persisted state is respected there.
+  if(name==='settings' && !navFromHash && window.innerWidth>720 && document.documentElement.classList.contains('sb-collapsed')) setSidebarCollapsed(false);
   // Route guard (v0.1.7 F3): leaving a dirty page asks first. The bypass
   // flag is for the programmatic navigation after a save/discard.
   if(!guardBypass){
