@@ -1,5 +1,10 @@
 # Changelog
 
+## [v0.2.1](https://github.com/izerok/frigate-notify-plus/releases/tag/v0.2.1) - Dec 12 2026
+
+### 文档 Documentation
+ - Documentation, README and static-site refresh: solved-problems narrative, task-oriented docs （开始/通知/控制/运维 · Get started/Notifications/Control/Operations) with the config reference as appendix, Carbon-theme screenshots captured separately for Chinese and English, Docker Hub image documented alongside GHCR. No functional changes.
+
 ## [v0.2.0](https://github.com/izerok/frigate-notify-plus/releases/tag/v0.2.0) - Dec 11 2026
 
 ### 界面 Console
