@@ -1,5 +1,10 @@
 # Changelog
 
+## [v0.2.2](https://github.com/izerok/frigate-notify-plus/releases/tag/v0.2.2) - Dec 12 2026
+
+### 界面 Console
+ - Card-header title squeeze fixed: card/section titles keep a readable minimum width and the subtitle wraps below instead of compressing the title into a narrow multi-line column. This fixes the English dashboard "Channel delivery" title wrapping into its subtitle at desktop widths, and the same pattern on "System health" at mobile width; audited dashboard/controls/history headers in zh+en at 1440/1280/1024/390 across Carbon light/dark and 夜巡 dark with no remaining overlap or page overflow.
+
 ## [v0.2.1](https://github.com/izerok/frigate-notify-plus/releases/tag/v0.2.1) - Dec 12 2026
 
 ### 文档 Documentation
