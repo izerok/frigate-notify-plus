@@ -242,3 +242,48 @@ func TestPointerDefaultsNormalize(t *testing.T) {
 		t.Errorf("explicit schedule Enabled false became %v", got)
 	}
 }
+
+func TestValidateHistoryStats(t *testing.T) {
+	cfg := Config{}
+	cfg.Alerts.General.HistoryRetention = models.IntPtr(500)
+	cfg.Alerts.General.StatsDigest = models.StatsDigest{
+		Enabled: models.BoolPtr(true), Frequency: "weekly", Time: "08:00",
+		Weekday: models.IntPtr(1),
+		Targets: []models.RoutingTarget{{Provider: "webhook", Index: models.IntPtr(-1)}},
+	}
+	cfg.Alerts.Webhook = []models.Webhook{{AlertCommon: models.AlertCommon{Enabled: true}}}
+	if errs := cfg.validateHistoryStats(); len(errs) != 0 {
+		t.Errorf("valid: expected 0 errors, got %v", errs)
+	}
+	cfg.Alerts.General.HistoryRetention = models.IntPtr(50)
+	cfg.Alerts.General.StatsDigest.Frequency = "monthly"
+	cfg.Alerts.General.StatsDigest.Time = "25:00"
+	cfg.Alerts.General.StatsDigest.Weekday = models.IntPtr(7)
+	cfg.Alerts.General.StatsDigest.Targets = []models.RoutingTarget{{Provider: "nope", Index: models.IntPtr(0)}}
+	errs := cfg.validateHistoryStats()
+	if len(errs) != 5 {
+		t.Fatalf("expected 5 errors, got %v", errs)
+	}
+	want := []string{
+		"alerts.general.history_retention:",
+		"alerts.general.stats_digest.frequency:",
+		"alerts.general.stats_digest.time:",
+		"alerts.general.stats_digest.weekday:",
+		"alerts.general.stats_digest.targets.0.provider:",
+	}
+	for i, prefix := range want {
+		if !strings.HasPrefix(errs[i], prefix) {
+			t.Errorf("error %d = %q, want prefix %q", i, errs[i], prefix)
+		}
+	}
+	// Defaults: nil pointers normalize to retention 100, digest off/daily.
+	cfg = Config{}
+	cfg.normalizePointerDefaults()
+	if got := models.DerefInt(cfg.Alerts.General.HistoryRetention, 0); got != 100 {
+		t.Errorf("default retention = %d, want 100", got)
+	}
+	d := cfg.Alerts.General.StatsDigest
+	if models.DerefBool(d.Enabled, true) || d.Frequency != "daily" || d.Time != "08:00" || models.DerefInt(d.Weekday, 0) != 1 {
+		t.Errorf("default digest = %+v", d)
+	}
+}

@@ -7,6 +7,8 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/izerok/frigate-notify-plus/config"
 	"github.com/izerok/frigate-notify-plus/events"
+	"github.com/izerok/frigate-notify-plus/models"
+	"github.com/izerok/frigate-notify-plus/notifier"
 	"github.com/rs/zerolog/log"
 )
 
@@ -114,6 +116,8 @@ func reloadCfg(newconfig config.Config, skipSave bool, skipBackup bool) {
 	}
 
 	config.ConfigData = newconfig
+	// History retention follows the live config (trim applies immediately).
+	notifier.SetHistoryRetention(models.DerefInt(newconfig.Alerts.General.HistoryRetention, notifier.DefaultHistoryRetention))
 	// Publish the proxy settings of the config now in use. This is the
 	// point where a config becomes live, so a save that failed validation
 	// never reaches here and leaves the previous proxy untouched.

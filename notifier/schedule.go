@@ -235,10 +235,18 @@ func runDueSchedules(now time.Time, lastFired map[int]string) {
 // config PUT takes effect without a restart.
 func StartGenAIScheduler() {
 	lastFired := make(map[int]string)
+	digestLastFired := ""
 	ticker := time.NewTicker(time.Minute)
 	go func() {
 		for now := range ticker.C {
 			runDueSchedules(now, lastFired)
+			// The stats digest rides the same ticker (own last-fired date,
+			// in memory like the schedules: a restart may re-send once).
+			if statsDigestDue(config.ConfigData.Alerts.General.StatsDigest, now, digestLastFired) {
+				digestLastFired = now.Format("2006-01-02")
+				log.Info().Msg("Stats digest due, sending")
+				go RunStatsDigest()
+			}
 		}
 	}()
 }

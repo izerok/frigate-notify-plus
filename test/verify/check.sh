@@ -892,4 +892,45 @@ for needle in 'ctrlSensorToggle' 'id="ctrlSensorList"' 'ctrl.sensorTitle' 'ctrl.
 done
 echo "motion sensors phase ok"
 
+echo "== history + stats digest phase (15): v0.2.0 WS-B =="
+# Server-side filter + pagination + facets.
+curl -fsS "$API/api/v1/history?result=sent&limit=1" | python3 -c "
+import json,sys
+d = json.load(sys.stdin)
+assert d['total'] >= len(d['history']) and len(d['history']) <= 1, d
+assert all(e.get('result') == 'sent' for e in d['history']), d
+assert d['retention'] >= 100 and isinstance(d['cameras'], list), d
+print('history filter ok, total', d['total'], 'retention', d['retention'])
+"
+# Export both formats with a filter applied.
+curl -fsS "$API/api/v1/history/export?format=json&result=sent" -o /tmp/hist-export.json
+python3 -c "import json; d=json.load(open('/tmp/hist-export.json')); assert isinstance(d, list); print('json export ok', len(d))"
+curl -fsS "$API/api/v1/history/export?format=csv" -o /tmp/hist-export.csv
+grep -q 'time,camera,result' /tmp/hist-export.csv || { echo "FAIL: csv export header missing"; exit 1; }
+echo "csv export ok"
+# Digest preview renders; run dispatches through the scheduled path and is
+# recorded in history (webhook catcher profile receives it).
+curl -fsS -X POST $API/api/v1/stats_digest/preview | python3 -c "
+import json,sys
+d = json.load(sys.stdin)
+assert '通知统计' in d['text'], d
+print('digest preview ok')
+"
+curl -fsS -X POST $API/api/v1/stats_digest/run | python3 -c "
+import json,sys
+d = json.load(sys.stdin)
+assert isinstance(d['providers'], list), d
+print('digest run providers', d['providers'])
+"
+curl -fsS "$API/api/v1/history?q=统计摘要&limit=5" | python3 -c "
+import json,sys
+d = json.load(sys.stdin)
+assert d['total'] >= 1, d
+print('digest recorded in history')
+"
+for needle in 'loadHistoryPage' 'exportHistory' 'id="histFrom"' 'statsDigestHtml' 'digest.cardHead' 'cfg.historyRetention'; do
+  grep -qF "$needle" /tmp/ui.html || { echo "FAIL: served UI lacks $needle"; exit 1; }
+done
+echo "history + stats digest phase ok"
+
 echo "ALL CHECKS PASSED"

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -14,13 +15,28 @@ import (
 	"github.com/izerok/frigate-notify-plus/models"
 )
 
-// maxHistoryEntries caps the in-memory notification history shown in the Web UI.
-const maxHistoryEntries = 100
+// DefaultHistoryRetention is the history size kept when the config does not
+// set alerts.general.history_retention (the pre-v0.2.0 fixed cap).
+const DefaultHistoryRetention = 100
 
-// maxHistoryFileLines bounds the on-disk history file. Past it the file is
-// compacted back to the entries currently held in memory (at most
-// maxHistoryEntries lines), so the file grows only between compactions.
-const maxHistoryFileLines = 1000
+// History retention bounds enforced by config validation.
+const (
+	MinHistoryRetention = 100
+	MaxHistoryRetention = 5000
+)
+
+// maxHistoryFileLines bounds the on-disk history file between compactions:
+// once the file holds more than retention+historyCompactionSlack lines it is
+// rewritten from the in-memory buffer.
+const historyCompactionSlack = 1000
+
+// History result categories, as filtered on the console history page.
+const (
+	ResultSent     = "sent"
+	ResultFailed   = "failed"
+	ResultMuted    = "muted"
+	ResultFiltered = "filtered"
+)
 
 // HistoryEntry is one dispatched notification as shown on the Web UI history page.
 type HistoryEntry struct {
@@ -37,7 +53,10 @@ type HistoryEntry struct {
 	IsGenAIUpdate bool      `json:"is_genai_update,omitempty"`
 	IsTest        bool      `json:"is_test,omitempty"`
 	OK            bool      `json:"ok"`
-	Detail        string    `json:"detail,omitempty"`
+	// Result is the console filter category (sent/failed/muted/filtered).
+	// Entries recorded before v0.2.0 lack it; ResultOf derives it then.
+	Result string `json:"result,omitempty"`
+	Detail string `json:"detail,omitempty"`
 }
 
 var (
@@ -50,6 +69,10 @@ var (
 	// currently in the file, for the compaction bound.
 	historyFile      string
 	historyFileLines int
+
+	// historyRetention caps the in-memory buffer (and, via compaction, the
+	// file). Set from config at startup and on every config reload.
+	historyRetention = DefaultHistoryRetention
 )
 
 // SetHistoryFile enables on-disk persistence: every recorded entry is
@@ -87,7 +110,7 @@ func loadHistoryFileLocked() {
 	defer f.Close()
 
 	// The file is chronological (oldest first); collect the valid lines,
-	// then keep the newest maxHistoryEntries.
+	// then keep the newest historyRetention.
 	var entries []HistoryEntry
 	scanner := bufio.NewScanner(f)
 	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
@@ -106,8 +129,8 @@ func loadHistoryFileLocked() {
 	if err := scanner.Err(); err != nil {
 		log.Warn().Err(err).Msgf("Error reading history file %q, keeping what was loaded", historyFile)
 	}
-	if len(entries) > maxHistoryEntries {
-		entries = entries[len(entries)-maxHistoryEntries:]
+	if len(entries) > historyRetention {
+		entries = entries[len(entries)-historyRetention:]
 	}
 	historyEntries = nil
 	for i := len(entries) - 1; i >= 0; i-- {
@@ -142,7 +165,7 @@ func appendHistoryLocked(entry HistoryEntry) {
 	}
 	f.Close()
 	historyFileLines++
-	if historyFileLines > maxHistoryFileLines {
+	if historyFileLines > historyRetention+historyCompactionSlack {
 		compactHistoryFileLocked()
 	}
 }
@@ -192,11 +215,15 @@ func compactHistoryFileLocked() {
 func prependHistory(entry HistoryEntry) {
 	historyMu.Lock()
 	defer historyMu.Unlock()
+	if entry.Result == "" {
+		entry.Result = ResultOf(entry)
+	}
 	historyEntries = append([]HistoryEntry{entry}, historyEntries...)
-	if len(historyEntries) > maxHistoryEntries {
-		historyEntries = historyEntries[:maxHistoryEntries]
+	if len(historyEntries) > historyRetention {
+		historyEntries = historyEntries[:historyRetention]
 	}
 	appendHistoryLocked(entry)
+	recordStats(entry)
 }
 
 // labelsOf collects the label/sublabel chips for an entry.
@@ -238,6 +265,7 @@ func RecordHistory(event models.Event, providers []string, isGenAIUpdate bool, i
 		IsGenAIUpdate: isGenAIUpdate,
 		IsTest:        isTest,
 		OK:            len(providers) > 0,
+		Result:        resultForProviders(providers),
 		Detail:        detail,
 	}
 	prependHistory(entry)
@@ -261,6 +289,7 @@ func RecordMutedDrop(event models.Event, until time.Time) {
 		IsGenAIUpdate: event.Extra.IsGenAIUpdate,
 		IsTest:        false,
 		OK:            false,
+		Result:        ResultMuted,
 		Detail:        "已静音至 " + until.Format("15:04"),
 	}
 	prependHistory(entry)
@@ -284,6 +313,7 @@ func RecordSwitchOffDrop(event models.Event, detail string) {
 		IsGenAIUpdate: event.Extra.IsGenAIUpdate,
 		IsTest:        false,
 		OK:            false,
+		Result:        ResultFiltered,
 		Detail:        detail,
 	}
 	prependHistory(entry)
@@ -306,6 +336,7 @@ func RecordCapDrop(event models.Event) {
 		IsGenAIUpdate: event.Extra.IsGenAIUpdate,
 		IsTest:        false,
 		OK:            false,
+		Result:        ResultFiltered,
 		Detail:        "已达每小时上限",
 	}
 	prependHistory(entry)
@@ -335,6 +366,7 @@ func RecordEscalationHistory(event models.Event, providers []string) {
 		IsGenAIUpdate: false,
 		IsTest:        false,
 		OK:            len(providers) > 0,
+		Result:        resultForProviders(providers),
 		Detail:        detail,
 	}
 	prependHistory(entry)
@@ -365,6 +397,7 @@ func RecordScheduledSummary(event models.Event, providers []string, label string
 		IsGenAIUpdate: false,
 		IsTest:        false,
 		OK:            len(providers) > 0,
+		Result:        resultForProviders(providers),
 		Detail:        detail,
 	}
 	prependHistory(entry)
@@ -384,4 +417,181 @@ func ClearHistory() {
 	historyMu.Lock()
 	defer historyMu.Unlock()
 	historyEntries = nil
+}
+
+// resultForProviders is the result category of a dispatched entry: sent when
+// at least one provider was targeted, failed when none was.
+func resultForProviders(providers []string) string {
+	if len(providers) > 0 {
+		return ResultSent
+	}
+	return ResultFailed
+}
+
+// ResultOf returns the entry's result category, deriving it for entries
+// recorded before the Result field existed (same rules the console used
+// client-side: switch-off counts as muted there, filtered here only when the
+// detail says so; new entries always carry an explicit Result).
+func ResultOf(e HistoryEntry) string {
+	if e.Result != "" {
+		return e.Result
+	}
+	if e.OK {
+		return ResultSent
+	}
+	d := e.Detail
+	dl := strings.ToLower(d)
+	switch {
+	case strings.Contains(d, "已静音") || strings.Contains(d, "冷却") ||
+		strings.Contains(dl, "muted") || strings.Contains(dl, "cooldown") ||
+		strings.Contains(dl, "cooled down"):
+		return ResultMuted
+	case strings.Contains(d, "过滤") || strings.Contains(dl, "filtered") ||
+		strings.Contains(d, "通知已关闭") || strings.Contains(d, "已达每小时上限"):
+		return ResultFiltered
+	default:
+		return ResultFailed
+	}
+}
+
+// SetHistoryRetention applies the configured retention (clamped to the
+// validated bounds): the in-memory buffer is trimmed immediately and the
+// file compacted so the smaller bound holds on disk too. Growing the bound
+// only affects future entries — trimmed history is not recoverable.
+func SetHistoryRetention(n int) {
+	if n < MinHistoryRetention {
+		n = MinHistoryRetention
+	}
+	if n > MaxHistoryRetention {
+		n = MaxHistoryRetention
+	}
+	historyMu.Lock()
+	defer historyMu.Unlock()
+	historyRetention = n
+	if len(historyEntries) > n {
+		historyEntries = historyEntries[:n]
+	}
+	if historyFile != "" && historyFileLines > n {
+		compactHistoryFileLocked()
+	}
+}
+
+// HistoryRetention returns the retention currently in force.
+func HistoryRetention() int {
+	historyMu.Lock()
+	defer historyMu.Unlock()
+	return historyRetention
+}
+
+// HistoryQuery filters history server-side. Empty fields match everything;
+// From/To bound entry time inclusively (zero = unbounded). Limit <= 0 means
+// all matches; Offset skips that many newest matches first.
+type HistoryQuery struct {
+	Camera  string
+	Result  string
+	Channel string
+	Search  string
+	From    time.Time
+	To      time.Time
+	Limit   int
+	Offset  int
+}
+
+// HistoryPage is one filtered page plus the facet values the console filter
+// dropdowns need (all cameras/channels present in retained history).
+type HistoryPage struct {
+	Entries   []HistoryEntry
+	Total     int
+	Cameras   []string
+	Providers []string
+	Retention int
+}
+
+func (q HistoryQuery) matches(e HistoryEntry) bool {
+	if q.Camera != "" && e.Camera != q.Camera {
+		return false
+	}
+	if q.Result != "" && ResultOf(e) != q.Result {
+		return false
+	}
+	if q.Channel != "" {
+		found := false
+		for _, p := range e.Providers {
+			if p == q.Channel {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return false
+		}
+	}
+	if !q.From.IsZero() && e.Time.Before(q.From) {
+		return false
+	}
+	if !q.To.IsZero() && e.Time.After(q.To) {
+		return false
+	}
+	if q.Search != "" {
+		hay := strings.ToLower(strings.Join([]string{
+			e.GenAITitle, e.GenAISummary, e.Description, e.Detail, e.Camera,
+			strings.Join(e.Labels, " "), strings.Join(e.Providers, " "),
+		}, " "))
+		if !strings.Contains(hay, strings.ToLower(q.Search)) {
+			return false
+		}
+	}
+	return true
+}
+
+// QueryHistory returns the filtered, paginated history (newest first).
+// Entries in the page carry their derived Result so old entries filter and
+// render identically to new ones.
+func QueryHistory(q HistoryQuery) HistoryPage {
+	historyMu.Lock()
+	defer historyMu.Unlock()
+	page := HistoryPage{Retention: historyRetention}
+	camSeen := map[string]bool{}
+	provSeen := map[string]bool{}
+	var matched []HistoryEntry
+	for _, e := range historyEntries {
+		if e.Camera != "" && !camSeen[e.Camera] {
+			camSeen[e.Camera] = true
+			page.Cameras = append(page.Cameras, e.Camera)
+		}
+		for _, p := range e.Providers {
+			if !provSeen[p] {
+				provSeen[p] = true
+				page.Providers = append(page.Providers, p)
+			}
+		}
+		if q.matches(e) {
+			e.Result = ResultOf(e)
+			matched = append(matched, e)
+		}
+	}
+	sort.Strings(page.Cameras)
+	sort.Strings(page.Providers)
+	page.Total = len(matched)
+	if q.Offset > 0 {
+		if q.Offset >= len(matched) {
+			matched = nil
+		} else {
+			matched = matched[q.Offset:]
+		}
+	}
+	if q.Limit > 0 && len(matched) > q.Limit {
+		matched = matched[:q.Limit]
+	}
+	page.Entries = matched
+	if page.Entries == nil {
+		page.Entries = []HistoryEntry{}
+	}
+	if page.Cameras == nil {
+		page.Cameras = []string{}
+	}
+	if page.Providers == nil {
+		page.Providers = []string{}
+	}
+	return page
 }
