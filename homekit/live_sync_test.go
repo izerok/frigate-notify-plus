@@ -283,3 +283,139 @@ func TestServiceStatusSyncFields(t *testing.T) {
 		t.Fatalf("accessory_count = %d, want 1 (global)", st.AccessoryCount)
 	}
 }
+
+// TestServiceLiveHideUnhideSameAID is the v0.1.9 hide regression test:
+// hiding removes the accessory live, a state flip / Resync must not
+// resurrect it, and unhiding re-adds it with the SAME aid (so the Home
+// app tile, room and automations survive). The global switch hides too.
+func TestServiceLiveHideUnhideSameAID(t *testing.T) {
+	freshControls(t)
+	svc := wireRunningService(t, t.TempDir())
+	defer svc.Stop()
+
+	sw, err := controls.CreateSwitch("Hide Me", "hide_me", controls.Target{Kind: controls.TargetAll})
+	if err != nil {
+		t.Fatal(err)
+	}
+	aid := sw.AID
+	if got := len(svc.server.BridgedAccessories()); got != 2 {
+		t.Fatalf("bridged before hide = %d, want 2", got)
+	}
+
+	sw, err = controls.SetHomeKitHidden("hide_me", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !sw.HomeKitHidden || sw.HKSync != controls.HKSyncHidden {
+		t.Fatalf("hide response: hidden=%v hk_sync=%q, want true/hidden", sw.HomeKitHidden, sw.HKSync)
+	}
+	if got := len(svc.server.BridgedAccessories()); got != 1 {
+		t.Fatalf("bridged after hide = %d, want 1 (global only)", got)
+	}
+	if _, ok := svc.accessories["hide_me"]; ok {
+		t.Fatal("hidden switch still in the service accessory map")
+	}
+	// A fresh build (the Start path) excludes hidden switches too.
+	if _, _, bySlug := buildAccessories(); bySlug["hide_me"] != nil {
+		t.Fatal("buildAccessories included a hidden switch")
+	}
+
+	// A state flip while hidden must not self-heal it back into HomeKit.
+	if _, err := controls.SetSwitch("hide_me", false, controls.SourceMQTT); err != nil {
+		t.Fatal(err)
+	}
+	if got := len(svc.server.BridgedAccessories()); got != 1 {
+		t.Fatalf("bridged after hidden flip = %d, want 1 (no self-heal)", got)
+	}
+	// Resync must not resurrect it either.
+	if err := svc.Resync(); err != nil {
+		t.Fatal(err)
+	}
+	if got := len(svc.server.BridgedAccessories()); got != 1 {
+		t.Fatalf("bridged after resync = %d, want 1 (hidden stays hidden)", got)
+	}
+	if st, _, _ := controls.HKSyncFor("hide_me"); st != controls.HKSyncHidden {
+		t.Fatalf("hk_sync after resync = %q, want hidden", st)
+	}
+	// Rename while hidden: no accessory to rename, state stays hidden.
+	if _, err := controls.RenameSwitch("hide_me", "Hidden Renamed"); err != nil {
+		t.Fatal(err)
+	}
+	if st, _, _ := controls.HKSyncFor("hide_me"); st != controls.HKSyncHidden {
+		t.Fatalf("hk_sync after hidden rename = %q, want hidden", st)
+	}
+
+	// Unhide: same aid, current name and state.
+	sw, err = controls.SetHomeKitHidden("hide_me", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sw.HomeKitHidden || sw.HKSync != controls.HKSyncSynced || sw.AID != aid {
+		t.Fatalf("unhide response: hidden=%v hk_sync=%q aid=%d, want false/synced/%d",
+			sw.HomeKitHidden, sw.HKSync, sw.AID, aid)
+	}
+	if got := len(svc.server.BridgedAccessories()); got != 2 {
+		t.Fatalf("bridged after unhide = %d, want 2", got)
+	}
+	acc := svc.accessories["hide_me"]
+	if acc == nil {
+		t.Fatal("unhidden switch has no live accessory")
+	}
+	if acc.A.Id != aid {
+		t.Fatalf("unhidden accessory aid = %d, want the original %d", acc.A.Id, aid)
+	}
+	if got := acc.A.Info.Name.Value(); got != "Hidden Renamed" {
+		t.Fatalf("unhidden accessory name = %q, want the rename made while hidden", got)
+	}
+	if got := acc.Switch.On.Value(); got != false {
+		t.Fatalf("unhidden accessory state = %v, want false (flipped while hidden)", got)
+	}
+
+	// The global switch hides and unhides the same way (aid 2).
+	if _, err := controls.SetHomeKitHidden("global", true); err != nil {
+		t.Fatal(err)
+	}
+	if got := len(svc.server.BridgedAccessories()); got != 1 {
+		t.Fatalf("bridged after hiding global = %d, want 1", got)
+	}
+	if _, err := controls.SetHomeKitHidden("global", false); err != nil {
+		t.Fatal(err)
+	}
+	if acc := svc.accessories["global"]; acc == nil || acc.A.Id != 2 {
+		t.Fatalf("global accessory after unhide = %+v, want aid 2", acc)
+	}
+
+	// Deleting a hidden switch works and changes no accessory count.
+	if _, err := controls.SetHomeKitHidden("hide_me", true); err != nil {
+		t.Fatal(err)
+	}
+	before := len(svc.server.BridgedAccessories())
+	if _, err := controls.DeleteSwitch("hide_me"); err != nil {
+		t.Fatal(err)
+	}
+	if got := len(svc.server.BridgedAccessories()); got != before {
+		t.Fatalf("bridged after deleting hidden switch = %d, want %d", got, before)
+	}
+}
+
+// TestServiceHideWhenDown: hiding while the bridge is stopped reads as
+// hidden (nothing to remove; the next Start excludes it), while unhiding
+// while down reads as pending (picked up by the next Start).
+func TestServiceHideWhenDown(t *testing.T) {
+	freshControls(t)
+	_ = New(t.TempDir()) // never started
+	sw, err := controls.SetHomeKitHidden("global", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sw.HKSync != controls.HKSyncHidden {
+		t.Fatalf("hide with bridge down hk_sync = %q, want hidden", sw.HKSync)
+	}
+	sw, err = controls.SetHomeKitHidden("global", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sw.HKSync != controls.HKSyncPending {
+		t.Fatalf("unhide with bridge down hk_sync = %q, want pending", sw.HKSync)
+	}
+}

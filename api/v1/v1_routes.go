@@ -295,6 +295,17 @@ func Registerv1Routes(api huma.API) {
 		DefaultStatus: http.StatusAccepted,
 	}, PostControlRename)
 
+	// POST /controls/{slug}/homekit-hidden
+	huma.Register(api, huma.Operation{
+		OperationID:   "post-control-homekit-hidden",
+		Method:        http.MethodPost,
+		Path:          V1_PREFIX + "/controls/{slug}/homekit-hidden",
+		Summary:       V1_PREFIX + "/controls/{slug}/homekit-hidden",
+		Description:   "Hide or show one control switch in HomeKit (aid kept; MQTT and console unaffected)",
+		Tags:          []string{"Control"},
+		DefaultStatus: http.StatusAccepted,
+	}, PostControlHomeKitHidden)
+
 	// GET /controls/mqtt
 	huma.Register(api, huma.Operation{
 		OperationID: "get-controls-mqtt",

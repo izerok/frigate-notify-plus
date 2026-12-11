@@ -127,6 +127,13 @@ func onSwitchChanged(sw controls.Switch, kind controls.ChangeKind, source string
 	switch kind {
 	case controls.ChangeState:
 		publishState(client, sw)
+	case controls.ChangeVisibility:
+		// Hiding from HomeKit (v0.1.9) does not touch MQTT: republish
+		// the retained state so consumers see the switch is still
+		// there and still controllable.
+		if _, ok := controls.GetSwitch(sw.Slug); ok {
+			publishState(client, sw)
+		}
 	case controls.ChangeStructure:
 		if _, ok := controls.GetSwitch(sw.Slug); ok {
 			publishState(client, sw)

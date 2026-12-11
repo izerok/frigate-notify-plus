@@ -392,3 +392,86 @@ func TestCorruptFileFallsBackToDefaults(t *testing.T) {
 		t.Fatal("corrupt file must not be overwritten on load")
 	}
 }
+
+// TestHomeKitHiddenRoundTrip: the v0.1.9 hide flag persists across a
+// reload, keeps the aid, fires ChangeVisibility, and applies to the
+// global switch too.
+func TestHomeKitHiddenRoundTrip(t *testing.T) {
+	freshStore(t)
+	var kinds []ChangeKind
+	RegisterChangeListener(func(sw Switch, kind ChangeKind, source string) {
+		kinds = append(kinds, kind)
+	})
+	sw, err := CreateSwitch("Hide Me", "hide_me", Target{Kind: TargetAll})
+	if err != nil {
+		t.Fatal(err)
+	}
+	aid := sw.AID
+	sw, err = SetHomeKitHidden("hide_me", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !sw.HomeKitHidden || sw.AID != aid {
+		t.Fatalf("after hide: hidden=%v aid=%d, want true/%d", sw.HomeKitHidden, sw.AID, aid)
+	}
+	if _, err := SetHomeKitHidden("global", true); err != nil {
+		t.Fatalf("global switch must be hideable: %v", err)
+	}
+	if _, err := SetHomeKitHidden("nope", true); err == nil {
+		t.Fatal("hiding an unknown switch must fail")
+	}
+	// No-op toggle fires nothing.
+	before := len(kinds)
+	if _, err := SetHomeKitHidden("hide_me", true); err != nil {
+		t.Fatal(err)
+	}
+	if len(kinds) != before {
+		t.Fatal("no-op hide toggle notified listeners")
+	}
+	LoadSwitches()
+	got, ok := GetSwitch("hide_me")
+	if !ok || !got.HomeKitHidden || got.AID != aid {
+		t.Fatalf("after reload: ok=%v hidden=%v aid=%d, want true/true/%d", ok, got.HomeKitHidden, got.AID, aid)
+	}
+	g, _ := GetSwitch("global")
+	if !g.HomeKitHidden {
+		t.Fatal("global hide did not persist across reload")
+	}
+	if _, err := SetHomeKitHidden("hide_me", false); err != nil {
+		t.Fatal(err)
+	}
+	LoadSwitches()
+	got, _ = GetSwitch("hide_me")
+	if got.HomeKitHidden || got.AID != aid {
+		t.Fatalf("after unhide+reload: hidden=%v aid=%d, want false/%d", got.HomeKitHidden, got.AID, aid)
+	}
+	vis := 0
+	for _, k := range kinds {
+		if k == ChangeVisibility {
+			vis++
+		}
+	}
+	if vis != 3 { // hide_me hide, global hide, hide_me unhide
+		t.Fatalf("ChangeVisibility fired %d times, want 3 (kinds=%v)", vis, kinds)
+	}
+}
+
+// TestHomeKitHiddenOldFileCompat: a switches.json written before v0.1.9
+// (no homekit_hidden field anywhere) loads with every switch visible.
+func TestHomeKitHiddenOldFileCompat(t *testing.T) {
+	dir := t.TempDir()
+	config.ConfigFile = filepath.Join(dir, "config.yml")
+	changeListeners = nil
+	old := `{"version":1,"next_camera_aid":11,"next_custom_aid":101,"switches":{` +
+		`"global":{"name":"全局通知","type":"global","target":{"kind":"all","id":""},"enabled":true,"updated_at":"2026-12-10T00:00:00Z","aid":2},` +
+		`"camera_front_door":{"name":"front_door","type":"camera","target":{"kind":"camera","id":"front_door"},"enabled":false,"updated_at":"2026-12-10T00:00:00Z","aid":10}}}`
+	if err := os.WriteFile(filepath.Join(dir, "switches.json"), []byte(old), 0644); err != nil {
+		t.Fatal(err)
+	}
+	LoadSwitches()
+	for _, sw := range ListSwitches() {
+		if sw.HomeKitHidden {
+			t.Fatalf("switch %q from an old file reads hidden, want visible", sw.Slug)
+		}
+	}
+}

@@ -351,6 +351,19 @@ func (s *Service) ResetIdentity() error {
 func (s *Service) onSwitchChanged(sw controls.Switch, kind controls.ChangeKind, source string) {
 	switch kind {
 	case controls.ChangeState:
+		if sw.HomeKitHidden {
+			// A hidden switch has no accessory by design: a flip must
+			// never self-heal it back into HomeKit. If drift left an
+			// accessory behind, reconcile it away; otherwise the flip
+			// is console/MQTT-only and there is nothing to push.
+			s.mu.Lock()
+			_, known := s.accessories[sw.Slug]
+			s.mu.Unlock()
+			if known {
+				s.syncStructure(sw)
+			}
+			return
+		}
 		s.mu.Lock()
 		acc, known := s.accessories[sw.Slug]
 		running := s.running
@@ -378,7 +391,7 @@ func (s *Service) onSwitchChanged(sw controls.Switch, kind controls.ChangeKind, 
 		if known {
 			acc.Switch.On.SetValue(sw.Enabled)
 		}
-	case controls.ChangeStructure:
+	case controls.ChangeStructure, controls.ChangeVisibility:
 		s.syncStructure(sw)
 	case controls.ChangeRename:
 		s.syncRename(sw)
@@ -398,13 +411,19 @@ func (s *Service) setBridgeSync(state, errMsg string) {
 // torn down).
 func markAllSync(state controls.HKSyncState, errMsg string) {
 	for _, sw := range controls.ListSwitches() {
+		if sw.HomeKitHidden {
+			// Hidden switches are absent from the bridge by design,
+			// whether it just rebuilt or just stopped.
+			controls.SetHKSync(sw.Slug, controls.HKSyncHidden, "")
+			continue
+		}
 		controls.SetHKSync(sw.Slug, state, errMsg)
 	}
 }
 
 // syncStructure adds or removes one accessory live, without restarting
-// the HAP server. Whether the switch still exists in the store decides
-// the direction: present means add, absent means remove. The per-switch
+// the HAP server. The store decides the direction: present and visible
+// means add, absent or hidden from HomeKit (v0.1.9) means remove. The per-switch
 // sync state records the outcome; a failure leaves the row at failed with
 // the error, and the console's retry button can re-run it via Resync.
 func (s *Service) syncStructure(sw controls.Switch) {
@@ -412,16 +431,27 @@ func (s *Service) syncStructure(sw controls.Switch) {
 	running := s.running
 	server := s.server
 	s.mu.Unlock()
+	cur, exists := controls.GetSwitch(sw.Slug)
+	hidden := exists && cur.HomeKitHidden
 	if !running || server == nil {
-		controls.SetHKSync(sw.Slug, controls.HKSyncPending, "")
+		// Hiding while the bridge is down needs no bridge work — the
+		// switch is absent by design and the next Start excludes it.
+		// Everything else waits for the next Start rebuild.
+		if hidden {
+			controls.SetHKSync(sw.Slug, controls.HKSyncHidden, "")
+		} else {
+			controls.SetHKSync(sw.Slug, controls.HKSyncPending, "")
+		}
 		return
 	}
 	s.setBridgeSync("syncing", "")
 	controls.SetHKSync(sw.Slug, controls.HKSyncSyncing, "")
-	_, exists := controls.GetSwitch(sw.Slug)
 	var err error
-	if exists {
-		err = s.addLiveAccessory(sw, server)
+	if exists && !hidden {
+		// Add from the fresh store row (current name/state/aid), so an
+		// unhide re-adds the accessory with the same aid it had before
+		// it was hidden.
+		err = s.addLiveAccessory(cur, server)
 	} else {
 		err = s.removeLiveAccessory(sw, server)
 	}
@@ -431,7 +461,11 @@ func (s *Service) syncStructure(sw controls.Switch) {
 		log.Error().Err(err).Str("switch", sw.Slug).Msg("HomeKit structure sync failed")
 		return
 	}
-	controls.SetHKSync(sw.Slug, controls.HKSyncSynced, "")
+	if hidden {
+		controls.SetHKSync(sw.Slug, controls.HKSyncHidden, "")
+	} else {
+		controls.SetHKSync(sw.Slug, controls.HKSyncSynced, "")
+	}
 	s.setBridgeSync("idle", "")
 }
 
@@ -440,6 +474,12 @@ func (s *Service) syncStructure(sw controls.Switch) {
 // config hash strips characteristic values and a rename would otherwise
 // never change it.
 func (s *Service) syncRename(sw controls.Switch) {
+	if sw.HomeKitHidden {
+		// No accessory to rename; the new name is picked up when the
+		// switch is unhidden and its accessory is rebuilt fresh.
+		controls.SetHKSync(sw.Slug, controls.HKSyncHidden, "")
+		return
+	}
 	s.mu.Lock()
 	running := s.running
 	server := s.server
@@ -464,6 +504,11 @@ func (s *Service) syncRename(sw controls.Switch) {
 // The whole check-add-record is done under s.mu so a concurrent state
 // flip cannot add the same accessory twice. Already present is a no-op.
 func (s *Service) addLiveAccessory(sw controls.Switch, server *hap.Server) error {
+	if sw.HomeKitHidden {
+		// Defence in depth: a hidden switch must never gain an
+		// accessory, whichever path asks for one.
+		return nil
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, ok := s.accessories[sw.Slug]; ok {
@@ -513,6 +558,17 @@ func (s *Service) Resync() error {
 		s.mu.Lock()
 		_, known := s.accessories[sw.Slug]
 		s.mu.Unlock()
+		if sw.HomeKitHidden {
+			// Resync must never resurrect a hidden switch; if drift
+			// left its accessory behind, remove it.
+			if known {
+				if err := s.removeLiveAccessory(sw, server); err != nil && firstErr == nil {
+					firstErr = err
+				}
+			}
+			controls.SetHKSync(sw.Slug, controls.HKSyncHidden, "")
+			continue
+		}
 		if !known {
 			if err := s.addLiveAccessory(sw, server); err != nil {
 				controls.SetHKSync(sw.Slug, controls.HKSyncFailed, err.Error())
@@ -537,7 +593,7 @@ func (s *Service) Resync() error {
 		aid  uint64
 	}{}
 	for slug, acc := range s.accessories {
-		if _, ok := controls.GetSwitch(slug); !ok {
+		if cur, ok := controls.GetSwitch(slug); !ok || cur.HomeKitHidden {
 			stale = append(stale, struct {
 				slug string
 				aid  uint64
@@ -599,6 +655,9 @@ func buildAccessories() (*accessory.A, []*accessory.A, map[string]*accessory.Swi
 	bySlug := map[string]*accessory.Switch{}
 	var list []*accessory.A
 	for _, sw := range controls.ListSwitches() {
+		if sw.HomeKitHidden {
+			continue // hidden from HomeKit (v0.1.9): no accessory at all
+		}
 		acc := buildSwitchAccessory(sw)
 		bySlug[sw.Slug] = acc
 		list = append(list, acc.A)
