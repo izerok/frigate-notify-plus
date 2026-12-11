@@ -233,6 +233,16 @@ func Registerv1Routes(api huma.API) {
 		DefaultStatus: http.StatusAccepted,
 	}, DeleteMute)
 
+	// GET /telegram/buttons
+	huma.Register(api, huma.Operation{
+		OperationID: "get-telegram-buttons",
+		Method:      http.MethodGet,
+		Path:        V1_PREFIX + "/telegram/buttons",
+		Summary:     V1_PREFIX + "/telegram/buttons",
+		Description: "Inline-button polling state per Telegram profile",
+		Tags:        []string{"Status"},
+	}, GetTelegramButtons)
+
 	// POST /frigate_check
 	huma.Register(api, huma.Operation{
 		OperationID: "post-frigate-check",

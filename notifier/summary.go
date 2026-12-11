@@ -302,6 +302,14 @@ func dispatchSummary(event models.Event, targets []models.RoutingTarget, label s
 		RecordScheduledSummary(event, nil, label+" · 全局通知已关闭")
 		return nil
 	}
+	// The global timed mute (Telegram "全部静默" / console) silences
+	// summaries too: "全部" means everything until it expires. Per-camera
+	// mutes do not apply — a summary covers all cameras.
+	if muted, until := GlobalMuted(); muted {
+		log.Info().Str("summary", label).Time("muted_until", until).Msg("Summary dropped - Global timed mute")
+		RecordScheduledSummary(event, nil, label+" · 全部静音至 "+until.Format("15:04"))
+		return nil
+	}
 	if !controls.ScheduledEnabled() {
 		log.Info().Str("summary", label).Msg("Summary dropped - Scheduled switch off")
 		RecordScheduledSummary(event, nil, label+" · 定时通知已关闭")

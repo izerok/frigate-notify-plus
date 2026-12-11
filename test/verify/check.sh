@@ -949,4 +949,26 @@ for needle in 'disconnectHtml' 'id="disconnectCard"' 'disc.cardHead' 'disc.thres
 done
 echo "disconnect alerts phase ok"
 
+echo "== telegram buttons phase (17): v0.2.0 WS-B =="
+# No real bot in the harness: the status endpoint must answer, the config
+# must expose buttons_enabled, and the served UI must carry the toggle,
+# the exclusivity warning and the status line.
+curl -fsS $API/api/v1/telegram/buttons | python3 -c "
+import json,sys
+d = json.load(sys.stdin)
+assert isinstance(d['profiles'], list), d
+print('telegram buttons status ok', d['profiles'])
+"
+curl -fsS $API/api/v1/config | python3 -c "
+import json,sys
+d = json.load(sys.stdin)
+tg = d['alerts'].get('telegram') or []
+assert all('buttons_enabled' in p for p in tg), tg
+print('buttons_enabled in config ok')
+"
+for needle in 'buttons_enabled' 'tgBtnStatus' 'refreshTelegramButtonStatus' 'tgbtn.state.polling' 'mute.globalLabel'; do
+  grep -qF "$needle" /tmp/ui.html || { echo "FAIL: served UI lacks $needle"; exit 1; }
+done
+echo "telegram buttons phase ok"
+
 echo "ALL CHECKS PASSED"

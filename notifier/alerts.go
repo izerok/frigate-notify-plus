@@ -174,10 +174,17 @@ func sendAlert(events []models.Event, opts sendOptions) {
 		}
 	}
 
-	// Per-camera mute: drop the alert without consuming a cooldown or
-	// stamping LastNotification, and record the drop in history. Test
-	// alerts bypass the mute.
+	// Timed mutes (per-camera and the all-cameras layer behind the
+	// Telegram "全部静默" button): drop the alert without consuming a
+	// cooldown or stamping LastNotification, and record the drop in
+	// history. Test alerts bypass the mutes. The global timed mute is
+	// checked first and never flips the global control switch.
 	if !opts.isTest {
+		if muted, until := GlobalMuted(); muted {
+			log.Info().Time("muted_until", until).Msg("Notification dropped - Global timed mute")
+			RecordMutedDrop(events[0], until)
+			return
+		}
 		if muted, until := IsMuted(events[0].Camera); muted {
 			log.Info().Str("camera", events[0].Camera).Time("muted_until", until).Msg("Notification dropped - Camera muted")
 			RecordMutedDrop(events[0], until)
@@ -219,6 +226,7 @@ func sendAlert(events []models.Event, opts sendOptions) {
 
 	// Set extra event details & get event used for notifications
 	event := setExtras(events)
+	event.Extra.IsTest = opts.isTest
 
 	// Create copy of snapshot for each alerting method
 	var snap []byte

@@ -14,16 +14,20 @@ import (
 	"github.com/izerok/frigate-notify-plus/config"
 )
 
-// MuteEntry is one per-camera mute as returned by the mute API.
+// MuteEntry is one active timed mute as returned by the mute API. Scope is
+// "camera" for a per-camera mute (Camera set) or "global" for the
+// all-cameras timed mute (Camera empty).
 type MuteEntry struct {
+	Scope            string    `json:"scope"`
 	Camera           string    `json:"camera"`
 	Until            time.Time `json:"until"`
 	RemainingSeconds int64     `json:"remaining_seconds"`
 }
 
 var (
-	muteMu sync.RWMutex
-	mutes  map[string]time.Time
+	muteMu     sync.RWMutex
+	mutes      map[string]time.Time
+	globalMute time.Time // zero = no global timed mute
 )
 
 // muteFilePath is mute.json next to the config file.
@@ -31,16 +35,18 @@ func muteFilePath() string {
 	return filepath.Join(filepath.Dir(config.ConfigFile), "mute.json")
 }
 
-// MuteCamera mutes a camera for the given number of minutes (1..4320) and
-// returns when the mute expires. The mute is persisted best-effort.
-func MuteCamera(camera string, minutes int) (time.Time, error) {
+// muteFile is the on-disk shape. The pre-v0.2.0 file was a flat
+// camera->until map; LoadMutes still reads that shape.
+type muteFile struct {
+	Cameras     map[string]time.Time `json:"cameras,omitempty"`
+	GlobalUntil *time.Time           `json:"global_until,omitempty"`
+}
+
+// MuteCamera mutes a camera until the given time and persists best-effort.
+func MuteCameraUntil(camera string, until time.Time) error {
 	if camera == "" {
-		return time.Time{}, fmt.Errorf("camera must not be empty")
+		return fmt.Errorf("camera must not be empty")
 	}
-	if minutes < 1 || minutes > 4320 {
-		return time.Time{}, fmt.Errorf("minutes must be between 1 and 4320")
-	}
-	until := time.Now().Add(time.Duration(minutes) * time.Minute)
 	muteMu.Lock()
 	if mutes == nil {
 		mutes = make(map[string]time.Time)
@@ -48,6 +54,19 @@ func MuteCamera(camera string, minutes int) (time.Time, error) {
 	mutes[camera] = until
 	muteMu.Unlock()
 	saveMutes()
+	return nil
+}
+
+// MuteCamera mutes a camera for the given number of minutes (1..4320) and
+// returns when the mute expires. The mute is persisted best-effort.
+func MuteCamera(camera string, minutes int) (time.Time, error) {
+	if minutes < 1 || minutes > 4320 {
+		return time.Time{}, fmt.Errorf("minutes must be between 1 and 4320")
+	}
+	until := time.Now().Add(time.Duration(minutes) * time.Minute)
+	if err := MuteCameraUntil(camera, until); err != nil {
+		return time.Time{}, err
+	}
 	return until, nil
 }
 
@@ -65,20 +84,78 @@ func UnmuteCamera(camera string) bool {
 	return ok
 }
 
-// ListMutes returns the active mutes, pruned of expired entries and sorted
-// by camera name.
+// MuteGlobalUntil sets the all-cameras timed mute (the Telegram
+// "全部静默" button and the console global mute). It is a timed layer
+// only: it never flips the global control switch, so HomeKit/MQTT switch
+// state is untouched, and it expires on its own.
+func MuteGlobalUntil(until time.Time) {
+	muteMu.Lock()
+	globalMute = until
+	muteMu.Unlock()
+	saveMutes()
+}
+
+// MuteGlobal mutes all cameras for the given number of minutes (1..4320).
+func MuteGlobal(minutes int) (time.Time, error) {
+	if minutes < 1 || minutes > 4320 {
+		return time.Time{}, fmt.Errorf("minutes must be between 1 and 4320")
+	}
+	until := time.Now().Add(time.Duration(minutes) * time.Minute)
+	MuteGlobalUntil(until)
+	return until, nil
+}
+
+// UnmuteGlobal clears the global timed mute, reporting whether one existed.
+func UnmuteGlobal() bool {
+	muteMu.Lock()
+	ok := !globalMute.IsZero()
+	globalMute = time.Time{}
+	muteMu.Unlock()
+	if ok {
+		saveMutes()
+	}
+	return ok
+}
+
+// GlobalMuted reports whether the global timed mute is active, and until when.
+func GlobalMuted() (bool, time.Time) {
+	muteMu.Lock()
+	defer muteMu.Unlock()
+	if globalMute.IsZero() || !globalMute.After(time.Now()) {
+		globalMute = time.Time{}
+		return false, time.Time{}
+	}
+	return true, globalMute
+}
+
+// ListMutes returns the active mutes (global first, then cameras sorted by
+// name), pruned of expired entries.
 func ListMutes() []MuteEntry {
 	now := time.Now()
 	muteMu.Lock()
 	pruned := false
 	out := make([]MuteEntry, 0)
+	if !globalMute.IsZero() {
+		if !globalMute.After(now) {
+			globalMute = time.Time{}
+			pruned = true
+		} else {
+			out = append(out, MuteEntry{
+				Scope:            "global",
+				Until:            globalMute,
+				RemainingSeconds: int64(time.Until(globalMute).Seconds()),
+			})
+		}
+	}
+	cameras := make([]MuteEntry, 0)
 	for camera, until := range mutes {
 		if !until.After(now) {
 			delete(mutes, camera)
 			pruned = true
 			continue
 		}
-		out = append(out, MuteEntry{
+		cameras = append(cameras, MuteEntry{
+			Scope:            "camera",
 			Camera:           camera,
 			Until:            until,
 			RemainingSeconds: int64(time.Until(until).Seconds()),
@@ -88,11 +165,12 @@ func ListMutes() []MuteEntry {
 	if pruned {
 		saveMutes()
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Camera < out[j].Camera })
-	return out
+	sort.Slice(cameras, func(i, j int) bool { return cameras[i].Camera < cameras[j].Camera })
+	return append(out, cameras...)
 }
 
-// IsMuted reports whether a camera is currently muted, and until when.
+// IsMuted reports whether a camera is currently muted (per-camera mute
+// only; the global timed mute is GlobalMuted), and until when.
 func IsMuted(camera string) (bool, time.Time) {
 	muteMu.Lock()
 	defer muteMu.Unlock()
@@ -108,46 +186,62 @@ func IsMuted(camera string) (bool, time.Time) {
 }
 
 // LoadMutes reads mute.json next to the config file. A missing or corrupt
-// file is not fatal: a warning is logged and muting starts empty.
+// file is not fatal: a warning is logged and muting starts empty. The
+// pre-v0.2.0 flat camera->until shape is still accepted.
 func LoadMutes() {
+	reset := func() {
+		muteMu.Lock()
+		mutes = make(map[string]time.Time)
+		globalMute = time.Time{}
+		muteMu.Unlock()
+	}
 	data, err := os.ReadFile(muteFilePath())
 	if err != nil {
 		if !os.IsNotExist(err) {
 			log.Warn().Err(err).Msg("Unable to read mute file, starting with no mutes")
 		}
-		muteMu.Lock()
-		mutes = make(map[string]time.Time)
-		muteMu.Unlock()
+		reset()
 		return
 	}
-	var loaded map[string]time.Time
-	if err := json.Unmarshal(data, &loaded); err != nil {
-		log.Warn().Err(err).Msg("Unable to parse mute file, starting with no mutes")
-		muteMu.Lock()
-		mutes = make(map[string]time.Time)
-		muteMu.Unlock()
-		return
+	var loaded muteFile
+	if err := json.Unmarshal(data, &loaded); err != nil || (loaded.Cameras == nil && loaded.GlobalUntil == nil) {
+		// Legacy flat shape (or corrupt): try camera->until map.
+		var flat map[string]time.Time
+		if ferr := json.Unmarshal(data, &flat); ferr != nil {
+			log.Warn().Err(err).Msg("Unable to parse mute file, starting with no mutes")
+			reset()
+			return
+		}
+		loaded = muteFile{Cameras: flat}
 	}
-	if loaded == nil {
-		loaded = make(map[string]time.Time)
+	if loaded.Cameras == nil {
+		loaded.Cameras = make(map[string]time.Time)
 	}
 	now := time.Now()
-	for camera, until := range loaded {
+	for camera, until := range loaded.Cameras {
 		if !until.After(now) {
-			delete(loaded, camera)
+			delete(loaded.Cameras, camera)
 		}
 	}
 	muteMu.Lock()
-	mutes = loaded
+	mutes = loaded.Cameras
+	globalMute = time.Time{}
+	if loaded.GlobalUntil != nil && loaded.GlobalUntil.After(now) {
+		globalMute = *loaded.GlobalUntil
+	}
 	muteMu.Unlock()
 }
 
 // saveMutes persists the current mutes best-effort; failures only warn.
 func saveMutes() {
 	muteMu.RLock()
-	snapshot := make(map[string]time.Time, len(mutes))
+	snapshot := muteFile{Cameras: make(map[string]time.Time, len(mutes))}
 	for camera, until := range mutes {
-		snapshot[camera] = until
+		snapshot.Cameras[camera] = until
+	}
+	if !globalMute.IsZero() {
+		until := globalMute
+		snapshot.GlobalUntil = &until
 	}
 	muteMu.RUnlock()
 	data, err := json.Marshal(snapshot)
