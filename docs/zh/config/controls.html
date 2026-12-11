@@ -390,12 +390,12 @@ mosquitto_pub -h &lt;broker&gt; -t 'frigate-notify-plus/switch/global/set' -m OF
 <li><strong>忘记全部配对</strong>会删除所有 iPhone 配对并重启桥；桥的身份（PIN/SetupId）不变，同一个设置码还能再用。</li>
 <li><strong>重置桥身份</strong>会删除身份和全部配对，生成新的 PIN/SetupId 并重启。桥会以一个全新配件的面貌出现：每台 iPhone 都要用新代码重新配对。</li>
 </ul>
-<h3 id="hiding-a-switch-from-homekit">在 HomeKit 中隐藏开关（v0.1.9 新增）</h3>
-<p>不是每个开关都该出现在"家庭"App 里。自 v0.1.9 起，每个开关——全局、相机、自定义都一样——在控制台里都有一个操作：<strong>在 HomeKit 中隐藏</strong>（想恢复时点<strong>在 HomeKit 中显示</strong>）。隐藏会实时把该开关的配件从桥上移除；显示会实时把它加回来。两种情况下配对都不受影响——不用重新配对，也不用重启桥。</p>
+<h3 id="hiding-a-switch-from-homekit">在 HomeKit 中隐藏开关（v0.2.0 新增）</h3>
+<p>不是每个开关都该出现在"家庭"App 里。自 v0.2.0 起，每个开关——全局、相机、自定义都一样——在控制台里都有一个操作：<strong>在 HomeKit 中隐藏</strong>（想恢复时点<strong>在 HomeKit 中显示</strong>）。隐藏会实时把该开关的配件从桥上移除；显示会实时把它加回来。两种情况下配对都不受影响——不用重新配对，也不用重启桥。</p>
 <p>隐藏的开关只是对 HomeKit 隐藏，在其他地方照常工作：控制台和 MQTT 仍然可以拨动它，它也仍然和以前一样闸住通知。在控制台里，隐藏的开关带一个弱化的"HomeKit 中已隐藏"徽章，它的同步行显示"HomeKit 中已隐藏 · 控制台与 MQTT 仍可控制"，而不是通常的同步状态。</p>
 <p>开关隐藏期间，它的配件 id（aid）会被保留，所以重新显示时它会以同一个配件的身份回来——它的房间归属、以及引用它的自动化，在这一藏一显之后都完好无损。因此，那些你只想通过控制台或 MQTT 自动化来驱动、不想让它们挤占"家庭"App 的开关，可以放心隐藏。</p>
 <h2 id="console">控制台</h2>
-<p><code>#/config/controls</code>（设置目录，共 11 张卡片）包含 MQTT 状态条、HomeKit 配对卡片、开关列表、新建开关表单和 MQTT 演示。在开关列表里，自定义和相机开关可以删除（全局开关不可删除），自定义开关可以重命名，每个开关都可以在 HomeKit 中隐藏或显示（v0.1.9）。演示是真的通过 broker 发布一个 <code>set</code>——和 Home Assistant 客户端走的是同一条路径——并等到状态回显才报告成功；如果回显没来，它会如实说明，而不是显示一个绿勾。仪表盘右栏带一个开关小部件，仪表盘和控制开关页面每 5 秒轮询一次。</p>
+<p><code>#/config/controls</code>（设置目录，共 11 张卡片）包含 MQTT 状态条、HomeKit 配对卡片、开关列表、新建开关表单和 MQTT 演示。在开关列表里，自定义和相机开关可以删除（全局开关不可删除），自定义开关可以重命名，每个开关都可以在 HomeKit 中隐藏或显示（v0.2.0）。演示是真的通过 broker 发布一个 <code>set</code>——和 Home Assistant 客户端走的是同一条路径——并等到状态回显才报告成功；如果回显没来，它会如实说明，而不是显示一个绿勾。仪表盘右栏带一个开关小部件，仪表盘和控制开关页面每 5 秒轮询一次。</p>
 <h2 id="api">API</h2>
 <table>
 <thead>
@@ -431,7 +431,7 @@ mosquitto_pub -h &lt;broker&gt; -t 'frigate-notify-plus/switch/global/set' -m OF
 </tr>
 <tr>
 <td><code>POST /api/v1/controls/&lt;slug&gt;/homekit-hidden</code></td>
-<td>在 HomeKit 中隐藏或显示开关 <code>{hidden}</code>（v0.1.9）。对全局、相机、自定义开关都有效；配件实时移除/加回，配对不受影响，aid 保留</td>
+<td>在 HomeKit 中隐藏或显示开关 <code>{hidden}</code>（v0.2.0）。对全局、相机、自定义开关都有效；配件实时移除/加回，配对不受影响，aid 保留</td>
 </tr>
 <tr>
 <td><code>GET /api/v1/controls/mqtt</code></td>

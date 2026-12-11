@@ -390,12 +390,12 @@ mosquitto_pub -h &lt;broker&gt; -t 'frigate-notify-plus/switch/global/set' -m OF
 <li><strong>Forget all pairings</strong> deletes every iPhone pairing and restarts the bridge; the bridge identity (PIN/SetupId) is unchanged, so the same setup code works again.</li>
 <li><strong>Reset bridge identity</strong> deletes the identity and all pairings, generates a fresh PIN/SetupId and restarts. The bridge appears as a brand-new accessory: every iPhone must pair again with the new code.</li>
 </ul>
-<h3 id="hiding-a-switch-from-homekit">Hiding a switch from HomeKit (new in v0.1.9)</h3>
-<p>Not every switch belongs in the Home app. Since v0.1.9, every switch — global, camera and custom alike — has a console action, <strong>Hide in HomeKit</strong> (and <strong>Show in HomeKit</strong> to bring it back). Hiding removes the switch's accessory from the bridge live; showing adds it back live. Pairing is untouched either way — no re-pairing, no bridge restart.</p>
+<h3 id="hiding-a-switch-from-homekit">Hiding a switch from HomeKit (new in v0.2.0)</h3>
+<p>Not every switch belongs in the Home app. Since v0.2.0, every switch — global, camera and custom alike — has a console action, <strong>Hide in HomeKit</strong> (and <strong>Show in HomeKit</strong> to bring it back). Hiding removes the switch's accessory from the bridge live; showing adds it back live. Pairing is untouched either way — no re-pairing, no bridge restart.</p>
 <p>A hidden switch is only hidden from HomeKit: it keeps working everywhere else. The console and MQTT can still flip it, and it still gates notifications exactly as before. In the console, a hidden switch carries a muted "Hidden in HomeKit" badge, and its sync line reads "Hidden in HomeKit · console and MQTT still control it" instead of the usual sync state.</p>
 <p>The switch's accessory id (aid) is preserved while it is hidden, so when you show it again it returns as the same accessory — its room assignment and any automations referencing it survive the round trip. Hiding is therefore safe to use for switches you only drive from the console or MQTT automations and don't want cluttering the Home app.</p>
 <h2 id="console">Console</h2>
-<p><code>#/config/controls</code> (settings directory, 11 cards) holds the MQTT status bar, the HomeKit pairing card, the switch list, a new-switch form and an MQTT demo. In the switch list, custom and camera switches can be deleted (the global switch cannot), custom switches can be renamed, and every switch can be hidden from or shown in HomeKit (v0.1.9). The demo really publishes a <code>set</code> through the broker — the same path a Home Assistant client uses — and waits for the state echo before reporting success; if no echo arrives it says so instead of showing a green check. The dashboard right rail carries a switch widget, and the dashboard and controls pages poll every 5 seconds.</p>
+<p><code>#/config/controls</code> (settings directory, 11 cards) holds the MQTT status bar, the HomeKit pairing card, the switch list, a new-switch form and an MQTT demo. In the switch list, custom and camera switches can be deleted (the global switch cannot), custom switches can be renamed, and every switch can be hidden from or shown in HomeKit (v0.2.0). The demo really publishes a <code>set</code> through the broker — the same path a Home Assistant client uses — and waits for the state echo before reporting success; if no echo arrives it says so instead of showing a green check. The dashboard right rail carries a switch widget, and the dashboard and controls pages poll every 5 seconds.</p>
 <h2 id="api">API</h2>
 <table>
 <thead>
@@ -431,7 +431,7 @@ mosquitto_pub -h &lt;broker&gt; -t 'frigate-notify-plus/switch/global/set' -m OF
 </tr>
 <tr>
 <td><code>POST /api/v1/controls/&lt;slug&gt;/homekit-hidden</code></td>
-<td>Hide or show a switch in HomeKit <code>{hidden}</code> (v0.1.9). Works for global, camera and custom switches; the accessory is removed/added live, pairing untouched, aid preserved</td>
+<td>Hide or show a switch in HomeKit <code>{hidden}</code> (v0.2.0). Works for global, camera and custom switches; the accessory is removed/added live, pairing untouched, aid preserved</td>
 </tr>
 <tr>
 <td><code>GET /api/v1/controls/mqtt</code></td>

@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Frigate Notify Plus — 通知要说清发生了什么</title><meta name="description" content="Frigate 通知边车：GenAI 描述进每条通知，12 个渠道，HomeKit 与 MQTT 开关/场景/传感器，全网页控制台配置。"><style>
+*{box-sizing:border-box;margin:0}body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Microsoft YaHei','Noto Sans CJK SC',sans-serif;color:#161e2b;background:#e9edf3;line-height:1.65}
+a{color:#1a56c4;text-decoration:none}a:hover{text-decoration:underline}.wrap{max-width:1120px;margin:0 auto;padding:0 24px}
+nav{background:#161e2b;color:#e8edf5;padding:14px 0}nav .wrap{display:flex;align-items:center;gap:26px;flex-wrap:wrap}
+.logo{font-weight:800;font-size:18px;color:#fff}.logo span{color:#78a9ff}nav a{color:#c6d0df;font-size:14px}nav .sp{flex:1}
+.btn{display:inline-block;background:#1d5fd1;color:#fff!important;padding:10px 22px;border-radius:8px;font-weight:700}
+.btn.ghost{background:transparent;border:1px solid #44536b;color:#e8edf5!important}
+.hero{background:linear-gradient(160deg,#161e2b,#0e131c 70%);color:#eef2f8;padding:68px 0 52px}
+.hero h1{font-size:44px;line-height:1.25;max-width:780px}.hero h1 em{color:#78a9ff;font-style:normal}
+.hero p{color:#aebacd;font-size:17px;max-width:700px;margin:18px 0 26px}
+.badges{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:30px}.badge{border:1px solid #33445e;color:#c6d0df;border-radius:999px;padding:4px 14px;font-size:13px}
+.heroimg{border-radius:12px;box-shadow:0 24px 60px rgba(0,0,0,.5);width:100%;border:1px solid #26344a;margin-top:34px}
+section{padding:60px 0}h2{font-size:30px;margin-bottom:8px}.sub{color:#4c5b6e;margin-bottom:32px;max-width:740px}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
+.card{background:#fff;border:1px solid #d3dcea;border-radius:12px;padding:24px}
+.card .pain{color:#b03a2e;font-weight:700}.card h3{margin:6px 0 8px;font-size:18px}.card p{color:#4c5b6e;font-size:14.5px}
+.card .fix{margin-top:12px;background:#e8f0fd;border-radius:8px;padding:10px 14px;font-size:14px;color:#173f7d}
+.tour{display:grid;grid-template-columns:1fr 1fr;gap:36px;align-items:center;margin-bottom:52px}
+.tour img{width:100%;border-radius:12px;border:1px solid #d3dcea;box-shadow:0 10px 30px rgba(16,24,39,.12)}
+.tour h3{font-size:23px;margin-bottom:10px}.tour p,.tour li{color:#4c5b6e}.tour ul{margin:12px 0 0 18px}
+.dark{background:#161e2b;color:#e8edf5}.dark .sub{color:#93a3ba}
+.chans{display:flex;flex-wrap:wrap;gap:10px}.chan{background:#1f2a3d;border:1px solid #2c3c56;padding:8px 18px;border-radius:999px;font-size:15px}
+pre{background:#0e131c;color:#d7e3f4;border-radius:12px;padding:22px;overflow:auto;font-size:14px;line-height:1.7;margin:14px 0}
+footer{padding:34px 0;color:#5b6b7f;font-size:14px;border-top:1px solid #d3dcea;background:#f5f7fb}
+.layout{display:grid;grid-template-columns:232px 1fr;gap:40px;max-width:1120px;margin:0 auto;padding:36px 24px}
+.side a{display:block;padding:6px 10px;color:#42536a;border-radius:8px;font-size:14.5px}.side a.on{background:#e8f0fd;color:#1a56c4;font-weight:700}
+.side h4{margin:18px 0 6px;font-size:12px;letter-spacing:.08em;color:#71809a;text-transform:uppercase}
+main h1{font-size:32px;margin-bottom:10px}main h2{font-size:22px;margin:30px 0 8px}main h3{font-size:17px;margin:20px 0 6px}
+main p,main li{color:#334155}main ul,main ol{margin:8px 0 8px 20px}
+table{border-collapse:collapse;width:100%;margin:14px 0;font-size:14.5px;background:#fff}th,td{border:1px solid #d3dcea;padding:9px 12px;text-align:left}th{background:#eef2f7}
+.note{background:#e8f0fd;border-left:4px solid #1d5fd1;border-radius:8px;padding:14px 18px;margin:18px 0;color:#173f7d}
+.warn{background:#fdf0e8;border-left:4px solid #d1601d;border-radius:8px;padding:14px 18px;margin:18px 0;color:#6b3410}
+code{background:#dde5f0;border-radius:5px;padding:1px 6px;font-size:13.5px}pre code{background:none;padding:0}
+main img.shot{width:100%;border-radius:12px;border:1px solid #d3dcea;margin:16px 0}
+@media(max-width:760px){.grid,.tour{grid-template-columns:1fr}.hero h1{font-size:31px}.layout{grid-template-columns:1fr}.side{display:none}nav a:not(.btn):not(.lang){display:none}}
+</style></head><body><nav><div class="wrap"><a class="logo" href="../zh/index.html">Frigate Notify <span>Plus</span></a><a href="../zh/index.html#solved">已解决的问题</a><a href="../zh/index.html#tour">功能巡览</a><a href="../zh/index.html#channels">渠道</a><a href="../zh/index.html#install">安装</a><a href="../docs/zh/index.html">文档</a><div class="sp"></div><a class="lang" href="../index.html">EN</a><a class="btn" href="../zh/index.html#install">两分钟装好</a></div></nav>
+<header class="hero"><div class="wrap"><h1>Frigate 检测到了。<br>通知应该说清<em>发生了什么</em>。</h1><p>Frigate Notify Plus 是 Frigate 的通知边车：把 GenAI 的事件描述带进每条通知，发到你已经在用的 12 个渠道；开关、场景、传感器进 HomeKit 和 MQTT；全部在网页控制台里配置，不用手写 YAML，不需要 Home Assistant。</p>
+<div class="badges"><span class="badge">v0.2.0 正式版</span><span class="badge">Frigate 0.18.x</span><span class="badge">12 个通知渠道</span><span class="badge">HomeKit + MQTT</span><span class="badge">中英双语控制台</span><span class="badge">MIT 开源</span></div>
+<p><a class="btn" href="#install">两分钟装好</a> <a class="btn ghost" href="../docs/zh/index.html">看文档</a></p>
+<img class="heroimg" src="../img/zh/dashboard-carbon-dark-zh.png" alt="Frigate Notify Plus 控制台总览（Carbon 深色）"></div></header>
+<section id="solved"><div class="wrap"><h2>那些让人关掉通知的问题，一个个解决了</h2><p class="sub">通知工具最常见的死法，是吵、是含糊、是管不住。下面每个问题都对应一个已经交付的功能。</p><div class="grid"><div class="card"><div class="pain">✕</div><h3>「有人」——然后呢？</h3><p>只有标签和截图的通知，看十条就麻木了；真正发生了什么还得打开 Frigate 回放。</p><div class="fix">→ GenAI 标题、摘要、威胁等级直接进通知；Telegram 同一条消息先图、后文、再换片段，不刷屏。</div></div><div class="card"><div class="pain">✕</div><h3>先发一条，GenAI 来了再补一条</h3><p>同一事件两条推送，锁屏上一排重复消息。</p><div class="fix">→ 「GenAI 生成后发送」：扣住初始通知，等 GenAI 就绪只发一条成品；超时自动兜底，通知不丢。</div></div><div class="card"><div class="pain">✕</div><h3>刷屏时找不到静默键</h3><p>院子里施工一下午，手机震一下午；想静默还得打开控制台找开关。</p><div class="fix">→ Telegram 通知自带按钮：静默 1 小时 / 到明早 / 全部静默，点完键盘变状态态，可恢复。</div></div><div class="card"><div class="pain">✕</div><h3>Bark 只有文字没有图</h3><p>iOS 上 Bark 推得最稳，但快照进不去，还得有公网地址。</p><div class="fix">→ Bark 带图：有 public_url 走公开地址，没有就用 Frigate 内网地址拼图，在家连局域网就能看。</div></div><div class="card"><div class="pain">✕</div><h3>开关全挤进 HomeKit</h3><p>每台相机一个开关，家庭 App 里一排用不上的；删掉又怕配对出问题。</p><div class="fix">→ 每个开关可单独在 HomeKit 中隐藏/显示，即时生效、保留同一配件，MQTT 与控制台照常控制。</div></div><div class="card"><div class="pain">✕</div><h3>相机死了，没人告诉你</h3><p>Frigate 挂了、MQTT 断了、相机离线——安静得像一切正常，直到你需要回放那天。</p><div class="fix">→ 断连告警：三源监控，持续超阈值才报一条，恢复再报一条；抖动不刷屏。</div></div><div class="card"><div class="pain">✕</div><h3>配置改坏了，回不去</h3><p>调了半天路由规则，一次保存全乱套；重装容器等于从零开始。</p><div class="fix">→ 自动备份：每次保存快照，保留 20 份，一键恢复，恢复前自动留底，失败回滚。</div></div><div class="card"><div class="pain">✕</div><h3>离家/在家要逐个翻开关</h3><p>出门前翻五个开关，回家再翻回来，迟早忘一次。</p><div class="fix">→ 场景一键切换 + 开关定时计划；场景在 HomeKit 里是状态反射开关，可作自动化触发器。</div></div><div class="card"><div class="pain">✕</div><h3>通知发没发出去，心里没数</h3><p>渠道挂了几天才发现；历史翻不到、导不出。</p><div class="fix">→ 投递状态一目了然；历史可筛选分页、导出 JSON/CSV；每日/每周统计摘要自动送达。</div></div></div></div></section>
+<section id="tour" style="background:#f5f7fb"><div class="wrap"><h2>功能巡览</h2><p class="sub">控制台七套主题、手动深色/浅色，手机上也能管。下面是 Carbon 主题的真实界面。</p><div class="tour"><div><img src="../img/zh/dashboard-carbon-light-zh.png" alt="控制台总览（Carbon 浅色）"></div><div><h3>一眼看清系统状态</h3><p>总览页汇总 Frigate API、MQTT、通知服务健康度，渠道投递成功率和最近通知；侧栏带失败徽章，问题不用找。</p><ul><li>30 秒自动刷新</li><li>渠道异常红点提示</li><li>按相机一键静音</li></ul></div></div><div class="tour"><div><h3>开关、定时、场景、传感器</h3><p>全局/相机/自定义开关走 MQTT 与原生 HomeKit 双通道，互不依赖；定时计划按星期翻转；场景一键到位；每台相机可加 HomeKit 移动传感器。</p><ul><li>开关可隐藏进/出 HomeKit</li><li>场景状态反射，可触发自动化</li><li>传感器不被通知开关门控</li></ul></div><div><img src="../img/zh/controls-carbon-light-zh.png" alt="控制开关、场景与移动传感器（Carbon 浅色）"></div></div><div class="tour"><div><img src="../img/zh/channels-carbon-light-zh.png" alt="通知渠道卡片（Carbon 浅色）"></div><div><h3>通知本身就能操作</h3><p>Telegram 内联静默按钮、GenAI 同消息演进、片段替换快照；Bark、ntfy、Gotify 等渠道同样带图带文。</p><ul><li>静默按钮默认关、建议专用 bot</li><li>GenAI 生成后发送全渠道可选</li><li>威胁升级自动加发</li></ul></div></div><div class="tour"><div><h3>备份与可选密码</h3><p>状态自动快照、导入导出、一键恢复；控制台密码可选开启，默认关、永不强制，局域网定位不变。</p><ul><li>备份排除 HomeKit 配对与密码文件</li><li>恢复先校验、失败回滚</li><li>healthz 保持开放便于监控</li></ul></div><div><img src="../img/zh/system-carbon-light-zh.png" alt="备份与安全页（Carbon 浅色）"></div></div></div></section>
+<section id="channels" class="dark"><div class="wrap"><h2>你已经在用的渠道，都在</h2><p class="sub">每个渠道可建多个 profile，各自带过滤、冷却和 GenAI 策略；代理按 profile 配置。</p><div class="chans"><span class="chan">Telegram</span><span class="chan">Bark</span><span class="chan">ntfy</span><span class="chan">Gotify</span><span class="chan">Discord</span><span class="chan">Matrix</span><span class="chan">Mattermost</span><span class="chan">Pushover</span><span class="chan">Signal</span><span class="chan">SMTP 邮件</span><span class="chan">Webhook</span><span class="chan">Apprise</span></div></div></section>
+<section id="install"><div class="wrap"><h2>两分钟装好</h2><p class="sub">需要局域网内可达的 Frigate 0.18.x 和 Docker。GenAI 功能需要 Frigate 配好 descriptions 角色的 provider。GHCR 与 Docker Hub 双镜像，内容一致。</p>
+<pre>docker run -d --name frigate-notify-plus --network host \
+  -v /srv/frigate-notify-plus:/data \
+  -e TZ=Asia/Shanghai \
+  ghcr.io/izerok/frigate-notify-plus:v0.2.0
+# Docker Hub: zerozzcc/frigate-notify-plus:v0.2.0</pre>
+<p class="sub">打开 http://&lt;主机&gt;:8000 跟首次引导走三步。数据都在挂载的 /data 里，升级换镜像即可。</p></div></section><footer><div class="wrap">Frigate Notify Plus · MIT 开源 · 仅局域网使用，请勿把 8000 端口暴露到公网。</div></footer></body></html>
