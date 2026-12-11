@@ -48,6 +48,8 @@ first off the broker). The topic prefix defaults to
 |---|---|---|---|
 | `<prefix>/switch/<slug>/state` | yes | 1 | `ON` / `OFF` |
 | `<prefix>/switch/<slug>/set` | **no** | 1 | `ON` / `OFF` |
+| `<prefix>/scene/<slug>/state` | yes | 1 | `ON` / `OFF` (reflective, see Scenes) |
+| `<prefix>/scene/<slug>/set` | **no** | 1 | `ON` activates; `OFF` is ignored (no inverse) and state is re-published |
 | `<prefix>/available` | yes | 1 | `online` / `offline` (last-will) |
 
 Rules of the contract:
@@ -158,10 +160,46 @@ or a resident iPad — is still needed for remote access and automations).
   generates a fresh PIN/SetupId and restarts. The bridge appears as a
   brand-new accessory: every iPhone must pair again with the new code.
 
+## Schedules
+
+Every switch can carry timed rules (console: the **定时计划** button on its
+row; API: `PUT /api/v1/controls/<slug>/schedule`), e.g. weekdays 08:00 OFF,
+18:00 ON. Days use Go numbering (0=Sunday .. 6=Saturday), times are local
+`HH:MM`, at most 14 rules per switch; two rules landing on the same minute
+resolve to the later rule in the list. A scheduled flip goes through the
+same path as a manual one — MQTT retained state, HomeKit accessory and
+`last_command_source` （定时计划） all update.
+
+Semantics: a schedule is an independent time layer next to quiet hours
+(which only suppress sending) and timed mute; neither blocks it. A manual
+flip stands until the next scheduled transition — the scheduler never
+fights the user. On restart, a transition missed while the process was
+down is applied, but only when it is newer than the switch's last change,
+so a manual flip made before the restart is never undone by an older rule.
+Switch rows carry `schedules` and the computed `next_transition`.
+
+## Scenes
+
+A scene is a named set of switch target states （离家 / 在家 / 夜间 / custom),
+applied in one action from the console （场景 card), over MQTT
+(`<prefix>/scene/<slug>/set` with payload `ON`), or from HomeKit, where each
+scene is its own switch accessory (hideable like a switch, aid kept).
+
+Scene state is **reflective**, never stored: it reads `ON` exactly when
+every member switch currently matches its target, on the MQTT retained
+state topic, in the Home app, and in the console （已生效）. Flip a member by
+hand and the scene reads OFF; that also makes the HomeKit scene switch a
+usable automation trigger ("when 离家 turns on"). Turning a scene OFF has
+no defined inverse and is a no-op that re-pushes the reflective state.
+Member flips record `last_command_source` as 场景. An action referencing a
+deleted switch keeps the scene from ever reading active and is skipped
+(logged) on activation, so the dangling reference stays visible to fix.
+
 ## Console
 
-`#/config/controls` (settings directory, 11 cards) holds the MQTT status
-bar, the HomeKit pairing card, the switch list, a new-switch form and an
+`#/config/controls` (settings directory) holds the MQTT status
+bar, the HomeKit pairing card, the switch list (each row has a 定时计划
+schedule editor), the scenes card, a new-switch form and an
 MQTT demo. The demo really publishes a `set` through the broker — the
 same path a Home Assistant client uses — and waits for the state echo
 before reporting success; if no echo arrives it says so instead of
@@ -179,6 +217,13 @@ and the dashboard and controls pages poll every 5 seconds.
 | `DELETE /api/v1/controls/<slug>` | Delete a custom or per-camera switch (global cannot be deleted) |
 | `POST /api/v1/controls/<slug>/rename` | Rename a custom switch `{name}` (syncs to HomeKit live) |
 | `POST /api/v1/controls/<slug>/homekit-hidden` | Hide/show a switch in HomeKit `{hidden}` — any switch incl. global; aid kept, MQTT/console unaffected; rows carry `homekit_hidden` |
+| `PUT /api/v1/controls/<slug>/schedule` | Replace a switch's timed rules `{rules:[{days:[0-6], time:"HH:MM", on}]}` (empty clears); rows carry `schedules` + `next_transition` |
+| `GET /api/v1/controls/scenes` | List scenes with reflective `active` state |
+| `POST /api/v1/controls/scenes` | Create a scene `{name, slug, actions:[{slug, on}]}` |
+| `PUT /api/v1/controls/scenes/<slug>` | Replace a scene's name and actions |
+| `DELETE /api/v1/controls/scenes/<slug>` | Delete a scene (members untouched) |
+| `POST /api/v1/controls/scenes/<slug>/activate` | Apply every action (member flips record source 场景） |
+| `POST /api/v1/controls/scenes/<slug>/homekit-hidden` | Hide/show a scene in HomeKit `{hidden}` |
 | `GET /api/v1/controls/mqtt` | MQTT transport status + topic shapes |
 | `GET /api/v1/controls/homekit` | HAP bridge status (incl. `sync_state`, `sync_error`, `restart_state`, `setup_uri`, `setup_code`, `paired`, `paired_count`) |
 | `POST /api/v1/controls/homekit/resync` | Reconcile the running bridge with the switch store (live add/remove, state re-push) |
@@ -190,7 +235,8 @@ and the dashboard and controls pages poll every 5 seconds.
 | `GET/POST /api/v1/notif_state` | The global switch's alias (unchanged path, now persisted) |
 
 `last_command_source` on a switch is one of `MQTT`, `HomeKit`, `控制台`,
-`API` (and `模拟 MQTT`, reserved). A demo flip round-trips through the
+`API`, `定时计划` (schedule), `场景` (scene activation) (and `模拟 MQTT`,
+reserved). A demo flip round-trips through the
 broker, so it is honestly recorded as `MQTT`.
 
 ## Config

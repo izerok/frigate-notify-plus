@@ -15,7 +15,7 @@ func wireRunningService(t *testing.T, dir string) *Service {
 	t.Helper()
 	svc := New(dir)
 	svc.enabled = true
-	bridge, switches, bySlug := buildAccessories()
+	bridge, switches, bySlug, _ := buildAccessories()
 	server, err := hap.NewServer(hap.NewMemStore(), bridge, switches...)
 	if err != nil {
 		t.Fatalf("NewServer: %v", err)
@@ -316,7 +316,7 @@ func TestServiceLiveHideUnhideSameAID(t *testing.T) {
 		t.Fatal("hidden switch still in the service accessory map")
 	}
 	// A fresh build (the Start path) excludes hidden switches too.
-	if _, _, bySlug := buildAccessories(); bySlug["hide_me"] != nil {
+	if _, _, bySlug, _ := buildAccessories(); bySlug["hide_me"] != nil {
 		t.Fatal("buildAccessories included a hidden switch")
 	}
 

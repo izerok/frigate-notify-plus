@@ -277,6 +277,12 @@ func main() {
 	// picks camera switches up as they appear.
 	hkSvc.SetEnabled(config.ConfigData.Alerts.Controls.HomeKitEnabled())
 
+	// Per-switch schedules (v0.2.0 WS-C): startup catch-up applies any
+	// transition missed while down (unless a newer manual flip stands),
+	// then a 15s ticker applies due rules. Started after the HomeKit
+	// bridge so catch-up flips fan out live.
+	controls.StartScheduler()
+
 	// In setup mode there is no event source configured yet: serve the
 	// API + Web UI and wait until the user finishes the setup (or stops us).
 	if setupMode {

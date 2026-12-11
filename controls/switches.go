@@ -49,6 +49,8 @@ const (
 	SourceConsole   = "控制台"
 	SourceAPI       = "API"
 	SourceSimulated = "模拟 MQTT"
+	SourceSchedule  = "定时计划"
+	SourceScene     = "场景"
 )
 
 // ChangeKind tells listeners what a switch change means for the transports.
@@ -119,6 +121,11 @@ type Switch struct {
 	// console and MQTT are unaffected; the aid is kept, so unhiding
 	// re-adds the accessory with the same HAP identity.
 	HomeKitHidden bool `json:"homekit_hidden"`
+	// Schedules (v0.2.0 WS-C): timed ON/OFF rules for this switch;
+	// empty means no schedule. NextTransition is the next rule
+	// occurrence (computed at read time, never persisted).
+	Schedules      []ScheduleRule  `json:"schedules,omitempty"`
+	NextTransition *NextTransition `json:"next_transition,omitempty"`
 	// HomeKit sync state (v0.1.4, in-memory only — never persisted).
 	HKSync      HKSyncState `json:"hk_sync"`
 	HKSyncError string      `json:"hk_sync_error,omitempty"`
@@ -139,6 +146,9 @@ type switchRow struct {
 	// have no such field and read as visible. No migration and no
 	// Version bump (Version is written but never read).
 	HomeKitHidden bool `json:"homekit_hidden,omitempty"`
+	// Schedules is optional on disk: files written before v0.2.0 have
+	// no such field and read as unscheduled. No migration.
+	Schedules []ScheduleRule `json:"schedules,omitempty"`
 }
 
 // switchFile is the on-disk shape of switches.json. The aid counters are
@@ -149,6 +159,11 @@ type switchFile struct {
 	NextCameraAID uint64               `json:"next_camera_aid"`
 	NextCustomAID uint64               `json:"next_custom_aid"`
 	Switches      map[string]switchRow `json:"switches"`
+	// Scenes (v0.2.0 WS-C) live in the same file: they reference
+	// switches by slug and share the aid counter, so one atomic
+	// rewrite keeps both consistent. Optional on disk; old files
+	// read as no scenes.
+	Scenes map[string]sceneRow `json:"scenes,omitempty"`
 }
 
 // HAP accessory-id allocation (plan §3.5): bridge=1, global=2, per-camera
@@ -201,7 +216,7 @@ func switchFilePath() string {
 // last-command sources; anything unknown reads as API.
 func NormalizeSource(source string) string {
 	switch source {
-	case SourceMQTT, SourceHomeKit, SourceConsole, SourceAPI, SourceSimulated:
+	case SourceMQTT, SourceHomeKit, SourceConsole, SourceAPI, SourceSimulated, SourceSchedule, SourceScene:
 		return source
 	default:
 		return SourceAPI
@@ -278,13 +293,20 @@ func refreshSync(sw *Switch) {
 
 func toSwitch(slug string, row switchRow) Switch {
 	st, errMsg, at := HKSyncFor(slug)
-	return Switch{
+	sw := Switch{
 		Slug: slug, Name: row.Name, Type: row.Type, Target: row.Target,
 		Enabled: row.Enabled, UpdatedAt: row.UpdatedAt,
 		LastCommandAt: row.LastCommandAt, LastCommandSource: row.LastCommandSource,
 		AID: row.AID, HomeKitHidden: row.HomeKitHidden,
-		HKSync: st, HKSyncError: errMsg, HKSyncedAt: at,
+		Schedules: row.Schedules,
+		HKSync:    st, HKSyncError: errMsg, HKSyncedAt: at,
 	}
+	if len(row.Schedules) > 0 {
+		if at, on, ok := nextTransition(row.Schedules, time.Now()); ok {
+			sw.NextTransition = &NextTransition{At: at, On: on}
+		}
+	}
+	return sw
 }
 
 func typeRank(t string) int {
@@ -695,6 +717,7 @@ func LoadSwitches() {
 		}
 		nextCameraAID = aidCameraFirst
 		nextCustomAID = aidCustomFirst
+		scenes = map[string]sceneRow{}
 		storeLoaded = true
 		swMu.Unlock()
 		clearHKSync()
@@ -711,6 +734,7 @@ func LoadSwitches() {
 		}
 		nextCameraAID = aidCameraFirst
 		nextCustomAID = aidCustomFirst
+		scenes = map[string]sceneRow{}
 		storeLoaded = true
 		swMu.Unlock()
 		clearHKSync()
@@ -768,8 +792,22 @@ func LoadSwitches() {
 	if file.NextCustomAID < aidCustomFirst {
 		file.NextCustomAID = aidCustomFirst
 	}
+	if file.Scenes == nil {
+		file.Scenes = map[string]sceneRow{}
+	}
+	// Backfill scene aids for rows that lack one (hand-edited files);
+	// scenes draw from the custom aid pool so aids never collide.
+	for slug, row := range file.Scenes {
+		if row.AID == 0 {
+			row.AID = file.NextCustomAID
+			file.NextCustomAID++
+			file.Scenes[slug] = row
+			changed = true
+		}
+	}
 	swMu.Lock()
 	switches = file.Switches
+	scenes = file.Scenes
 	nextCameraAID = file.NextCameraAID
 	nextCustomAID = file.NextCustomAID
 	storeLoaded = true
@@ -796,6 +834,12 @@ func saveSwitches() {
 	}
 	for slug, row := range switches {
 		file.Switches[slug] = row
+	}
+	if len(scenes) > 0 {
+		file.Scenes = make(map[string]sceneRow, len(scenes))
+		for slug, row := range scenes {
+			file.Scenes[slug] = row
+		}
 	}
 	swMu.RUnlock()
 	data, err := json.Marshal(file)

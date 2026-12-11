@@ -71,6 +71,8 @@ type ControlsMQTTOutput struct {
 		AvailableTopic  string `json:"available_topic"`
 		StateTopic      string `json:"state_topic"`
 		SetTopic        string `json:"set_topic"`
+		SceneStateTopic string `json:"scene_state_topic"`
+		SceneSetTopic   string `json:"scene_set_topic"`
 		BrokerConnected bool   `json:"broker_connected"`
 	}
 }
@@ -166,6 +168,125 @@ func PostControlHomeKitHidden(ctx context.Context, input *ControlHomeKitHiddenIn
 	return &ControlOutput{Body: sw}, nil
 }
 
+type ControlScheduleInput struct {
+	ControlSlugInput
+	Body struct {
+		Rules []controls.ScheduleRule `json:"rules" required:"true" doc:"Timed rules replacing the switch's schedule (empty clears it): [{days:[0=Sunday..6=Saturday], time:\"HH:MM\" local, on:bool}]; at most 14"`
+	}
+}
+
+// PutControlSchedule replaces one switch's timed schedule (v0.2.0
+// WS-C). The state is not flipped immediately; the next rule
+// occurrence applies through the normal flip path (source 定时计划）.
+func PutControlSchedule(ctx context.Context, input *ControlScheduleInput) (*ControlOutput, error) {
+	if _, ok := controls.GetSwitch(input.Slug); !ok {
+		return nil, huma.Error404NotFound("unknown switch " + input.Slug)
+	}
+	sw, err := controls.SetSwitchSchedule(input.Slug, input.Body.Rules)
+	if err != nil {
+		return nil, huma.Error422UnprocessableEntity(err.Error())
+	}
+	return &ControlOutput{Body: sw}, nil
+}
+
+type ScenesListOutput struct {
+	Body struct {
+		Scenes []controls.Scene `json:"scenes"`
+	}
+}
+
+type SceneOutput struct {
+	Body controls.Scene `json:"scene"`
+}
+
+type SceneSlugInput struct {
+	Slug string `path:"slug" doc:"Scene slug"`
+}
+
+type SceneCreateInput struct {
+	Body struct {
+		Name    string                 `json:"name" required:"true" doc:"Display name (e.g. 离家）"`
+		Slug    string                 `json:"slug" required:"true" doc:"URL-safe slug ([a-z0-9_], 1-64 chars)"`
+		Actions []controls.SceneAction `json:"actions" required:"true" doc:"Member switches: [{slug, on}]; at least one, no duplicates"`
+	}
+}
+
+type SceneUpdateInput struct {
+	SceneSlugInput
+	Body struct {
+		Name    string                 `json:"name" required:"true" doc:"Display name"`
+		Actions []controls.SceneAction `json:"actions" required:"true" doc:"Member switches: [{slug, on}]"`
+	}
+}
+
+type SceneActivateInput struct {
+	SceneSlugInput
+	Body struct {
+		Source string `json:"source,omitempty" doc:"Who activated the scene (console, API, ...); member flips record 场景"`
+	}
+}
+
+// GetScenes lists every scene with its reflective active state.
+func GetScenes(ctx context.Context, input *struct{}) (*ScenesListOutput, error) {
+	resp := &ScenesListOutput{}
+	resp.Body.Scenes = controls.ListScenes()
+	return resp, nil
+}
+
+// PostScenes creates a scene.
+func PostScenes(ctx context.Context, input *SceneCreateInput) (*SceneOutput, error) {
+	sc, err := controls.CreateScene(input.Body.Name, input.Body.Slug, input.Body.Actions)
+	if err != nil {
+		return nil, huma.Error422UnprocessableEntity(err.Error())
+	}
+	return &SceneOutput{Body: sc}, nil
+}
+
+// PutScene replaces a scene's name and actions.
+func PutScene(ctx context.Context, input *SceneUpdateInput) (*SceneOutput, error) {
+	if _, ok := controls.GetScene(input.Slug); !ok {
+		return nil, huma.Error404NotFound("unknown scene " + input.Slug)
+	}
+	sc, err := controls.UpdateScene(input.Slug, input.Body.Name, input.Body.Actions)
+	if err != nil {
+		return nil, huma.Error422UnprocessableEntity(err.Error())
+	}
+	return &SceneOutput{Body: sc}, nil
+}
+
+// DeleteScene removes a scene (member switches untouched).
+func DeleteScene(ctx context.Context, input *SceneSlugInput) (*SceneOutput, error) {
+	sc, err := controls.DeleteScene(input.Slug)
+	if err != nil {
+		return nil, huma.Error404NotFound(err.Error())
+	}
+	return &SceneOutput{Body: sc}, nil
+}
+
+// PostSceneActivate applies every scene action through the normal flip
+// path (MQTT/HomeKit fan-out per member, source 场景）.
+func PostSceneActivate(ctx context.Context, input *SceneActivateInput) (*SceneOutput, error) {
+	sc, err := controls.ActivateScene(input.Slug, input.Body.Source)
+	if err != nil {
+		return nil, huma.Error404NotFound(err.Error())
+	}
+	return &SceneOutput{Body: sc}, nil
+}
+
+// PostSceneHomeKitHidden hides or shows one scene in HomeKit.
+func PostSceneHomeKitHidden(ctx context.Context, input *struct {
+	SceneSlugInput
+	Body struct {
+		Hidden bool `json:"hidden" required:"true" doc:"Hide this scene from HomeKit (aid kept; MQTT and console unaffected)"`
+	}
+}) (*SceneOutput, error) {
+	sc, err := controls.SetSceneHomeKitHidden(input.Slug, input.Body.Hidden)
+	if err != nil {
+		return nil, huma.Error404NotFound(err.Error())
+	}
+	return &SceneOutput{Body: sc}, nil
+}
+
 // GetControlsMQTT reports the generic MQTT transport: whether it is
 // enabled (needs frigate.mqtt enabled), whether the shared client is
 // connected, and the topic shapes in use.
@@ -179,6 +300,8 @@ func GetControlsMQTT(ctx context.Context, input *struct{}) (*ControlsMQTTOutput,
 	resp.Body.AvailableTopic = prefix + "/available"
 	resp.Body.StateTopic = prefix + "/switch/<slug>/state"
 	resp.Body.SetTopic = prefix + "/switch/<slug>/set"
+	resp.Body.SceneStateTopic = prefix + "/scene/<slug>/state"
+	resp.Body.SceneSetTopic = prefix + "/scene/<slug>/set"
 	return resp, nil
 }
 

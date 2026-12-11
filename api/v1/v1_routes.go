@@ -252,6 +252,82 @@ func Registerv1Routes(api huma.API) {
 		DefaultStatus: http.StatusCreated,
 	}, PostControls)
 
+	// PUT /controls/{slug}/schedule
+	huma.Register(api, huma.Operation{
+		OperationID:   "put-control-schedule",
+		Method:        http.MethodPut,
+		Path:          V1_PREFIX + "/controls/{slug}/schedule",
+		Summary:       V1_PREFIX + "/controls/{slug}/schedule",
+		Description:   "Replace one switch's timed schedule rules (empty clears; flips fan out like manual flips, source 定时计划）",
+		Tags:          []string{"Control"},
+		DefaultStatus: http.StatusAccepted,
+	}, PutControlSchedule)
+
+	// GET /controls/scenes
+	huma.Register(api, huma.Operation{
+		OperationID: "get-scenes",
+		Method:      http.MethodGet,
+		Path:        V1_PREFIX + "/controls/scenes",
+		Summary:     V1_PREFIX + "/controls/scenes",
+		Description: "List scenes with reflective active state (ON when every action matches)",
+		Tags:        []string{"Control"},
+	}, GetScenes)
+
+	// POST /controls/scenes
+	huma.Register(api, huma.Operation{
+		OperationID:   "post-scenes",
+		Method:        http.MethodPost,
+		Path:          V1_PREFIX + "/controls/scenes",
+		Summary:       V1_PREFIX + "/controls/scenes",
+		Description:   "Create a scene (named set of switch target states)",
+		Tags:          []string{"Control"},
+		DefaultStatus: http.StatusCreated,
+	}, PostScenes)
+
+	// PUT /controls/scenes/{slug}
+	huma.Register(api, huma.Operation{
+		OperationID:   "put-scene",
+		Method:        http.MethodPut,
+		Path:          V1_PREFIX + "/controls/scenes/{slug}",
+		Summary:       V1_PREFIX + "/controls/scenes/{slug}",
+		Description:   "Replace a scene's name and actions (slug and HomeKit identity unchanged)",
+		Tags:          []string{"Control"},
+		DefaultStatus: http.StatusAccepted,
+	}, PutScene)
+
+	// DELETE /controls/scenes/{slug}
+	huma.Register(api, huma.Operation{
+		OperationID:   "delete-scene",
+		Method:        http.MethodDelete,
+		Path:          V1_PREFIX + "/controls/scenes/{slug}",
+		Summary:       V1_PREFIX + "/controls/scenes/{slug}",
+		Description:   "Delete a scene (member switches untouched)",
+		Tags:          []string{"Control"},
+		DefaultStatus: http.StatusAccepted,
+	}, DeleteScene)
+
+	// POST /controls/scenes/{slug}/activate
+	huma.Register(api, huma.Operation{
+		OperationID:   "post-scene-activate",
+		Method:        http.MethodPost,
+		Path:          V1_PREFIX + "/controls/scenes/{slug}/activate",
+		Summary:       V1_PREFIX + "/controls/scenes/{slug}/activate",
+		Description:   "Activate a scene: apply every action through the normal flip path (source 场景）",
+		Tags:          []string{"Control"},
+		DefaultStatus: http.StatusAccepted,
+	}, PostSceneActivate)
+
+	// POST /controls/scenes/{slug}/homekit-hidden
+	huma.Register(api, huma.Operation{
+		OperationID:   "post-scene-homekit-hidden",
+		Method:        http.MethodPost,
+		Path:          V1_PREFIX + "/controls/scenes/{slug}/homekit-hidden",
+		Summary:       V1_PREFIX + "/controls/scenes/{slug}/homekit-hidden",
+		Description:   "Hide or show one scene in HomeKit (aid kept; MQTT and console unaffected)",
+		Tags:          []string{"Control"},
+		DefaultStatus: http.StatusAccepted,
+	}, PostSceneHomeKitHidden)
+
 	// GET /controls/{slug}
 	huma.Register(api, huma.Operation{
 		OperationID: "get-control",
