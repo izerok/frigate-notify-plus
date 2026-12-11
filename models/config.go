@@ -164,6 +164,8 @@ type General struct {
 	NotifyDetections        bool           `koanf:"notify_detections,omitempty" yaml:"notify_detections,omitempty" json:"notify_detections" enum:"true,false" doc:"Enable notifications on detection (For app mode: reviews)" default:"false"`
 	RecheckDelay            int            `koanf:"recheck_delay" yaml:"recheck_delay,omitempty" json:"recheck_delay,omitempty" default:"0" doc:"Delay before re-checking event details from Frigate"`
 	AudioOnly               string         `koanf:"audio_only" yaml:"audio_only,omitempty" json:"audio_only,omitempty" enum:"allow,drop" doc:"Allow/Drop events that only contain audio detections" default:"allow"`
+	HistoryRetention        *int           `koanf:"history_retention" yaml:"history_retention,omitempty" json:"history_retention,omitempty" doc:"Notification history entries kept in the console and history.jsonl (100-5000)" minimum:"100" maximum:"5000" default:"100"`
+	StatsDigest             StatsDigest    `koanf:"stats_digest" yaml:"stats_digest,omitempty" json:"stats_digest,omitempty" doc:"Daily/weekly notification statistics digest"`
 	GenAI                   GenAIConfig    `koanf:"genai" yaml:"genai,omitempty" json:"genai,omitempty" doc:"GenAI feature settings"`
 	ThreatPriority          ThreatPriority `koanf:"threat_priority" yaml:"threat_priority,omitempty" json:"threat_priority,omitempty" doc:"Per-threat-level notification priority per provider"`
 	Proxy                   Proxy          `koanf:"proxy" yaml:"proxy,omitempty" json:"proxy,omitempty" doc:"Outbound proxy for notification delivery"`
@@ -213,6 +215,21 @@ type GenAISchedule struct {
 	Window  string          `koanf:"window" yaml:"window,omitempty" json:"window,omitempty" doc:"Time window to summarize: 'today' (midnight to run time) or 'last_Nh' (N hours back)" example:"today"`
 	Prompt  string          `koanf:"prompt" yaml:"prompt,omitempty" json:"prompt,omitempty" doc:"Prompt sent to Frigate's GenAI chat for this schedule; empty uses the default 'what happened in this window' prompt"`
 	Targets []RoutingTarget `koanf:"targets" yaml:"targets,omitempty" json:"targets,omitempty" doc:"Provider profiles that receive the scheduled summary; empty sends to every enabled provider"`
+}
+
+// StatsDigest configures the periodic notification statistics digest: a
+// plain-text summary of notification counts (by camera, result and channel)
+// aggregated from the hourly counters in the data directory, sent at a fixed
+// local time. Frequency "daily" covers the last 24 hours; "weekly" covers
+// the last 7 days and fires on Weekday (0=Sunday). Targets empty means every
+// enabled provider. The digest respects the scheduled-kind control switches
+// like the GenAI summaries.
+type StatsDigest struct {
+	Enabled   *bool           `koanf:"enabled" yaml:"enabled,omitempty" json:"enabled,omitempty" doc:"Enable the statistics digest" default:"false"`
+	Frequency string          `koanf:"frequency" yaml:"frequency,omitempty" json:"frequency,omitempty" enum:"daily,weekly" doc:"Digest frequency: daily (last 24 hours) or weekly (last 7 days)" default:"daily"`
+	Time      string          `koanf:"time" yaml:"time,omitempty" json:"time,omitempty" doc:"Local time (HH:MM) to send the digest" example:"08:00" default:"08:00"`
+	Weekday   *int            `koanf:"weekday" yaml:"weekday,omitempty" json:"weekday,omitempty" doc:"Weekly digest weekday (0=Sunday, 1=Monday, ..., 6=Saturday)" minimum:"0" maximum:"6" default:"1"`
+	Targets   []RoutingTarget `koanf:"targets" yaml:"targets,omitempty" json:"targets,omitempty" doc:"Provider profiles that receive the digest; empty sends to every enabled provider"`
 }
 
 type LicensePlate struct {

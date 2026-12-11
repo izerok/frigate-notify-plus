@@ -12,8 +12,8 @@ func TestRecordHistoryCapsAt100(t *testing.T) {
 		RecordHistory(models.Event{Camera: "cam", Label: "person"}, []string{"webhook"}, false, false)
 	}
 	got := History()
-	if len(got) != maxHistoryEntries {
-		t.Fatalf("History() len = %d, want %d", len(got), maxHistoryEntries)
+	if len(got) != DefaultHistoryRetention {
+		t.Fatalf("History() len = %d, want %d", len(got), DefaultHistoryRetention)
 	}
 	// Newest first: the last recorded entry is at index 0.
 	if len(got) > 1 && !got[0].Time.After(got[1].Time) && !got[0].Time.Equal(got[1].Time) {

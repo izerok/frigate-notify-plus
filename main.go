@@ -23,6 +23,7 @@ import (
 	"github.com/izerok/frigate-notify-plus/controls"
 	"github.com/izerok/frigate-notify-plus/events"
 	"github.com/izerok/frigate-notify-plus/homekit"
+	"github.com/izerok/frigate-notify-plus/models"
 	"github.com/izerok/frigate-notify-plus/notifier"
 	"github.com/izerok/frigate-notify-plus/util"
 )
@@ -203,10 +204,13 @@ func main() {
 	// history survives container recreation; without a data directory the
 	// history stays in memory only. Wired before the scheduler and the API
 	// server start, so no entry can be recorded before persistence is on.
+	notifier.SetHistoryRetention(models.DerefInt(config.ConfigData.Alerts.General.HistoryRetention, notifier.DefaultHistoryRetention))
 	if config.DataDir != "" {
 		historyPath := filepath.Join(config.DataDir, "history.jsonl")
 		notifier.SetHistoryFile(historyPath)
 		log.Info().Msgf("Using history file: %v", historyPath)
+		// Hourly counters behind the stats digest (survive history trims).
+		notifier.SetStatsFile(filepath.Join(config.DataDir, "stats.json"))
 	}
 
 	// Set up monitor

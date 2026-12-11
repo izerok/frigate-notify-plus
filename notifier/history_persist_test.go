@@ -83,8 +83,8 @@ func TestHistoryFileLoadCapsAt100(t *testing.T) {
 	ClearHistory()
 	SetHistoryFile(path)
 	got := History()
-	if len(got) != maxHistoryEntries {
-		t.Fatalf("History() after reload len = %d, want %d", len(got), maxHistoryEntries)
+	if len(got) != DefaultHistoryRetention {
+		t.Fatalf("History() after reload len = %d, want %d", len(got), DefaultHistoryRetention)
 	}
 	if got[0].EventID != "evt-104" || got[len(got)-1].EventID != "evt-5" {
 		t.Fatalf("History() after reload spans %s..%s, want evt-104..evt-5", got[0].EventID, got[len(got)-1].EventID)
@@ -116,11 +116,11 @@ func TestHistoryFileSkipsCorruptLines(t *testing.T) {
 
 func TestHistoryFileCompactsPastBound(t *testing.T) {
 	path := enableHistoryFile(t)
-	for i := 0; i < 1005; i++ {
+	for i := 0; i < 1105; i++ {
 		RecordHistory(models.Event{Camera: "cam", Label: "person", ID: fmt.Sprintf("evt-%d", i)}, []string{"webhook"}, false, false)
 	}
-	// Past the 1000-line bound the file is rewritten from the in-memory
-	// buffer (100 entries), so it must be far shorter than 1005 lines.
+	// Past the retention+1000-line bound the file is rewritten from the
+	// in-memory buffer (100 entries), so it must be far shorter than 1105.
 	n := countFileLines(t, path)
 	if n > 200 {
 		t.Fatalf("history file lines = %d, want <= 200 after compaction", n)
@@ -129,17 +129,17 @@ func TestHistoryFileCompactsPastBound(t *testing.T) {
 		t.Fatalf("compaction temp file left behind: %v", err)
 	}
 	got := History()
-	if len(got) != maxHistoryEntries {
-		t.Fatalf("History() len = %d, want %d", len(got), maxHistoryEntries)
+	if len(got) != DefaultHistoryRetention {
+		t.Fatalf("History() len = %d, want %d", len(got), DefaultHistoryRetention)
 	}
-	if got[0].EventID != "evt-1004" {
-		t.Fatalf("newest entry = %s, want evt-1004", got[0].EventID)
+	if got[0].EventID != "evt-1104" {
+		t.Fatalf("newest entry = %s, want evt-1104", got[0].EventID)
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("ReadFile: %v", err)
 	}
-	if !strings.Contains(string(data), "evt-1004") {
+	if !strings.Contains(string(data), "evt-1104") {
 		t.Fatal("compacted file does not contain the newest entry")
 	}
 }

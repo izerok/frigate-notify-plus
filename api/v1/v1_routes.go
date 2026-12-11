@@ -134,9 +134,31 @@ func Registerv1Routes(api huma.API) {
 		Method:      http.MethodGet,
 		Path:        V1_PREFIX + "/history",
 		Summary:     V1_PREFIX + "/history",
-		Description: "Retrieve recent dispatched notifications (in-memory, newest first)",
+		Description: "Retrieve dispatched notifications (newest first), filtered and paginated server-side",
 		Tags:        []string{"Status"},
 	}, GetHistory)
+
+	// POST /stats_digest/preview
+	huma.Register(api, huma.Operation{
+		OperationID:   "post-stats_digest-preview",
+		Method:        http.MethodPost,
+		Path:          V1_PREFIX + "/stats_digest/preview",
+		Summary:       V1_PREFIX + "/stats_digest/preview",
+		Description:   "Preview the statistics digest text without sending it",
+		Tags:          []string{"Control"},
+		DefaultStatus: http.StatusOK,
+	}, PreviewStatsDigest)
+
+	// POST /stats_digest/run
+	huma.Register(api, huma.Operation{
+		OperationID:   "post-stats_digest-run",
+		Method:        http.MethodPost,
+		Path:          V1_PREFIX + "/stats_digest/run",
+		Summary:       V1_PREFIX + "/stats_digest/run",
+		Description:   "Send the statistics digest immediately",
+		Tags:          []string{"Control"},
+		DefaultStatus: http.StatusOK,
+	}, RunStatsDigest)
 
 	// GET /templates
 	huma.Register(api, huma.Operation{

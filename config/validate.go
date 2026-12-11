@@ -89,6 +89,11 @@ func (c *Config) Validate() []string {
 		validationErrors = append(validationErrors, results...)
 	}
 
+	// Validate history retention + statistics digest
+	if results := c.validateHistoryStats(); len(results) > 0 {
+		validationErrors = append(validationErrors, results...)
+	}
+
 	// Validate outbound proxy settings (also publishes them for senders)
 	if results := c.validateProxy(); len(results) > 0 {
 		validationErrors = append(validationErrors, results...)
@@ -590,6 +595,27 @@ func (c *Config) normalizePointerDefaults() {
 			}
 		}
 	}
+	if c.Alerts.General.HistoryRetention == nil {
+		c.Alerts.General.HistoryRetention = models.IntPtr(100)
+	}
+	digest := &c.Alerts.General.StatsDigest
+	if digest.Enabled == nil {
+		digest.Enabled = models.BoolPtr(false)
+	}
+	if digest.Frequency == "" {
+		digest.Frequency = "daily"
+	}
+	if digest.Time == "" {
+		digest.Time = "08:00"
+	}
+	if digest.Weekday == nil {
+		digest.Weekday = models.IntPtr(1)
+	}
+	for j := range digest.Targets {
+		if digest.Targets[j].Index == nil {
+			digest.Targets[j].Index = models.IntPtr(-1)
+		}
+	}
 	genai := &c.Alerts.General.GenAI
 	if genai.Enabled == nil {
 		genai.Enabled = models.BoolPtr(true)
@@ -783,6 +809,38 @@ func (c *Config) validateGenAISchedules() []string {
 		}
 	}
 	return scheduleErrors
+}
+
+// validateHistoryStats checks the history retention bound and the
+// statistics digest settings (frequency, run time, weekday, targets).
+func (c *Config) validateHistoryStats() []string {
+	var errs []string
+	if r := c.Alerts.General.HistoryRetention; r != nil && (*r < 100 || *r > 5000) {
+		errs = append(errs, "alerts.general.history_retention: must be between 100 and 5000")
+	}
+	d := c.Alerts.General.StatsDigest
+	if d.Frequency != "" && d.Frequency != "daily" && d.Frequency != "weekly" {
+		errs = append(errs, "alerts.general.stats_digest.frequency: must be 'daily' or 'weekly'")
+	}
+	if d.Time != "" {
+		if _, _, err := ParseScheduleTime(d.Time); err != nil {
+			errs = append(errs, "alerts.general.stats_digest.time: "+err.Error())
+		}
+	}
+	if d.Weekday != nil && (*d.Weekday < 0 || *d.Weekday > 6) {
+		errs = append(errs, "alerts.general.stats_digest.weekday: must be 0-6 (0=Sunday)")
+	}
+	for j, target := range d.Targets {
+		count, ok := providerProfileCount(c, target.Provider)
+		if !ok {
+			errs = append(errs, fmt.Sprintf("alerts.general.stats_digest.targets.%d.provider: unknown provider %q in target", j, target.Provider))
+			continue
+		}
+		if idx := models.DerefInt(target.Index, -1); idx < -1 || idx >= count {
+			errs = append(errs, fmt.Sprintf("alerts.general.stats_digest.targets.%d.index: target provider %q index %d is out of range (profiles: %d, use -1 for all profiles)", j, target.Provider, idx, count))
+		}
+	}
+	return errs
 }
 
 // validateProxy checks the outbound proxy settings: the global proxy URL

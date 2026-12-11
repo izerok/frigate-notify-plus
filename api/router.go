@@ -34,6 +34,9 @@ func RunAPIServer(webuiFS fs.FS) error {
 	// HomeKit pairing QR code (plain handler: huma has no binary body type).
 	router.HandleFunc("/api/v1/controls/homekit/qr.png", apiv1.GetHomeKitQR)
 
+	// History export download (plain handler: huma has no file body type).
+	router.HandleFunc("/api/v1/history/export", apiv1.GetHistoryExport)
+
 	// Raw YAML config endpoints (plain handlers: huma has no YAML body type).
 	router.HandleFunc("/api/v1/config/yaml", func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {

@@ -15,7 +15,7 @@ The config file is resolved in this order:
 3. `$DATA_DIR/config.yml` when a data directory is set (`-d` / `--data-dir` flag or the `FN_DATA_DIR` environment variable)
 4. `./config.yml` in the working directory (legacy default)
 
-The Docker image sets `FN_DATA_DIR=/data`, so in a container the config file is `/data/config.yml` by default. Mount a host directory on `/data` to persist it: the data directory also holds `logs/frigate-notify.log` (rotated at 10 MB, 5 backups kept), `mute.json` (per-camera mutes), `templates/` (message templates edited in the Web UI, one file per template), and `history.jsonl` (recent-notification history: JSON Lines, one entry per line, newest 100 kept in memory, file compacts past 1000 lines). Deleting the container does not delete the data. Config backups written on save (`config.yml-<timestamp>.bak`) land in the data directory as well.
+The Docker image sets `FN_DATA_DIR=/data`, so in a container the config file is `/data/config.yml` by default. Mount a host directory on `/data` to persist it: the data directory also holds `logs/frigate-notify.log` (rotated at 10 MB, 5 backups kept), `mute.json` (per-camera mutes), `templates/` (message templates edited in the Web UI, one file per template), and `history.jsonl` (recent-notification history: JSON Lines, one entry per line, newest `alerts.general.history_retention` entries kept, default 100), and `stats.json` (hourly notification counters behind the statistics digest, 90 days kept). Deleting the container does not delete the data. Config backups written on save (`config.yml-<timestamp>.bak`) land in the data directory as well.
 
 ## App
 
@@ -262,6 +262,21 @@ All alert providers (Discord, Gotify, etc) also support optional filters & the a
     - Set to `0` for unlimited
     - Only alerts that are actually dispatched count — filtered, muted, and cooldown-blocked alerts do not count, and test alerts are exempt
     - GenAI updates and escalation alerts do count toward the cap
+- **history_retention** (Optional - Default: `100`)
+    - Env: `FN_ALERTS__GENERAL__HISTORY_RETENTION`
+    - Notification history entries kept in the console and in `history.jsonl` (100–5000)
+    - Lowering it trims older entries immediately, on disk too; the statistics digest uses its own counters and is unaffected
+    - The console history page filters and paginates server-side (`GET /api/v1/history?camera=&result=&channel=&q=&from=&to=&limit=&offset=`) and can export the filtered entries (`GET /api/v1/history/export?format=json|csv`)
+- **stats_digest** (Optional)
+    - A daily/weekly plain-text digest of notification counts: by result, camera ranking, per-channel deliveries, busiest hours, recent failures
+    - Aggregation runs on hourly counters in `stats.json` (test notifications excluded), so it is exact even when `history_retention` is small; a window that predates counting says so in the text
+    - Sent through the scheduled-summary path: scheduled-kind control switches and `max_notifications_per_hour` apply, and the outcome is recorded in history
+    - **enabled** (Optional - Default: `false`) - Turn the digest on
+    - **frequency** (Optional - Default: `daily`) - `daily` covers the last 24 hours, `weekly` the last 7 days
+    - **time** (Optional - Default: `08:00`) - Local time in `HH:MM` format (container local time; set `TZ`)
+    - **weekday** (Optional - Default: `1`) - Weekly mode only: 0=Sunday … 6=Saturday
+    - **targets** (Optional) - Provider profiles that receive the digest; if empty, every enabled provider receives it
+    - The console （通用提醒 → 统计摘要） can preview the text and send it immediately (`POST /api/v1/stats_digest/preview`, `POST /api/v1/stats_digest/run`)
 - **genai** (Optional)
     - Settings for Frigate's [GenAI](https://docs.frigate.video/configuration/genai/) feature support
     - When Frigate has GenAI configured, it generates AI descriptions for review events including a title, scene summary, threat level, and object descriptions
