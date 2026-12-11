@@ -64,11 +64,22 @@ type sendOptions struct {
 	match          func(alertSender) bool
 	isEscalation   bool
 	skipEscalation bool
+	// heldOnly marks a GenAI update processed only to release
+	// send_after_genai holds (update_notif off): no update goes to
+	// non-held profiles and no escalation is evaluated.
+	heldOnly bool
 }
 
 // SendAlert forwards alert information to all enabled alerting methods.
 func SendAlert(events []models.Event) {
 	sendAlert(events, sendOptions{})
+}
+
+// SendGenAIHeldRelease processes a GenAI update only as the release
+// trigger for send_after_genai holds, when update_notif is off and no
+// update notification should go to the other profiles.
+func SendGenAIHeldRelease(events []models.Event) {
+	sendAlert(events, sendOptions{heldOnly: true})
 }
 
 // SendTestAlert sends a manual test through provider filters without consuming a cooldown.
@@ -91,6 +102,15 @@ func sendAlert(events []models.Event, opts sendOptions) {
 		return
 	}
 	isGenAIUpdate := events[0].Extra.IsGenAIUpdate
+	// Profiles held for this review (send_after_genai) receive the GenAI
+	// update as their single notification via dispatchHeld, so they are
+	// excluded from the normal update dispatch below. Peeked, not
+	// claimed: if a gate drops this update, the hold survives until its
+	// timeout fallback re-checks the gates.
+	var heldKeys []heldSenderKey
+	if isGenAIUpdate && !opts.isTest && !opts.isEscalation && opts.match == nil && events[0].Extra.ReviewID != "" {
+		heldKeys = peekHeldKeys(events[0].Extra.ReviewID)
+	}
 	var deliveries sync.WaitGroup
 	if events[0].Extra.ReviewID != "" {
 		reviewID := events[0].Extra.ReviewID
@@ -143,7 +163,23 @@ func sendAlert(events []models.Event, opts sendOptions) {
 		// bypass routing.
 		senders = applyRouting(senders, events)
 	}
-	if len(senders) == 0 {
+	if len(heldKeys) > 0 {
+		heldSet := make(map[heldSenderKey]bool, len(heldKeys))
+		for _, k := range heldKeys {
+			heldSet[k] = true
+		}
+		var kept []alertSender
+		for _, sender := range senders {
+			if !heldSet[heldSenderKey{Name: sender.name, Index: sender.index}] {
+				kept = append(kept, sender)
+			}
+		}
+		senders = kept
+	}
+	if opts.heldOnly {
+		senders = nil
+	}
+	if len(senders) == 0 && len(heldKeys) == 0 {
 		return
 	}
 
@@ -217,11 +253,36 @@ func sendAlert(events []models.Event, opts sendOptions) {
 	}
 	config.Internal.Status.LastNotification = time.Now()
 
+	// send_after_genai split: profiles with the flag hold their
+	// notification until the review's GenAI metadata arrives (see
+	// genai_wait.go). Eligibility was evaluated above for the whole
+	// alert; the hold only defers delivery. No hold when the alert
+	// already carries GenAI data, for tests/escalations/updates, or
+	// without a review to wait on (events mode, audio-only).
+	var heldSenders []alertSender
+	if !opts.isTest && !opts.isEscalation && !isGenAIUpdate &&
+		events[0].Extra.ReviewID != "" && events[0].Extra.GenAITitle == "" &&
+		models.DerefBool(config.ConfigData.Alerts.General.GenAI.Enabled, true) {
+		var immediate []alertSender
+		for _, sender := range senders {
+			if sender.sendAfterGenAI {
+				heldSenders = append(heldSenders, sender)
+			} else {
+				immediate = append(immediate, sender)
+			}
+		}
+		senders = immediate
+	}
+
 	// Record the dispatch for the Web UI history (in-memory only).
 	if opts.isEscalation {
 		RecordEscalationHistory(events[0], senderNames(senders))
-	} else {
+	} else if len(senders) > 0 || (len(heldSenders) == 0 && len(heldKeys) == 0) {
 		RecordHistory(events[0], senderNames(senders), isGenAIUpdate, opts.isTest)
+	}
+	if len(heldSenders) > 0 {
+		RecordHeldHistory(events[0], senderNames(heldSenders), "held")
+		registerHeld(events, heldSenders)
 	}
 
 	// Set extra event details & get event used for notifications
@@ -240,12 +301,22 @@ func sendAlert(events []models.Event, opts sendOptions) {
 		deliveries.Go(func() { sender.send(event, snap) })
 	}
 
+	// Release send_after_genai holds with the GenAI-enriched events:
+	// those profiles get this as their single notification. Claimed
+	// here, after the gates above passed; a gate drop leaves the hold
+	// to its timeout fallback.
+	if len(heldKeys) > 0 {
+		if h := claimHeld(events[0].Extra.ReviewID); h != nil {
+			dispatchHeld(h, events, "released")
+		}
+	}
+
 	// A GenAI update can escalate: when its threat level reaches an
 	// escalation rule, a FRESH alert goes to that rule's targets in addition
 	// to the caption edit dispatched above. The escalation is a separate
 	// sendAlert call (own cooldown bypass, own history entry), and it runs
 	// after the edit so the two never race for the same message.
-	if isGenAIUpdate && !opts.skipEscalation {
+	if isGenAIUpdate && !opts.skipEscalation && !opts.heldOnly {
 		escalateIfNeeded(events)
 	}
 }
@@ -273,7 +344,9 @@ type alertSender struct {
 	name    string
 	index   int
 	filters models.AlertFilter
-	send    func(models.Event, []byte)
+	// sendAfterGenAI mirrors the profile's send_after_genai flag.
+	sendAfterGenAI bool
+	send           func(models.Event, []byte)
 }
 
 // allAlertSenders lists every enabled provider profile, without applying any
@@ -286,7 +359,7 @@ func allAlertSenders() []alertSender {
 	for id, profile := range config.ConfigData.Alerts.AppriseAPI {
 		if profile.Enabled {
 			provider := notifMeta{name: "apprise_api", index: id}
-			senders = append(senders, alertSender{name: "apprise_api", index: id, filters: profile.Filters, send: func(event models.Event, snap []byte) {
+			senders = append(senders, alertSender{name: "apprise_api", index: id, filters: profile.Filters, sendAfterGenAI: profile.SendAfterGenAI, send: func(event models.Event, snap []byte) {
 				SendAppriseAPI(event, bytes.NewReader(snap), provider)
 			}})
 		}
@@ -295,7 +368,7 @@ func allAlertSenders() []alertSender {
 	for id, profile := range config.ConfigData.Alerts.Bark {
 		if profile.Enabled {
 			provider := notifMeta{name: "bark", index: id}
-			senders = append(senders, alertSender{name: "bark", index: id, filters: profile.Filters, send: func(event models.Event, snap []byte) {
+			senders = append(senders, alertSender{name: "bark", index: id, filters: profile.Filters, sendAfterGenAI: profile.SendAfterGenAI, send: func(event models.Event, snap []byte) {
 				SendBark(event, provider)
 			}})
 		}
@@ -304,7 +377,7 @@ func allAlertSenders() []alertSender {
 	for id, profile := range config.ConfigData.Alerts.Discord {
 		if profile.Enabled {
 			provider := notifMeta{name: "discord", index: id}
-			senders = append(senders, alertSender{name: "discord", index: id, filters: profile.Filters, send: func(event models.Event, snap []byte) {
+			senders = append(senders, alertSender{name: "discord", index: id, filters: profile.Filters, sendAfterGenAI: profile.SendAfterGenAI, send: func(event models.Event, snap []byte) {
 				SendDiscordMessage(event, bytes.NewReader(snap), provider)
 			}})
 		}
@@ -313,7 +386,7 @@ func allAlertSenders() []alertSender {
 	for id, profile := range config.ConfigData.Alerts.Gotify {
 		if profile.Enabled {
 			provider := notifMeta{name: "gotify", index: id}
-			senders = append(senders, alertSender{name: "gotify", index: id, filters: profile.Filters, send: func(event models.Event, snap []byte) {
+			senders = append(senders, alertSender{name: "gotify", index: id, filters: profile.Filters, sendAfterGenAI: profile.SendAfterGenAI, send: func(event models.Event, snap []byte) {
 				SendGotifyPush(event, provider)
 			}})
 		}
@@ -322,7 +395,7 @@ func allAlertSenders() []alertSender {
 	for id, profile := range config.ConfigData.Alerts.Matrix {
 		if profile.Enabled {
 			provider := notifMeta{name: "matrix", index: id}
-			senders = append(senders, alertSender{name: "matrix", index: id, filters: profile.Filters, send: func(event models.Event, snap []byte) {
+			senders = append(senders, alertSender{name: "matrix", index: id, filters: profile.Filters, sendAfterGenAI: profile.SendAfterGenAI, send: func(event models.Event, snap []byte) {
 				SendMatrix(event, bytes.NewReader(snap), provider)
 			}})
 		}
@@ -331,7 +404,7 @@ func allAlertSenders() []alertSender {
 	for id, profile := range config.ConfigData.Alerts.Mattermost {
 		if profile.Enabled {
 			provider := notifMeta{name: "mattermost", index: id}
-			senders = append(senders, alertSender{name: "mattermost", index: id, filters: profile.Filters, send: func(event models.Event, snap []byte) {
+			senders = append(senders, alertSender{name: "mattermost", index: id, filters: profile.Filters, sendAfterGenAI: profile.SendAfterGenAI, send: func(event models.Event, snap []byte) {
 				SendMattermost(event, provider)
 			}})
 		}
@@ -340,7 +413,7 @@ func allAlertSenders() []alertSender {
 	for id, profile := range config.ConfigData.Alerts.Ntfy {
 		if profile.Enabled {
 			provider := notifMeta{name: "ntfy", index: id}
-			senders = append(senders, alertSender{name: "ntfy", index: id, filters: profile.Filters, send: func(event models.Event, snap []byte) {
+			senders = append(senders, alertSender{name: "ntfy", index: id, filters: profile.Filters, sendAfterGenAI: profile.SendAfterGenAI, send: func(event models.Event, snap []byte) {
 				SendNtfyPush(event, bytes.NewReader(snap), provider)
 			}})
 		}
@@ -349,7 +422,7 @@ func allAlertSenders() []alertSender {
 	for id, profile := range config.ConfigData.Alerts.Pushover {
 		if profile.Enabled {
 			provider := notifMeta{name: "pushover", index: id}
-			senders = append(senders, alertSender{name: "pushover", index: id, filters: profile.Filters, send: func(event models.Event, snap []byte) {
+			senders = append(senders, alertSender{name: "pushover", index: id, filters: profile.Filters, sendAfterGenAI: profile.SendAfterGenAI, send: func(event models.Event, snap []byte) {
 				SendPushoverMessage(event, bytes.NewReader(snap), provider)
 			}})
 		}
@@ -358,7 +431,7 @@ func allAlertSenders() []alertSender {
 	for id, profile := range config.ConfigData.Alerts.Signal {
 		if profile.Enabled {
 			provider := notifMeta{name: "signal", index: id}
-			senders = append(senders, alertSender{name: "signal", index: id, filters: profile.Filters, send: func(event models.Event, snap []byte) {
+			senders = append(senders, alertSender{name: "signal", index: id, filters: profile.Filters, sendAfterGenAI: profile.SendAfterGenAI, send: func(event models.Event, snap []byte) {
 				SendSignalMessage(event, bytes.NewReader(snap), provider)
 			}})
 		}
@@ -367,7 +440,7 @@ func allAlertSenders() []alertSender {
 	for id, profile := range config.ConfigData.Alerts.SMTP {
 		if profile.Enabled {
 			provider := notifMeta{name: "smtp", index: id}
-			senders = append(senders, alertSender{name: "smtp", index: id, filters: profile.Filters, send: func(event models.Event, snap []byte) {
+			senders = append(senders, alertSender{name: "smtp", index: id, filters: profile.Filters, sendAfterGenAI: profile.SendAfterGenAI, send: func(event models.Event, snap []byte) {
 				SendSMTP(event, bytes.NewReader(snap), provider)
 			}})
 		}
@@ -376,7 +449,7 @@ func allAlertSenders() []alertSender {
 	for id, profile := range config.ConfigData.Alerts.Telegram {
 		if profile.Enabled {
 			provider := notifMeta{name: "telegram", index: id}
-			senders = append(senders, alertSender{name: "telegram", index: id, filters: profile.Filters, send: func(event models.Event, snap []byte) {
+			senders = append(senders, alertSender{name: "telegram", index: id, filters: profile.Filters, sendAfterGenAI: profile.SendAfterGenAI, send: func(event models.Event, snap []byte) {
 				SendTelegramMessage(event, bytes.NewReader(snap), provider)
 			}})
 		}
@@ -385,7 +458,7 @@ func allAlertSenders() []alertSender {
 	for id, profile := range config.ConfigData.Alerts.Webhook {
 		if profile.Enabled {
 			provider := notifMeta{name: "webhook", index: id}
-			senders = append(senders, alertSender{name: "webhook", index: id, filters: profile.Filters, send: func(event models.Event, snap []byte) {
+			senders = append(senders, alertSender{name: "webhook", index: id, filters: profile.Filters, sendAfterGenAI: profile.SendAfterGenAI, send: func(event models.Event, snap []byte) {
 				SendWebhook(event, provider)
 			}})
 		}

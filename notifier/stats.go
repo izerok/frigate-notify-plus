@@ -86,7 +86,7 @@ func bucketKey(t time.Time) string {
 // prependHistory; test notifications are excluded so console test sends do
 // not skew the digest.
 func recordStats(entry HistoryEntry) {
-	if entry.IsTest {
+	if entry.IsTest || entry.Held {
 		return
 	}
 	statsMu.Lock()

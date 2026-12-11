@@ -84,6 +84,11 @@ func (c *Config) Validate() []string {
 		validationErrors = append(validationErrors, results...)
 	}
 
+	// Validate GenAI wait (send_after_genai hold bound)
+	if results := c.validateGenAIWait(); len(results) > 0 {
+		validationErrors = append(validationErrors, results...)
+	}
+
 	// Validate scheduled GenAI summaries
 	if results := c.validateGenAISchedules(); len(results) > 0 {
 		validationErrors = append(validationErrors, results...)
@@ -647,6 +652,9 @@ func (c *Config) normalizePointerDefaults() {
 	if genai.SummaryIdleTime == nil {
 		genai.SummaryIdleTime = models.IntPtr(300)
 	}
+	if genai.WaitTimeoutSeconds == nil {
+		genai.WaitTimeoutSeconds = models.IntPtr(models.DefaultGenAIWaitTimeoutSeconds)
+	}
 	tp := &c.Alerts.General.ThreatPriority
 	if tp.NtfyNormal == nil {
 		tp.NtfyNormal = models.IntPtr(3)
@@ -801,6 +809,74 @@ func (c *Config) validateMinScores() []string {
 		check(fmt.Sprintf("alerts.webhook.%d", i), p.Filters)
 	}
 	return minScoreErrors
+}
+
+// validateGenAIWait checks the send_after_genai hold bound. The
+// per-profile flag itself is not rejected here when GenAI is disabled: a
+// config file carrying that combination must still load (the flag is
+// inert and sends immediately), and a user who disables GenAI while
+// profiles have the flag on must not be trapped by a toggle the console
+// renders disabled. Newly enabling the flag while GenAI is off is
+// rejected on the config PUT path instead (ValidateGenAIWaitEnable).
+func (c *Config) validateGenAIWait() []string {
+	var errs []string
+	if t := c.Alerts.General.GenAI.WaitTimeoutSeconds; t != nil && (*t < 10 || *t > 1800) {
+		errs = append(errs, "alerts.general.genai.wait_timeout_seconds: must be between 10 and 1800")
+	}
+	return errs
+}
+
+// sendAfterGenAIProfiles maps "provider/index" to the profile's
+// send_after_genai flag for every configured profile.
+func sendAfterGenAIProfiles(c *Config) map[string]bool {
+	out := make(map[string]bool)
+	collect := func(provider string, flags []bool) {
+		for i, f := range flags {
+			out[fmt.Sprintf("%s/%d", provider, i)] = f
+		}
+	}
+	flags := func(n int, get func(int) bool) []bool {
+		fs := make([]bool, n)
+		for i := range fs {
+			fs[i] = get(i)
+		}
+		return fs
+	}
+	collect("apprise_api", flags(len(c.Alerts.AppriseAPI), func(i int) bool { return c.Alerts.AppriseAPI[i].SendAfterGenAI }))
+	collect("bark", flags(len(c.Alerts.Bark), func(i int) bool { return c.Alerts.Bark[i].SendAfterGenAI }))
+	collect("discord", flags(len(c.Alerts.Discord), func(i int) bool { return c.Alerts.Discord[i].SendAfterGenAI }))
+	collect("gotify", flags(len(c.Alerts.Gotify), func(i int) bool { return c.Alerts.Gotify[i].SendAfterGenAI }))
+	collect("matrix", flags(len(c.Alerts.Matrix), func(i int) bool { return c.Alerts.Matrix[i].SendAfterGenAI }))
+	collect("mattermost", flags(len(c.Alerts.Mattermost), func(i int) bool { return c.Alerts.Mattermost[i].SendAfterGenAI }))
+	collect("ntfy", flags(len(c.Alerts.Ntfy), func(i int) bool { return c.Alerts.Ntfy[i].SendAfterGenAI }))
+	collect("pushover", flags(len(c.Alerts.Pushover), func(i int) bool { return c.Alerts.Pushover[i].SendAfterGenAI }))
+	collect("signal", flags(len(c.Alerts.Signal), func(i int) bool { return c.Alerts.Signal[i].SendAfterGenAI }))
+	collect("smtp", flags(len(c.Alerts.SMTP), func(i int) bool { return c.Alerts.SMTP[i].SendAfterGenAI }))
+	collect("telegram", flags(len(c.Alerts.Telegram), func(i int) bool { return c.Alerts.Telegram[i].SendAfterGenAI }))
+	collect("webhook", flags(len(c.Alerts.Webhook), func(i int) bool { return c.Alerts.Webhook[i].SendAfterGenAI }))
+	return out
+}
+
+// ValidateGenAIWaitEnable rejects a config PUT that newly enables
+// send_after_genai on a profile while GenAI is disabled in the incoming
+// config ("cannot select/enable" without GenAI). Profiles that already
+// had the flag on keep it: disabling GenAI makes the flag inert rather
+// than trapping the save. Called by the config PUT handler with the
+// currently running config as old.
+func ValidateGenAIWaitEnable(old, new *Config) []string {
+	if models.DerefBool(new.Alerts.General.GenAI.Enabled, true) {
+		return nil
+	}
+	oldFlags := sendAfterGenAIProfiles(old)
+	var errs []string
+	for key, on := range sendAfterGenAIProfiles(new) {
+		if on && !oldFlags[key] {
+			parts := strings.SplitN(key, "/", 2)
+			errs = append(errs, fmt.Sprintf("alerts.%s.%s.send_after_genai: requires GenAI enabled (alerts.general.genai.enabled)", parts[0], parts[1]))
+		}
+	}
+	slices.Sort(errs)
+	return errs
 }
 
 // validateGenAISchedules checks scheduled GenAI summaries: the run time must

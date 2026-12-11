@@ -180,7 +180,12 @@ func processGenAIReviewUpdate(review models.Review) {
 		return
 	}
 
-	if !models.DerefBool(config.ConfigData.Alerts.General.GenAI.UpdateNotif, true) {
+	// update_notif off normally ignores the update — but profiles with
+	// send_after_genai are waiting on exactly this metadata as their
+	// release trigger, so a review with holds still processes (the
+	// dispatch then releases the holds only, no update elsewhere).
+	updateNotif := models.DerefBool(config.ConfigData.Alerts.General.GenAI.UpdateNotif, true)
+	if !updateNotif && !notifier.HasHeld(review.ID) {
 		log.Debug().
 			Str("review_id", review.ID).
 			Msg("GenAI update ignored - update_notif is disabled")
@@ -272,7 +277,11 @@ func processGenAIReviewUpdate(review models.Review) {
 		Msg("Sending GenAI-enriched notification")
 
 	// Send notification directly, bypassing zone cache
-	notifier.SendAlert(detections)
+	if updateNotif {
+		notifier.SendAlert(detections)
+	} else {
+		notifier.SendGenAIHeldRelease(detections)
+	}
 }
 
 // threatLevelLabel converts Frigate's potential_threat_level into a human-readable

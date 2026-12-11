@@ -309,6 +309,15 @@ All alert providers (Discord, Gotify, etc) also support optional filters & the a
         - Requires Frigate to have a GenAI provider configured (on Frigate 0.18+, a provider with the `descriptions` role)
         - On Frigate 0.18+ the summary endpoint requires access to every camera, so the Frigate user configured under `frigate` must be an admin, a viewer, or a custom role covering all cameras
         - Set to `0` to disable activity summaries
+    - **wait_timeout_seconds** (Optional - Default: `120`)
+        - Env: `FN_ALERTS__GENERAL__GENAI__WAIT_TIMEOUT_SECONDS`
+        - How long a `send_after_genai` profile (below) holds its notification waiting for GenAI data before sending it without (10–1800)
+    - **send_after_genai** (per provider profile, Optional - Default: `false`)
+        - Every provider profile accepts `send_after_genai: true` （控制台渠道卡上的「GenAI 生成后发送」): the profile's notification is held until the review's GenAI metadata arrives, then ONE notification carrying the GenAI content is sent — no immediate alert plus a later GenAI update. For Telegram that is a single finished message (snapshot/clip and silence buttons included), not a snapshot first and a caption edit after
+        - Requires `genai.enabled`: while GenAI is disabled the console toggle cannot be selected and a config save that newly enables the flag is rejected. If GenAI is disabled later, the flag stays but is inert (immediate send, as before)
+        - The hold is bounded by `wait_timeout_seconds`: on expiry the notification goes out without GenAI content, and a GenAI update arriving after that takes the normal update path, so the GenAI text still lands. `update_notif: false` does not block the release — the metadata still triggers the held send, it just sends no update to the other profiles
+        - Eligibility (filters, routing, switches, mute, cooldown, hourly cap) is decided at event time as usual; switches and timed mutes are re-checked at send time, so silencing during the wait suppresses the held notification. History shows the hold （等待 GenAI 生成后发送） and its outcome
+        - Reviews mode only (events mode has no GenAI review update to wait for); test notifications, scheduled summaries and disconnect alerts are unaffected. Pending holds persist in `$DATA_DIR/genai_wait.json` and resume across restarts (without a data directory they are memory-only)
     - **schedules** (Optional)
         - Request a GenAI summary from Frigate at fixed local times and send it as a notification
         - Each schedule runs at most once per day; times use the container's local time (set `TZ` on the container to match your Frigate host)
@@ -353,6 +362,7 @@ alerts:
       enabled: true
       update_notif: true
       summary_idle_time: 300
+      wait_timeout_seconds: 120
       schedules:
         - time: "20:00"
           window: today

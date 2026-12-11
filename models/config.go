@@ -200,10 +200,28 @@ type ThreatPriority struct {
 }
 
 type GenAIConfig struct {
-	Enabled         *bool           `koanf:"enabled" yaml:"enabled,omitempty" json:"enabled,omitempty" doc:"Include GenAI data in notifications" default:"true"`
-	UpdateNotif     *bool           `koanf:"update_notif" yaml:"update_notif,omitempty" json:"update_notif,omitempty" doc:"Send updated notification when GenAI data arrives after initial alert" default:"true"`
-	SummaryIdleTime *int            `koanf:"summary_idle_time" yaml:"summary_idle_time,omitempty" json:"summary_idle_time,omitempty" doc:"Seconds of inactivity after notifications before requesting a GenAI summary from Frigate (0 to disable)" default:"300"`
-	Schedules       []GenAISchedule `koanf:"schedules" yaml:"schedules,omitempty" json:"schedules,omitempty" doc:"Scheduled GenAI summaries (local time, at most once per schedule per day)"`
+	Enabled         *bool `koanf:"enabled" yaml:"enabled,omitempty" json:"enabled,omitempty" doc:"Include GenAI data in notifications" default:"true"`
+	UpdateNotif     *bool `koanf:"update_notif" yaml:"update_notif,omitempty" json:"update_notif,omitempty" doc:"Send updated notification when GenAI data arrives after initial alert" default:"true"`
+	SummaryIdleTime *int  `koanf:"summary_idle_time" yaml:"summary_idle_time,omitempty" json:"summary_idle_time,omitempty" doc:"Seconds of inactivity after notifications before requesting a GenAI summary from Frigate (0 to disable)" default:"300"`
+	// WaitTimeoutSeconds bounds how long a profile with send_after_genai
+	// holds its notification waiting for GenAI metadata. On expiry the
+	// held notification is sent without GenAI content, so a GenAI outage
+	// delays but never swallows an alert. Pointer field, no reliance on
+	// the default tag (see models/pointers.go).
+	WaitTimeoutSeconds *int            `koanf:"wait_timeout_seconds" yaml:"wait_timeout_seconds,omitempty" json:"wait_timeout_seconds,omitempty" doc:"Seconds a send_after_genai profile holds its notification waiting for GenAI data before sending without it (10-1800)" minimum:"10" maximum:"1800" default:"120"`
+	Schedules          []GenAISchedule `koanf:"schedules" yaml:"schedules,omitempty" json:"schedules,omitempty" doc:"Scheduled GenAI summaries (local time, at most once per schedule per day)"`
+}
+
+// DefaultGenAIWaitTimeoutSeconds is the hold bound used when
+// wait_timeout_seconds is absent. Frigate GenAI latency is dominated by
+// the vision model: a local model typically answers in seconds to tens of
+// seconds, a loaded or remote one can take a minute-plus. 120s covers the
+// slow tail without making a GenAI outage feel like a lost alert.
+const DefaultGenAIWaitTimeoutSeconds = 120
+
+// GenAIWaitTimeout reports the effective hold bound in seconds.
+func (g GenAIConfig) GenAIWaitTimeout() int {
+	return DerefInt(g.WaitTimeoutSeconds, DefaultGenAIWaitTimeoutSeconds)
 }
 
 // GenAISchedule requests a GenAI summary from Frigate at a fixed local time
@@ -287,6 +305,17 @@ type AlertCommon struct {
 	Title    string      `koanf:"title" yaml:"title,omitempty" json:"title,omitempty" doc:"Title for alerts from this provider"`
 	Template string      `koanf:"template" yaml:"template,omitempty" json:"template,omitempty" doc:"Custom message template" default:""`
 	Filters  AlertFilter `koanf:"filters" yaml:"filters,omitempty" json:"filters,omitempty" doc:"Filter notifications sent via this provider"`
+	// SendAfterGenAI holds this profile's notification until the review's
+	// GenAI metadata arrives, then sends ONE notification carrying the
+	// GenAI content instead of an immediate alert plus a GenAI update.
+	// Requires GenAI enabled (alerts.general.genai.enabled): the console
+	// disables the toggle while GenAI is off and a config PUT that newly
+	// enables it in that state is rejected. If GenAI is turned off later
+	// the flag stays but is inert (immediate send). Reviews mode only —
+	// events mode has no GenAI review update to wait for. The hold is
+	// bounded by alerts.general.genai.wait_timeout_seconds; on expiry the
+	// notification goes out without GenAI content.
+	SendAfterGenAI bool `koanf:"send_after_genai" yaml:"send_after_genai,omitempty" json:"send_after_genai,omitempty" doc:"Hold this profile's notification until GenAI data arrives, then send one notification with the GenAI content (requires GenAI enabled; reviews mode)" default:"false"`
 }
 
 type AppriseAPI struct {
@@ -434,31 +463,33 @@ type Webhook struct {
 // the custom JSON body, and a template name on a webhook is meaningless (the
 // webhook sender never renders a named template).
 type webhookYAML struct {
-	Enabled  bool                `yaml:"enabled,omitempty"`
-	Title    string              `yaml:"title,omitempty"`
-	Filters  AlertFilter         `yaml:"filters,omitempty"`
-	Server   string              `yaml:"server,omitempty"`
-	Insecure bool                `yaml:"ignoressl,omitempty"`
-	Method   string              `yaml:"method,omitempty"`
-	Params   []map[string]string `yaml:"params,omitempty"`
-	Headers  []map[string]string `yaml:"headers,omitempty"`
-	Template interface{}         `yaml:"template,omitempty"`
-	Proxy    string              `yaml:"proxy,omitempty"`
+	Enabled        bool                `yaml:"enabled,omitempty"`
+	Title          string              `yaml:"title,omitempty"`
+	Filters        AlertFilter         `yaml:"filters,omitempty"`
+	SendAfterGenAI bool                `yaml:"send_after_genai,omitempty"`
+	Server         string              `yaml:"server,omitempty"`
+	Insecure       bool                `yaml:"ignoressl,omitempty"`
+	Method         string              `yaml:"method,omitempty"`
+	Params         []map[string]string `yaml:"params,omitempty"`
+	Headers        []map[string]string `yaml:"headers,omitempty"`
+	Template       interface{}         `yaml:"template,omitempty"`
+	Proxy          string              `yaml:"proxy,omitempty"`
 }
 
 // MarshalYAML renders a webhook profile through webhookYAML.
 func (w Webhook) MarshalYAML() (interface{}, error) {
 	return webhookYAML{
-		Enabled:  w.Enabled,
-		Title:    w.Title,
-		Filters:  w.Filters,
-		Server:   w.Server,
-		Insecure: w.Insecure,
-		Method:   w.Method,
-		Params:   w.Params,
-		Headers:  w.Headers,
-		Template: w.Template,
-		Proxy:    w.Proxy,
+		Enabled:        w.Enabled,
+		Title:          w.Title,
+		Filters:        w.Filters,
+		SendAfterGenAI: w.SendAfterGenAI,
+		Server:         w.Server,
+		Insecure:       w.Insecure,
+		Method:         w.Method,
+		Params:         w.Params,
+		Headers:        w.Headers,
+		Template:       w.Template,
+		Proxy:          w.Proxy,
 	}, nil
 }
 
@@ -471,6 +502,7 @@ func (w *Webhook) UnmarshalYAML(value *yaml.Node) error {
 	w.Enabled = aux.Enabled
 	w.Title = aux.Title
 	w.Filters = aux.Filters
+	w.SendAfterGenAI = aux.SendAfterGenAI
 	w.Server = aux.Server
 	w.Insecure = aux.Insecure
 	w.Method = aux.Method
