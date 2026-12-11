@@ -20,7 +20,7 @@ Frigate Notify Plus is a small Go sidecar for [Frigate](https://github.com/blake
 
 ## Screenshots
 
-The Web UI console (port `8000`): a sidebar workbench with a status dashboard, notification history, full configuration forms, a tabbed template editor, and a first-run wizard. Four built-in themes (light by default), deep-linkable pages, and a bottom navigation bar on mobile.
+The Web UI console (port `8000`): a sidebar workbench with a status dashboard, notification history, full configuration forms, a tabbed template editor, and a first-run wizard. Seven built-in themes, each with manual light/dark appearance （夜巡 Night Patrol is the default), deep-linkable pages, and a bottom navigation bar on mobile.
 
 | Status dashboard | Configuration — notification channels |
 | --- | --- |
@@ -41,7 +41,10 @@ More screenshots (message templates, setup wizard) are in [docs/screenshots/](do
 - **Scheduled GenAI summaries** — ask Frigate to summarize a time window at fixed local times (for example 20:00 for the day, 07:00 for the overnight period) and send the summary as a notification.
 - **Full Web UI configuration** — every setting as browser forms, a first-run setup wizard, one-click presets, Frigate linking (cameras, zones, labels, MQTT settings read from your Frigate), per-channel test notifications, and raw YAML editing / import / export as a fallback.
 - **Data-directory persistence** — one mounted directory holds the config, logs, message templates, mute state, and notification history, so everything survives container recreation.
-- **No authentication, LAN-only by design** — the Web UI and API are meant for your local network only; do not expose port `8000` publicly.
+- **Send after GenAI + Telegram silence buttons** — any channel profile can hold its notification until GenAI text is ready and send once (with a timeout fallback), and Telegram notifications can carry inline silence buttons （静默 1 小时 / 静默到明早 / 全部静默）.
+- **Control switches, schedules, scenes, motion sensors** — global/per-camera/custom switches over MQTT and native HomeKit (hideable per switch), per-switch timed schedules, one-tap scenes, and optional per-camera HomeKit motion sensors.
+- **Backups + optional console password** — automatic state snapshots with one-click restore; an optional password (off by default) can gate the console and API.
+- **LAN-only by design** — the Web UI and API are meant for your local network only; do not expose port `8000` publicly.
 
 ## Install
 
@@ -50,11 +53,11 @@ You need Frigate 0.18.x reachable on your LAN and Docker on the host that will r
 The image is published on GHCR. Pull and run it:
 
 ```bash
-docker pull ghcr.io/izerok/frigate-notify-plus:v0.1.0
+docker pull ghcr.io/izerok/frigate-notify-plus:v0.2.0
 docker run -d --name frigate-notify-plus --network host \
   -v /srv/frigate-notify-plus:/data \
   -e TZ=Asia/Shanghai \
-  ghcr.io/izerok/frigate-notify-plus:v0.1.0
+  ghcr.io/izerok/frigate-notify-plus:v0.2.0
 ```
 
 Mount a host directory on `/data` (replace `/srv/frigate-notify-plus` with your own path) and set `TZ` to your timezone — scheduled summaries run on container-local time.
@@ -66,7 +69,7 @@ Save as `docker-compose.yml` (the same file ships in this repo):
 ```yaml
 services:
   frigate-notify-plus:
-    image: ghcr.io/izerok/frigate-notify-plus:v0.1.0
+    image: ghcr.io/izerok/frigate-notify-plus:v0.2.0
     container_name: frigate-notify-plus
     network_mode: host
     environment:
