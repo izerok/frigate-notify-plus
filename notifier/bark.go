@@ -26,6 +26,7 @@ type barkPayload struct {
 	Sound string `json:"sound,omitempty"`
 	Badge *int   `json:"badge,omitempty"`
 	Icon  string `json:"icon,omitempty"`
+	Image string `json:"image,omitempty"`
 	URL   string `json:"url,omitempty"`
 	Group string `json:"group,omitempty"`
 	Level string `json:"level,omitempty"`
@@ -79,6 +80,15 @@ func SendBark(event models.Event, provider notifMeta) {
 	if profile.Badge != 0 {
 		badge := profile.Badge
 		payload.Badge = &badge
+	}
+	// Bark displays the image URL inside the notification and the phone
+	// fetches it, so the snapshot must be addressed by the public URL —
+	// the same mechanism as Gotify's bigImageUrl. Without a public URL
+	// there is nothing reachable to send. Summary events carry no ID
+	// and get no image.
+	if config.ConfigData.Frigate.PublicURL != "" && event.ID != "" {
+		snapshotURL := buildSnapshotURL(event).String()
+		payload.Image = strings.ReplaceAll(snapshotURL, config.ConfigData.Frigate.Server, config.ConfigData.Frigate.PublicURL)
 	}
 	data, err := json.Marshal(payload)
 	if err != nil {
