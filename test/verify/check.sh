@@ -759,10 +759,16 @@ echo "camera delete phase ok"
 echo "== v0.1.8 phase (10): review-fix markers in served UI =="
 # /tmp/ui.html was downloaded by phase 7; the v0.1.8 fixes are static
 # strings in the served page (behaviour is checked by Playwright).
-for needle in 'var(--fn-info)' 'dir-chip:not(:hover):not(.match)' '猫饭（跟随系统）' 'Maofan (follows system)' 'yamlOrig' 'yamlDirty' 'yaml.stillUnsaved' 'testGen' 'viewAllHistory' 'margin-left .18s ease-out'; do
+# v0.2.0 theme rebuild equivalents: small accent text uses the
+# contrast-measured --fn-accent token (the --fn-info token is still
+# defined per theme but no longer the small-text colour); dir-chip
+# hover/match are standalone rules re-asserted by the polish layer;
+# maofan was removed, 夜巡/Night Watch is the default theme label.
+for needle in 'a { color: var(--fn-accent)' '.dir-chip:hover {' '.dir-chip.match{' '>夜巡</button>' 'Night Watch' 'yamlOrig' 'yamlDirty' 'yaml.stillUnsaved' 'testGen' 'viewAllHistory' 'margin-left .18s ease-out'; do
   grep -Fq "$needle" /tmp/ui.html || { echo "FAIL: served UI lacks $needle"; exit 1; }
 done
-echo "v0.1.8 markers ok: deep-teal small text, chip states, popover label, YAML tracking, test generation, view-all carry, rail transition"
+grep -Fq 'data-theme-set="maofan"' /tmp/ui.html && { echo "FAIL: served UI still offers maofan"; exit 1; }
+echo "v0.1.8 markers ok: accent small text, chip states, default theme label, YAML tracking, test generation, view-all carry, rail transition"
 
 echo "== homekit hide phase (11): hide/show a switch (v0.1.9) =="
 # The served UI must carry the hide affordance + badge/note strings.
@@ -811,7 +817,7 @@ echo "homekit hide phase ok: accessory_count $acc_with -> $acc_hidden -> $acc_ba
 echo "== sidebar optimization phase (12): v0.2.0 markers in served UI =="
 # /tmp/ui.html was downloaded by phase 7; the sidebar changes are static
 # markup/CSS/JS in the served page, so marker greps are the check.
-for needle in 'id="verChip"' 'class="sb-sep"' 'sbFailBadge' 'sbChannelDot' 'sbSubDot' 'id="sbTip"' 'sb.failBadgeAria'; do
+for needle in 'id="verChip"' 'class="sb-sep"' 'sbFailBadge' 'sbChannelDot' 'sbSubDot' '#sbTip {' "tip.id = 'sbTip'" 'sb.failBadgeAria'; do
   grep -qF "$needle" /tmp/ui.html || { echo "FAIL: served UI lacks $needle"; exit 1; }
 done
 if grep -q 'sb-group' /tmp/ui.html && grep -q 'shell.groupMonitor' /tmp/ui.html; then
