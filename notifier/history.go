@@ -52,7 +52,12 @@ type HistoryEntry struct {
 	Providers     []string  `json:"providers,omitempty"`
 	IsGenAIUpdate bool      `json:"is_genai_update,omitempty"`
 	IsTest        bool      `json:"is_test,omitempty"`
-	OK            bool      `json:"ok"`
+	// Held marks the "waiting for GenAI" entry recorded when a
+	// send_after_genai profile holds its notification. It is a state
+	// note, not a dispatch: the stats counters skip it, and the eventual
+	// release/timeout entry records the actual send.
+	Held bool `json:"held,omitempty"`
+	OK   bool `json:"ok"`
 	// Result is the console filter category (sent/failed/muted/filtered).
 	// Entries recorded before v0.2.0 lack it; ResultOf derives it then.
 	Result string `json:"result,omitempty"`
@@ -267,6 +272,49 @@ func RecordHistory(event models.Event, providers []string, isGenAIUpdate bool, i
 		OK:            len(providers) > 0,
 		Result:        resultForProviders(providers),
 		Detail:        detail,
+	}
+	prependHistory(entry)
+}
+
+// RecordHeldHistory records one phase of a send_after_genai hold:
+// "held" when the notification starts waiting for GenAI (state note,
+// Held=true, providers are the waiting profiles), "released" when the
+// GenAI metadata arrived and the single enriched notification went out,
+// "timeout" when the wait bound expired and it went out without GenAI
+// content, and "dropped" when a switch/mute re-check at send time
+// suppressed it (result carries the reason category).
+func RecordHeldHistory(event models.Event, providers []string, phase string) {
+	detail := strings.Join(providers, ", ")
+	if detail != "" {
+		detail += " · "
+	}
+	entry := HistoryEntry{
+		Time:          time.Now(),
+		EventID:       event.ID,
+		ReviewID:      event.Extra.ReviewID,
+		Camera:        event.Camera,
+		Labels:        labelsOf(event),
+		GenAITitle:    event.Extra.GenAITitle,
+		GenAISummary:  event.Extra.GenAISummary,
+		GenAIThreat:   event.Extra.GenAIThreatLevel,
+		Description:   event.Extra.Description,
+		Providers:     providers,
+		IsGenAIUpdate: phase == "released",
+		OK:            len(providers) > 0,
+		Result:        resultForProviders(providers),
+	}
+	switch phase {
+	case "held":
+		entry.Held = true
+		entry.Detail = detail + "等待 GenAI 生成后发送"
+	case "released":
+		entry.Detail = detail + "GenAI 生成后发送"
+	case "timeout":
+		entry.Detail = detail + "GenAI 等待超时，已直接发送"
+	case "dropped":
+		entry.OK = false
+		entry.Result = ResultFiltered
+		entry.Detail = detail + "GenAI 等待后未发送（开关/静音/渠道已关闭）"
 	}
 	prependHistory(entry)
 }

@@ -72,6 +72,10 @@ func PutConfig(ctx context.Context, input *PutConfigInput) (*PutConfigOutput, er
 	if !input.Body.SkipValidate {
 		log.Trace().Msg("Skipping config validation checks")
 		validationErrors = newConfig.Validate()
+		// send_after_genai cannot be newly enabled while GenAI is off;
+		// profiles that already carry the flag keep it (inert).
+		validationErrors = append(validationErrors,
+			config.ValidateGenAIWaitEnable(&config.ConfigData, &newConfig)...)
 	}
 
 	if len(validationErrors) == 0 {

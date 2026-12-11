@@ -211,6 +211,8 @@ func main() {
 		log.Info().Msgf("Using history file: %v", historyPath)
 		// Hourly counters behind the stats digest (survive history trims).
 		notifier.SetStatsFile(filepath.Join(config.DataDir, "stats.json"))
+		// Pending send_after_genai holds resume across restarts.
+		notifier.SetGenAIWaitFile(filepath.Join(config.DataDir, "genai_wait.json"))
 	}
 
 	// Set up monitor

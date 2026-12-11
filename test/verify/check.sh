@@ -971,4 +971,20 @@ for needle in 'buttons_enabled' 'tgBtnStatus' 'refreshTelegramButtonStatus' 'tgb
 done
 echo "telegram buttons phase ok"
 
+echo "== genai wait phase (18): v0.2.0 WS-B =="
+# Config must expose the wait bound with its default, and the served UI
+# must carry the per-channel toggle, the disabled hint and the GenAI
+# settings field.
+curl -fsS $API/api/v1/config | python3 -c "
+import json,sys
+d = json.load(sys.stdin)
+g = d['alerts']['general']['genai']
+assert g['wait_timeout_seconds'] == 120, g
+print('genai wait_timeout_seconds default ok', g['wait_timeout_seconds'])
+"
+for needle in 'send_after_genai' 'prov.genaiWaitDisabled' 'cfg.genaiWaitTimeout' 'wait_timeout_seconds'; do
+  grep -qF "$needle" /tmp/ui.html || { echo "FAIL: served UI lacks $needle"; exit 1; }
+done
+echo "genai wait phase ok"
+
 echo "ALL CHECKS PASSED"
