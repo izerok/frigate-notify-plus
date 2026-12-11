@@ -8,6 +8,9 @@
 //   - <prefix>/scene/<slug>/set     never retained, QoS 1, payload ON
 //     activates the scene; OFF is ignored (no defined inverse) and the
 //     reflective state is re-published
+//   - <prefix>/sensor/<camera>/motion retained, QoS 1, payload ON|OFF
+//     (motion sensor state; only while the sensor is enabled —
+//     disabling or deleting the sensor clears the retained state)
 //   - <prefix>/available            retained, QoS 1, payload online|offline (LWT)
 //
 // Iron rules (plan §3.2): state is retained, commands are never retained;
@@ -61,6 +64,10 @@ func sceneSetTopic(slug string) string {
 	return controlsPrefix() + "/scene/" + slug + "/set"
 }
 
+func sensorMotionTopic(camera string) string {
+	return controlsPrefix() + "/sensor/" + camera + "/motion"
+}
+
 func availabilityTopic() string {
 	return controlsPrefix() + "/available"
 }
@@ -80,6 +87,35 @@ func onControlsConnected(c mqtt.Client) {
 	for _, sc := range controls.ListScenes() {
 		publishSceneState(c, sc)
 		subscribeSceneSet(c, sc.Slug)
+	}
+	for _, sensor := range controls.ListSensors() {
+		if sensor.Enabled {
+			publishSensorState(c, sensor)
+		}
+	}
+}
+
+// publishSensorState publishes one motion sensor's state (retained).
+func publishSensorState(c mqtt.Client, sensor controls.MotionSensor) {
+	payload := "OFF"
+	if sensor.Motion {
+		payload = "ON"
+	}
+	c.Publish(sensorMotionTopic(sensor.Camera), 1, true, payload)
+}
+
+// onSensorChanged fans a motion-sensor change out to MQTT: motion
+// flips and enable publish the retained state; disable/delete clear
+// it (empty retained payload) so consumers do not keep a stale ON.
+// Hide/show is HomeKit-only; the state is republished.
+func onSensorChanged(sensor controls.MotionSensor, kind controls.ChangeKind) {
+	if !controlsMQTTEnabled() || client == nil || !client.IsConnected() {
+		return
+	}
+	if cur, ok := controls.GetSensor(sensor.Camera); ok && cur.Enabled {
+		publishSensorState(client, cur)
+	} else {
+		client.Publish(sensorMotionTopic(sensor.Camera), 1, true, "")
 	}
 }
 
@@ -289,4 +325,5 @@ func ControlMQTTStatus() (enabled bool, connected bool, prefix string) {
 func InitControlsMQTT() {
 	controls.RegisterChangeListener(onSwitchChanged)
 	controls.RegisterSceneListener(onSceneChanged)
+	controls.RegisterSensorListener(onSensorChanged)
 }

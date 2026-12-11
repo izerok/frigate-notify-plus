@@ -50,6 +50,7 @@ first off the broker). The topic prefix defaults to
 | `<prefix>/switch/<slug>/set` | **no** | 1 | `ON` / `OFF` |
 | `<prefix>/scene/<slug>/state` | yes | 1 | `ON` / `OFF` (reflective, see Scenes) |
 | `<prefix>/scene/<slug>/set` | **no** | 1 | `ON` activates; `OFF` is ignored (no inverse) and state is re-published |
+| `<prefix>/sensor/<camera>/motion` | yes | 1 | `ON` / `OFF` (motion sensor, see Motion sensors; only while enabled) |
 | `<prefix>/available` | yes | 1 | `online` / `offline` (last-will) |
 
 Rules of the contract:
@@ -195,11 +196,35 @@ Member flips record `last_command_source` as 场景. An action referencing a
 deleted switch keeps the scene from ever reading active and is skipped
 (logged) on activation, so the dangling reference stays visible to fix.
 
+## Motion sensors
+
+Each camera can opt in to a motion sensor (console: the **移动传感器**
+card; default off). An enabled sensor is a HomeKit **MotionSensor**
+accessory (`<camera> 移动`, hideable like a switch, aid kept while
+hidden) plus the retained MQTT topic
+`<prefix>/sensor/<camera>/motion` (`ON`/`OFF`).
+
+The trigger is Frigate's detection pipeline, **not raw pixel motion**:
+a review carrying detections (reviews mode) or a tracked-object event
+(events mode) marks the camera motion-detected; audio-only reviews do
+not. The sensor auto-resets after a global quiet period with no new
+trigger (default 60 seconds, adjustable in the console or via
+`PUT /api/v1/controls/sensors/reset`). Notification switches, quiet
+hours, timed mute and the notification filters deliberately do **not**
+gate the sensor — it reports what Frigate saw, so automations can
+react while notifications are off. Live motion state is in-memory: a
+restart starts every sensor at no-motion. Disabling a sensor removes
+the accessory and clears the retained MQTT state (the aid is kept, so
+re-enabling restores the same accessory); deleting the camera — in
+the console, or Frigate no longer reporting it — deletes the sensor
+entirely and its aid is never reused.
+
 ## Console
 
 `#/config/controls` (settings directory) holds the MQTT status
 bar, the HomeKit pairing card, the switch list (each row has a 定时计划
-schedule editor), the scenes card, a new-switch form and an
+schedule editor), the scenes card, the motion-sensors card, a
+new-switch form and an
 MQTT demo. The demo really publishes a `set` through the broker — the
 same path a Home Assistant client uses — and waits for the state echo
 before reporting success; if no echo arrives it says so instead of
@@ -224,6 +249,10 @@ and the dashboard and controls pages poll every 5 seconds.
 | `DELETE /api/v1/controls/scenes/<slug>` | Delete a scene (members untouched) |
 | `POST /api/v1/controls/scenes/<slug>/activate` | Apply every action (member flips record source 场景） |
 | `POST /api/v1/controls/scenes/<slug>/homekit-hidden` | Hide/show a scene in HomeKit `{hidden}` |
+| `GET /api/v1/controls/sensors` | List per-camera motion sensors + `reset_seconds` |
+| `POST /api/v1/controls/sensors/<camera>/enabled` | Enable/disable one camera's motion sensor `{enabled}` |
+| `POST /api/v1/controls/sensors/<camera>/homekit-hidden` | Hide/show a sensor in HomeKit `{hidden}` (aid kept) |
+| `PUT /api/v1/controls/sensors/reset` | Set the auto-reset quiet period `{seconds}` (1-3600, default 60) |
 | `GET /api/v1/controls/mqtt` | MQTT transport status + topic shapes |
 | `GET /api/v1/controls/homekit` | HAP bridge status (incl. `sync_state`, `sync_error`, `restart_state`, `setup_uri`, `setup_code`, `paired`, `paired_count`) |
 | `POST /api/v1/controls/homekit/resync` | Reconcile the running bridge with the switch store (live add/remove, state re-push) |

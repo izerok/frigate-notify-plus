@@ -24,7 +24,7 @@ func TestSceneAccessoryBuild(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	_, list, _, sceneBySlug := buildAccessories()
+	_, list, _, sceneBySlug, _ := buildAccessories()
 	acc := sceneBySlug["away"]
 	if acc == nil {
 		t.Fatal("scene accessory missing from build")
@@ -46,7 +46,7 @@ func TestSceneAccessoryBuild(t *testing.T) {
 	if _, err := controls.SetSceneHomeKitHidden("night", true); err != nil {
 		t.Fatal(err)
 	}
-	_, list, _, sceneBySlug = buildAccessories()
+	_, list, _, sceneBySlug, _ = buildAccessories()
 	if sceneBySlug["night"] != nil || len(list) != 2 {
 		t.Fatalf("hidden scene still built: list=%d", len(list))
 	}

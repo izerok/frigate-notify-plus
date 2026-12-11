@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/izerok/frigate-notify-plus/config"
+	"github.com/izerok/frigate-notify-plus/controls"
 	"github.com/izerok/frigate-notify-plus/models"
 	"github.com/izerok/frigate-notify-plus/notifier"
 	"github.com/izerok/frigate-notify-plus/util"
@@ -36,6 +37,11 @@ func processEvent(event models.Event) {
 	log.Debug().
 		Str("event_id", event.ID).
 		Msgf("Event start time: %s", eventTime)
+
+	// Motion sensor (v0.2.0 WS-C): a tracked-object event is Frigate
+	// seeing an object on this camera; trigger before the
+	// notification filters, same contract as reviews mode.
+	controls.TriggerMotion(event.Camera)
 
 	// Wait for license plate data before notifying, if set
 	if config.ConfigData.Alerts.LicensePlate.Enabled {

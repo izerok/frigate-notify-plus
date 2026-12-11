@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/izerok/frigate-notify-plus/config"
+	"github.com/izerok/frigate-notify-plus/controls"
 	"github.com/izerok/frigate-notify-plus/models"
 	"github.com/izerok/frigate-notify-plus/notifier"
 	"github.com/izerok/frigate-notify-plus/util"
@@ -36,6 +37,15 @@ func processReview(review models.Review) {
 	log.Debug().
 		Str("review_id", review.ID).
 		Msgf("Review start time: %s", reviewTime)
+
+	// Motion sensor (v0.2.0 WS-C): a review carrying detections is
+	// Frigate seeing an object on this camera. Trigger before the
+	// notification filters below — the sensor reports what Frigate
+	// saw, independent of whether a notification goes out.
+	// Audio-only reviews (no detections) do not trigger it.
+	if len(review.Data.Detections) > 0 {
+		controls.TriggerMotion(review.Camera)
+	}
 
 	if !config.ConfigData.Alerts.General.NotifyDetections && review.Severity == "detection" {
 		log.Info().

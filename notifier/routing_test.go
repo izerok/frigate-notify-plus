@@ -137,6 +137,7 @@ func TestRuleMatches(t *testing.T) {
 		SubLabel:     "courier",
 		Zones:        []string{"yard"},
 		CurrentZones: []string{"porch"},
+		EnteredZones: []string{"driveway"},
 	}}
 	events[0].Extra.GenAIThreatLevel = "Suspicious"
 
@@ -152,7 +153,8 @@ func TestRuleMatches(t *testing.T) {
 		{"label mismatch", models.RoutingRule{Labels: []string{"dog"}, MinThreat: models.IntPtr(-1)}, false},
 		{"zone match via Zones", models.RoutingRule{Zones: []string{"yard"}, MinThreat: models.IntPtr(-1)}, true},
 		{"zone match via CurrentZones", models.RoutingRule{Zones: []string{"porch"}, MinThreat: models.IntPtr(-1)}, true},
-		{"zone mismatch", models.RoutingRule{Zones: []string{"driveway"}, MinThreat: models.IntPtr(-1)}, false},
+		{"zone match via EnteredZones", models.RoutingRule{Zones: []string{"driveway"}, MinThreat: models.IntPtr(-1)}, true},
+		{"zone mismatch", models.RoutingRule{Zones: []string{"backyard"}, MinThreat: models.IntPtr(-1)}, false},
 		{"sublabel match", models.RoutingRule{Sublabels: []string{"courier"}, MinThreat: models.IntPtr(-1)}, true},
 		{"sublabel mismatch", models.RoutingRule{Sublabels: []string{"fedex"}, MinThreat: models.IntPtr(-1)}, false},
 		{"min threat met", models.RoutingRule{MinThreat: models.IntPtr(1)}, true},
