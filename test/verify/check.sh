@@ -946,7 +946,7 @@ echo "== disconnect alerts phase (16): v0.2.0 WS-B =="
 curl -fsS $API/api/v1/config | python3 -c "
 import json,sys
 d = json.load(sys.stdin)
-disc = d['alerts']['general']['disconnect_alerts']
+disc = d['config']['alerts']['general']['disconnect_alerts']
 assert disc['threshold_minutes'] == 5 and disc['frigate'] is True, disc
 print('disconnect_alerts defaults ok', disc)
 "
@@ -968,7 +968,7 @@ print('telegram buttons status ok', d['profiles'])
 curl -fsS $API/api/v1/config | python3 -c "
 import json,sys
 d = json.load(sys.stdin)
-tg = d['alerts'].get('telegram') or []
+tg = d['config']['alerts'].get('telegram') or []
 assert all('buttons_enabled' in p for p in tg), tg
 print('buttons_enabled in config ok')
 "
@@ -984,7 +984,7 @@ echo "== genai wait phase (18): v0.2.0 WS-B =="
 curl -fsS $API/api/v1/config | python3 -c "
 import json,sys
 d = json.load(sys.stdin)
-g = d['alerts']['general']['genai']
+g = d['config']['alerts']['general']['genai']
 assert g['wait_timeout_seconds'] == 120, g
 print('genai wait_timeout_seconds default ok', g['wait_timeout_seconds'])
 "
