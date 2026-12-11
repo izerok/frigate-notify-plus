@@ -2716,6 +2716,13 @@ async function loadStatus(light){
       + '</div>';
 
     let totSent=0, totFailed=0, upCount=0, totCount=0;
+    // v0.1.8 (S6): the delivery strip needs history, which the light tick
+    // must not fetch — declare hist here so rowsHtml can run for the totals
+    // with an empty strip on light ticks, and fetch only for full loads.
+    let hist = [];
+    if(!light){
+      try{ const hr = await api('/api/v1/history'); hist = Array.isArray(hr) ? hr : (hr.history||[]); }catch(e){ hist = []; }
+    }
     const rowsHtml = Object.keys(n).map(k=>{
       const arr = Array.isArray(n[k]) ? n[k] : [];
       return arr.map((p,i)=>{
@@ -2758,9 +2765,6 @@ async function loadStatus(light){
     const ver = await api('/api/v1/version').catch(()=>null);
     const verText = ver ? (ver.version || ver) : '';
     document.getElementById('verLine').textContent = t('status.version') + (verText || '—') + t('status.apiOkSuffix');
-    let hist = [];
-    try{ const hr = await api('/api/v1/history'); hist = Array.isArray(hr) ? hr : (hr.history||[]); }catch(e){ hist = []; }
-
     const legendHtml = t('status.legend').replace(/<span style="margin-left:auto">[\s\S]*?<\/span>/, '');
     const meta = t('status.techDetails')
       + t('status.dtVersion')+esc(verText || '—')+'</dd>'
