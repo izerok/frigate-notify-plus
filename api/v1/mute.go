@@ -17,6 +17,9 @@ type MuteOutput struct {
 
 type PostMuteInput struct {
 	Body struct {
+		// Scope is "camera" (default, Camera required) or "global" for
+		// the all-cameras timed mute.
+		Scope   string `json:"scope,omitempty"`
 		Camera  string `json:"camera"`
 		Minutes int    `json:"minutes"`
 	}
@@ -33,7 +36,8 @@ type PostMuteOutput struct {
 // DeleteMuteInput takes the camera as a query string because huma rejects
 // pointer query parameters.
 type DeleteMuteInput struct {
-	Camera string `query:"camera" doc:"Camera to unmute."`
+	Camera string `query:"camera" doc:"Camera to unmute (omit with scope=global)."`
+	Scope  string `query:"scope" doc:"Set to global to clear the all-cameras timed mute."`
 }
 
 type DeleteMuteOutput struct {
@@ -65,6 +69,16 @@ func PostMute(ctx context.Context, input *PostMuteInput) (*PostMuteOutput, error
 		Str("method", "POST").
 		Msg("Received API request")
 
+	if input.Body.Scope == "global" {
+		until, err := notifier.MuteGlobal(input.Body.Minutes)
+		if err != nil {
+			return nil, huma.Error422UnprocessableEntity(err.Error())
+		}
+		resp := &PostMuteOutput{}
+		resp.Body.Status = "ok"
+		resp.Body.Until = until
+		return resp, nil
+	}
 	if input.Body.Camera == "" {
 		return nil, huma.Error422UnprocessableEntity("camera must not be empty")
 	}
@@ -88,10 +102,14 @@ func DeleteMute(ctx context.Context, input *DeleteMuteInput) (*DeleteMuteOutput,
 		Str("method", "DELETE").
 		Msg("Received API request")
 
-	if input.Camera == "" {
-		return nil, huma.Error422UnprocessableEntity("camera query parameter is required")
+	if input.Scope == "global" {
+		notifier.UnmuteGlobal()
+	} else {
+		if input.Camera == "" {
+			return nil, huma.Error422UnprocessableEntity("camera query parameter is required")
+		}
+		notifier.UnmuteCamera(input.Camera)
 	}
-	notifier.UnmuteCamera(input.Camera)
 
 	resp := &DeleteMuteOutput{}
 	resp.Body.Status = "ok"

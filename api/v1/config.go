@@ -129,6 +129,9 @@ func reloadCfg(newconfig config.Config, skipSave bool, skipBackup bool) {
 	if HomeKitService != nil {
 		HomeKitService.SetEnabled(config.ConfigData.Alerts.Controls.HomeKitEnabled())
 	}
+	// Telegram button pollers follow the live config (profile/token/chat/
+	// proxy changes stop the old poller before starting the new one).
+	notifier.ReconcileTelegramPollers()
 	if !skipSave {
 		config.Save(skipBackup)
 	}

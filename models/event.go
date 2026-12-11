@@ -78,6 +78,10 @@ type ExtraFields struct {
 	// Used internally for GenAI update flow
 	ReviewID      string
 	IsGenAIUpdate bool
+	// IsTest marks a manual test notification (set by the send path, never
+	// from Frigate): Telegram test messages carry a path-check button
+	// instead of real silence buttons.
+	IsTest bool
 }
 
 // MQTTTrackedObjectUpdate stores incoming MQTT payloads for tracked object updates

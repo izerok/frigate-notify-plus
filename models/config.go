@@ -413,6 +413,7 @@ type Telegram struct {
 	ClipTranscodeTimeout     int    `koanf:"clip_transcode_timeout" yaml:"clip_transcode_timeout,omitempty" json:"clip_transcode_timeout,omitempty" doc:"Seconds to wait for ffmpeg before giving up on the clip" default:"120"`
 	ClipTranscodeVAAPIDevice string `koanf:"clip_transcode_vaapi_device" yaml:"clip_transcode_vaapi_device,omitempty" json:"clip_transcode_vaapi_device,omitempty" doc:"VAAPI render device (e.g. /dev/dri/renderD128) to transcode on the GPU, falling back to software if it fails" default:""`
 	Proxy                    string `koanf:"proxy" yaml:"proxy,omitempty" json:"proxy,omitempty" doc:"Per-profile proxy override: empty follows alerts.general.proxy, 'direct' forces a direct connection, or a proxy URL of its own."`
+	ButtonsEnabled           bool   `koanf:"buttons_enabled" yaml:"buttons_enabled,omitempty" json:"buttons_enabled,omitempty" doc:"Attach inline silence buttons to notifications and receive button taps via getUpdates long polling. Enabling this takes over ALL updates for this bot token: the same bot cannot be used for updates anywhere else (Home Assistant, scripts, a webhook). Use a dedicated bot." default:"false"`
 }
 
 type Webhook struct {

@@ -258,6 +258,11 @@ func main() {
 	// the console toggle applies without a restart.
 	notifier.StartDisconnectMonitor()
 
+	// Telegram inline-button pollers (v0.2.0 WS-B): one getUpdates long
+	// poller per unique bot token among buttons-enabled profiles. Isolated
+	// from sending; config reloads reconcile the set via reloadCfg.
+	notifier.ReconcileTelegramPollers()
+
 	// Start API server if enabled (always on in setup mode, otherwise the
 	// Web UI would be unreachable on first run)
 	if setupMode {

@@ -130,6 +130,9 @@ func SendTelegramMessage(event models.Event, snapshot io.Reader, provider notifM
 			if msgID != 0 {
 				editMsg := tgbotapi.NewEditMessageCaption(profile.ChatID, msgID, message)
 				editMsg.ParseMode = "HTML"
+				// Omitting reply_markup on an edit deletes the inline
+				// keyboard; re-send it computed from current mute state.
+				editMsg.ReplyMarkup = telegramKeyboard(profile, event)
 				_, err = bot.Send(editMsg)
 				if err != nil {
 					log.Warn().
@@ -171,6 +174,7 @@ func SendTelegramMessage(event models.Event, snapshot io.Reader, provider notifM
 		}
 	}
 
+	keyboard := telegramKeyboard(profile, event)
 	var response tgbotapi.Message
 	if event.HasClip && profile.SendClip {
 		msg := tgbotapi.NewVideo(profile.ChatID, tgbotapi.FileReader{Name: "Clip", Reader: clip})
@@ -180,6 +184,7 @@ func SendTelegramMessage(event models.Event, snapshot io.Reader, provider notifM
 		msg.Caption = message
 		msg.ParseMode = "HTML"
 		msg.DisableNotification = silent
+		msg.ReplyMarkup = keyboard
 		response, err = bot.Send(msg)
 	} else if event.HasSnapshot {
 		// Attach & send snapshot
@@ -190,6 +195,7 @@ func SendTelegramMessage(event models.Event, snapshot io.Reader, provider notifM
 		msg.Caption = message
 		msg.ParseMode = "HTML"
 		msg.DisableNotification = silent
+		msg.ReplyMarkup = keyboard
 		response, err = bot.Send(msg)
 	} else {
 		// Send plain text message if no snapshot available
@@ -199,6 +205,7 @@ func SendTelegramMessage(event models.Event, snapshot io.Reader, provider notifM
 		}
 		msg.ParseMode = "HTML"
 		msg.DisableNotification = silent
+		msg.ReplyMarkup = keyboard
 		response, err = bot.Send(msg)
 	}
 	log.Trace().
@@ -240,6 +247,7 @@ func sendTelegramSnapshotThenClip(bot *tgbotapi.BotAPI, profile models.Telegram,
 	// Silent delivery applies only to events carrying GenAI data, at the
 	// threat level's configured silent flag.
 	silent := telegramSilent(event)
+	keyboard := telegramKeyboard(profile, event)
 
 	// 1. Send snapshot immediately (fall back to text when none is available)
 	var sent tgbotapi.Message
@@ -252,6 +260,7 @@ func sendTelegramSnapshotThenClip(bot *tgbotapi.BotAPI, profile models.Telegram,
 		msg.Caption = message
 		msg.ParseMode = "HTML"
 		msg.DisableNotification = silent
+		msg.ReplyMarkup = keyboard
 		sent, err = bot.Send(msg)
 	} else {
 		msg := tgbotapi.NewMessage(profile.ChatID, message)
@@ -260,6 +269,7 @@ func sendTelegramSnapshotThenClip(bot *tgbotapi.BotAPI, profile models.Telegram,
 		}
 		msg.ParseMode = "HTML"
 		msg.DisableNotification = silent
+		msg.ReplyMarkup = keyboard
 		sent, err = bot.Send(msg)
 	}
 	if err != nil {
@@ -346,6 +356,7 @@ func sendTelegramSnapshotThenClip(bot *tgbotapi.BotAPI, profile models.Telegram,
 		msg.ParseMode = "HTML"
 		msg.SupportsStreaming = true
 		msg.DisableNotification = silent
+		msg.ReplyMarkup = telegramKeyboard(profile, event)
 		if _, err := bot.Send(msg); err != nil {
 			log.Warn().
 				Str("event_id", event.ID).
@@ -371,6 +382,9 @@ func sendTelegramSnapshotThenClip(bot *tgbotapi.BotAPI, profile models.Telegram,
 	media.ParseMode = "HTML"
 	media.SupportsStreaming = true
 	edit := tgbotapi.NewEditMessageMedia(profile.ChatID, sent.MessageID, &media)
+	// Omitting reply_markup on an edit deletes the inline keyboard;
+	// re-send it computed from current mute state.
+	edit.ReplyMarkup = telegramKeyboard(profile, event)
 	if _, err := bot.Send(edit); err != nil {
 		// Snapshot was already delivered, so this is not a full notification
 		// failure - just log and keep the snapshot

@@ -1164,6 +1164,12 @@ Within the response, locate your message to the bot, then grab the ID under `mes
     - Optionally transcode on a GPU via VAAPI by specifying its render device, for example `/dev/dri/renderD128`. This is faster & uses far less CPU than the default software encoder, at somewhat lower quality for the same bitrate
     - The device must be passed into the container. The Docker image includes the Intel VA driver (x86_64 only)
     - If the GPU transcode fails for any reason, the clip is transcoded in software instead
+- **buttons_enabled** (Optional - Default: `false`)
+    - Env: `FN_ALERTS__TELEGRAM__BUTTONS_ENABLED`
+    - Attach inline silence buttons to every notification from this profile: **静默 1 小时** (mute this camera 1 hour), **静默到明早** (until 07:00 local), **全部静默 1 小时** (mute everything 1 hour). After a tap the keyboard becomes **已静默至 HH:MM · 点此恢复**; tapping restores. The mute is a timed layer only — it never flips the HomeKit/MQTT control switches, expires on its own, and is visible (and cancellable) in the console mute list. Scheduled summaries carry no buttons; test notifications carry a path-check button that never mutes. In a group chat anyone in the chat can tap
+    - Taps are received by `getUpdates` long polling (pure outbound, no inbound port or public URL needed), through the same proxy as sending
+    - **Warning — exclusive updates**: Telegram allows exactly one updates consumer per bot token. Enabling buttons takes over **all** updates for this bot: if the same bot is used anywhere else to receive (Home Assistant's telegram_bot polling/webhook mode, a script, a webhook), that other use will break or fight this service (409 conflicts, taps split between consumers), and ordinary messages to the bot are consumed here too. Sending from elsewhere is unaffected. **Use a dedicated bot for frigate-notify-plus.** If the bot already has a webhook set, buttons stay inactive (the webhook is never deleted for you) and the console profile card shows the conflict; the same card shows live polling/conflict/error state (`GET /api/v1/telegram/buttons`)
+    - Taps queued while the service was down are not executed late after a restart — tap again. Polling failures never affect sending
 - **message_thread_id** (Optional)
     - Env: `FN_ALERTS__TELEGRAM__MESSAGE_THREAD_ID`
     - Optionally send notification to a message thread by ID
@@ -1190,6 +1196,7 @@ alerts:
     clip_transcode_bitrate: 1000
     clip_transcode_timeout: 120
     clip_transcode_vaapi_device:
+    buttons_enabled:
     token: 987654321:ABCDEFGHIJKLMNOP
     template:
 ```
