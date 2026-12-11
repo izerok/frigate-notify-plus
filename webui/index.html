@@ -788,8 +788,11 @@ section.page.active { display: block; animation: fn-fade .18s ease-out; }
   scroll-margin-top: 90px;
 }
 .card > h2, .card-head h2 { margin: 0; font-size: 15px; line-height: 1.35; font-weight: 650; letter-spacing: -.01em; }
-.card-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 13px; }
-.card-head h2 { flex: 1; min-width: 0; }
+.card-head { display: flex; align-items: center; gap: 4px 10px; flex-wrap: wrap; margin-bottom: 13px; }
+/* Title keeps a readable minimum; the subtitle wraps below instead of
+   squeezing the title into a narrow multi-line column (v0.2.2). */
+.card-head h2 { flex: 1 1 auto; min-width: min(150px, 100%); }
+.card-head > .muted { flex: 0 1 auto; min-width: 0; }
 .card-head .muted { font-size: 12px; }
 .card h3 { margin: 18px 0 8px; font-size: 10.5px; font-weight: 650; letter-spacing: .09em; text-transform: uppercase; color: var(--fn-text-faint); scroll-margin-top: 90px; }
 h1, h2, h3, b, strong { font-weight: 650; }
@@ -1032,7 +1035,7 @@ input[type=checkbox] { accent-color: var(--fn-accent-fill); width: 16px; height:
 .preset-tile span { font-size: 11px; color: var(--fn-text-muted); }
 .preset-tile.add { border-style: dashed; justify-content: center; align-items: center; color: var(--fn-accent); font-weight: 600; }
 .section-head { display: flex; align-items: flex-start; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
-.section-head h2 { flex: 1; min-width: 0; font-size: 16px; }
+.section-head h2 { flex: 1 1 auto; min-width: min(150px, 100%); font-size: 16px; }
 .section-desc { margin: 4px 0 0; font-size: 12px; line-height: 1.55; color: var(--fn-text-muted); max-width: 76ch; }
 .provider-group { margin-top: 16px; }
 .provider-group:first-of-type { margin-top: 6px; }
