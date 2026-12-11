@@ -252,6 +252,12 @@ func main() {
 	// Home app indefinitely.
 	events.StartCameraReconciler()
 
+	// Start the disconnect monitor (v0.2.0 WS-B): probes Frigate API,
+	// MQTT connection state and per-camera frame rates; sustained
+	// outages alert once, recovery alerts once. Reads live config, so
+	// the console toggle applies without a restart.
+	notifier.StartDisconnectMonitor()
+
 	// Start API server if enabled (always on in setup mode, otherwise the
 	// Web UI would be unreachable on first run)
 	if setupMode {

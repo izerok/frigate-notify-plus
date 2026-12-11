@@ -403,6 +403,33 @@ func RecordScheduledSummary(event models.Event, providers []string, label string
 	prependHistory(entry)
 }
 
+// RecordSystemAlert prepends one entry for a disconnect/recovery system
+// alert. Camera is the affected camera when the alert is about one, else
+// "全部相机". With no providers the entry is a failure (OK=false), e.g.
+// when the global switch dropped it (reason appended to label).
+func RecordSystemAlert(event models.Event, providers []string, label string) {
+	detail := strings.Join(providers, ", ")
+	if detail != "" {
+		detail += " · "
+	}
+	detail += label
+	camera := event.Camera
+	if camera == "" {
+		camera = "全部相机"
+	}
+	entry := HistoryEntry{
+		Time:         time.Now(),
+		Camera:       camera,
+		GenAITitle:   event.Extra.GenAITitle,
+		GenAISummary: event.Extra.GenAISummary,
+		Providers:    providers,
+		OK:           len(providers) > 0,
+		Result:       resultForProviders(providers),
+		Detail:       detail,
+	}
+	prependHistory(entry)
+}
+
 // History returns a copy of the recorded entries, newest first.
 func History() []HistoryEntry {
 	historyMu.Lock()

@@ -149,26 +149,27 @@ type RoutingTarget struct {
 }
 
 type General struct {
-	Cooldown                int            `koanf:"cooldown" json:"cooldown,omitempty" yaml:"cooldown" minimum:"0" default:"0" doc:"Seconds to wait between notifications from any camera; 0 disables the global cooldown"`
-	MaxNotificationsPerHour int            `koanf:"max_notifications_per_hour" yaml:"max_notifications_per_hour,omitempty" json:"max_notifications_per_hour,omitempty" doc:"Maximum dispatched alerts per rolling hour across all providers (0 = unlimited); filtered, muted and cooled-down alerts do not count, test alerts are exempt, GenAI updates and escalations do count" default:"0"`
-	CameraCooldown          map[string]int `koanf:"camera_cooldown" json:"camera_cooldown,omitempty" yaml:"camera_cooldown,omitempty" doc:"Per-camera notification cooldowns in seconds; omitted cameras have no camera-specific cooldown"`
-	Title                   string         `koanf:"title" yaml:"title,omitempty" json:"title,omitempty" doc:"Notification title" default:"Frigate Alert"`
-	TimeFormat              string         `koanf:"timeformat" yaml:"timeformat,omitempty" json:"timeformat,omitempty" doc:"Time format used in notifications" default:""`
-	NoSnap                  string         `koanf:"nosnap,omitempty" yaml:"nosnap,omitempty" json:"nosnap" enum:"allow,drop" doc:"Allow/Drop events if they do not have a snapshot" default:"allow"`
-	SnapBbox                bool           `koanf:"snap_bbox,omitempty" yaml:"snap_bbox,omitempty" json:"snap_bbox" enum:"true,false" doc:"Include bounding box on snapshots" default:"false"`
-	SnapTimestamp           bool           `koanf:"snap_timestamp,omitempty" yaml:"snap_timestamp,omitempty" json:"snap_timestamp" enum:"true,false" doc:"Include timestamp on snapshots" default:"false"`
-	SnapCrop                bool           `koanf:"snap_crop,omitempty" yaml:"snap_crop,omitempty" json:"snap_crop" enum:"true,false" doc:"Crop snapshots" default:"false"`
-	SnapHiRes               bool           `koanf:"snap_hires" yaml:"snap_hires,omitempty" json:"snap_hires,omitempty" enum:"true,false" doc:"Collect snapshot from camera recording stream" default:"false"`
-	MaxSnapRetry            int            `koanf:"max_snap_retry,omitempty" yaml:"max_snap_retry,omitempty" json:"max_snap_retry" doc:"Maximum number of retry attempts when snapshot is not ready yet" default:"10"`
-	NotifyOnce              bool           `koanf:"notify_once,omitempty" yaml:"notify_once,omitempty" json:"notify_once" enum:"true,false" doc:"Only notify once per event (For app mode: events)" default:"false"`
-	NotifyDetections        bool           `koanf:"notify_detections,omitempty" yaml:"notify_detections,omitempty" json:"notify_detections" enum:"true,false" doc:"Enable notifications on detection (For app mode: reviews)" default:"false"`
-	RecheckDelay            int            `koanf:"recheck_delay" yaml:"recheck_delay,omitempty" json:"recheck_delay,omitempty" default:"0" doc:"Delay before re-checking event details from Frigate"`
-	AudioOnly               string         `koanf:"audio_only" yaml:"audio_only,omitempty" json:"audio_only,omitempty" enum:"allow,drop" doc:"Allow/Drop events that only contain audio detections" default:"allow"`
-	HistoryRetention        *int           `koanf:"history_retention" yaml:"history_retention,omitempty" json:"history_retention,omitempty" doc:"Notification history entries kept in the console and history.jsonl (100-5000)" minimum:"100" maximum:"5000" default:"100"`
-	StatsDigest             StatsDigest    `koanf:"stats_digest" yaml:"stats_digest,omitempty" json:"stats_digest,omitempty" doc:"Daily/weekly notification statistics digest"`
-	GenAI                   GenAIConfig    `koanf:"genai" yaml:"genai,omitempty" json:"genai,omitempty" doc:"GenAI feature settings"`
-	ThreatPriority          ThreatPriority `koanf:"threat_priority" yaml:"threat_priority,omitempty" json:"threat_priority,omitempty" doc:"Per-threat-level notification priority per provider"`
-	Proxy                   Proxy          `koanf:"proxy" yaml:"proxy,omitempty" json:"proxy,omitempty" doc:"Outbound proxy for notification delivery"`
+	Cooldown                int              `koanf:"cooldown" json:"cooldown,omitempty" yaml:"cooldown" minimum:"0" default:"0" doc:"Seconds to wait between notifications from any camera; 0 disables the global cooldown"`
+	MaxNotificationsPerHour int              `koanf:"max_notifications_per_hour" yaml:"max_notifications_per_hour,omitempty" json:"max_notifications_per_hour,omitempty" doc:"Maximum dispatched alerts per rolling hour across all providers (0 = unlimited); filtered, muted and cooled-down alerts do not count, test alerts are exempt, GenAI updates and escalations do count" default:"0"`
+	CameraCooldown          map[string]int   `koanf:"camera_cooldown" json:"camera_cooldown,omitempty" yaml:"camera_cooldown,omitempty" doc:"Per-camera notification cooldowns in seconds; omitted cameras have no camera-specific cooldown"`
+	Title                   string           `koanf:"title" yaml:"title,omitempty" json:"title,omitempty" doc:"Notification title" default:"Frigate Alert"`
+	TimeFormat              string           `koanf:"timeformat" yaml:"timeformat,omitempty" json:"timeformat,omitempty" doc:"Time format used in notifications" default:""`
+	NoSnap                  string           `koanf:"nosnap,omitempty" yaml:"nosnap,omitempty" json:"nosnap" enum:"allow,drop" doc:"Allow/Drop events if they do not have a snapshot" default:"allow"`
+	SnapBbox                bool             `koanf:"snap_bbox,omitempty" yaml:"snap_bbox,omitempty" json:"snap_bbox" enum:"true,false" doc:"Include bounding box on snapshots" default:"false"`
+	SnapTimestamp           bool             `koanf:"snap_timestamp,omitempty" yaml:"snap_timestamp,omitempty" json:"snap_timestamp" enum:"true,false" doc:"Include timestamp on snapshots" default:"false"`
+	SnapCrop                bool             `koanf:"snap_crop,omitempty" yaml:"snap_crop,omitempty" json:"snap_crop" enum:"true,false" doc:"Crop snapshots" default:"false"`
+	SnapHiRes               bool             `koanf:"snap_hires" yaml:"snap_hires,omitempty" json:"snap_hires,omitempty" enum:"true,false" doc:"Collect snapshot from camera recording stream" default:"false"`
+	MaxSnapRetry            int              `koanf:"max_snap_retry,omitempty" yaml:"max_snap_retry,omitempty" json:"max_snap_retry" doc:"Maximum number of retry attempts when snapshot is not ready yet" default:"10"`
+	NotifyOnce              bool             `koanf:"notify_once,omitempty" yaml:"notify_once,omitempty" json:"notify_once" enum:"true,false" doc:"Only notify once per event (For app mode: events)" default:"false"`
+	NotifyDetections        bool             `koanf:"notify_detections,omitempty" yaml:"notify_detections,omitempty" json:"notify_detections" enum:"true,false" doc:"Enable notifications on detection (For app mode: reviews)" default:"false"`
+	RecheckDelay            int              `koanf:"recheck_delay" yaml:"recheck_delay,omitempty" json:"recheck_delay,omitempty" default:"0" doc:"Delay before re-checking event details from Frigate"`
+	AudioOnly               string           `koanf:"audio_only" yaml:"audio_only,omitempty" json:"audio_only,omitempty" enum:"allow,drop" doc:"Allow/Drop events that only contain audio detections" default:"allow"`
+	HistoryRetention        *int             `koanf:"history_retention" yaml:"history_retention,omitempty" json:"history_retention,omitempty" doc:"Notification history entries kept in the console and history.jsonl (100-5000)" minimum:"100" maximum:"5000" default:"100"`
+	StatsDigest             StatsDigest      `koanf:"stats_digest" yaml:"stats_digest,omitempty" json:"stats_digest,omitempty" doc:"Daily/weekly notification statistics digest"`
+	DisconnectAlerts        DisconnectAlerts `koanf:"disconnect_alerts" yaml:"disconnect_alerts,omitempty" json:"disconnect_alerts,omitempty" doc:"Alerts when Frigate, MQTT or a camera disconnects (and recovers)"`
+	GenAI                   GenAIConfig      `koanf:"genai" yaml:"genai,omitempty" json:"genai,omitempty" doc:"GenAI feature settings"`
+	ThreatPriority          ThreatPriority   `koanf:"threat_priority" yaml:"threat_priority,omitempty" json:"threat_priority,omitempty" doc:"Per-threat-level notification priority per provider"`
+	Proxy                   Proxy            `koanf:"proxy" yaml:"proxy,omitempty" json:"proxy,omitempty" doc:"Outbound proxy for notification delivery"`
 }
 
 // Proxy configures the outbound proxy used when delivering notifications.
@@ -230,6 +231,23 @@ type StatsDigest struct {
 	Time      string          `koanf:"time" yaml:"time,omitempty" json:"time,omitempty" doc:"Local time (HH:MM) to send the digest" example:"08:00" default:"08:00"`
 	Weekday   *int            `koanf:"weekday" yaml:"weekday,omitempty" json:"weekday,omitempty" doc:"Weekly digest weekday (0=Sunday, 1=Monday, ..., 6=Saturday)" minimum:"0" maximum:"6" default:"1"`
 	Targets   []RoutingTarget `koanf:"targets" yaml:"targets,omitempty" json:"targets,omitempty" doc:"Provider profiles that receive the digest; empty sends to every enabled provider"`
+}
+
+// DisconnectAlerts configures system alerts when a monitored connection
+// drops: the Frigate API (probed via /api/version), the MQTT broker
+// connection, and individual cameras (camera_fps == 0 in /api/stats).
+// An outage must last ThresholdMinutes before one alert is sent; recovery
+// sends one more. Shorter blips never alert. Targets empty means every
+// enabled provider. System alerts respect the global switch only — camera,
+// instant/scheduled and channel switches do not gate them, and they bypass
+// the hourly cap (they are rare and debounced by design).
+type DisconnectAlerts struct {
+	Enabled          *bool           `koanf:"enabled" yaml:"enabled,omitempty" json:"enabled,omitempty" doc:"Enable disconnect alerts" default:"false"`
+	ThresholdMinutes *int            `koanf:"threshold_minutes" yaml:"threshold_minutes,omitempty" json:"threshold_minutes,omitempty" doc:"Minutes an outage must last before alerting (1-120)" minimum:"1" maximum:"120" default:"5"`
+	Frigate          *bool           `koanf:"frigate" yaml:"frigate,omitempty" json:"frigate,omitempty" doc:"Alert when the Frigate API is unreachable" default:"true"`
+	MQTT             *bool           `koanf:"mqtt" yaml:"mqtt,omitempty" json:"mqtt,omitempty" doc:"Alert when the MQTT broker connection drops" default:"true"`
+	Cameras          *bool           `koanf:"cameras" yaml:"cameras,omitempty" json:"cameras,omitempty" doc:"Alert when a camera stops delivering frames (camera_fps 0 in Frigate stats)" default:"true"`
+	Targets          []RoutingTarget `koanf:"targets" yaml:"targets,omitempty" json:"targets,omitempty" doc:"Provider profiles that receive disconnect alerts; empty sends to every enabled provider"`
 }
 
 type LicensePlate struct {
