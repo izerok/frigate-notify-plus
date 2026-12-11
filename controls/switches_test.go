@@ -15,6 +15,7 @@ func freshStore(t *testing.T) string {
 	dir := t.TempDir()
 	config.ConfigFile = filepath.Join(dir, "config.yml")
 	changeListeners = nil
+	sceneListeners = nil
 	LoadSwitches()
 	return dir
 }

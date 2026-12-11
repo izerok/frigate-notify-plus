@@ -111,7 +111,7 @@ func freshControls(t *testing.T) {
 // ListenAndServe, so no socket or mDNS is involved).
 func buildServer(t *testing.T, store hap.Store) *hap.Server {
 	t.Helper()
-	bridge, switches, _ := buildAccessories()
+	bridge, switches, _, _ := buildAccessories()
 	server, err := hap.NewServer(store, bridge, switches...)
 	if err != nil {
 		t.Fatalf("NewServer: %v", err)
@@ -145,7 +145,7 @@ func TestSetValueDoesNotEcho(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, _, bySlug := buildAccessories()
+	_, _, bySlug, _ := buildAccessories()
 	acc := bySlug[sw.Slug]
 	// Push OFF from the server side (console/MQTT path). The remote-update
 	// callback must NOT fire, or the push would echo-loop into the store.

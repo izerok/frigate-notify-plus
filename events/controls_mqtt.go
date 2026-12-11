@@ -3,6 +3,11 @@
 // Topics, all under the configured prefix (default "frigate-notify-plus"):
 //   - <prefix>/switch/<slug>/state  retained, QoS 1, payload ON|OFF
 //   - <prefix>/switch/<slug>/set    never retained, QoS 1, payload ON|OFF
+//   - <prefix>/scene/<slug>/state   retained, QoS 1, payload ON|OFF
+//     (reflective: ON exactly when every scene action matches)
+//   - <prefix>/scene/<slug>/set     never retained, QoS 1, payload ON
+//     activates the scene; OFF is ignored (no defined inverse) and the
+//     reflective state is re-published
 //   - <prefix>/available            retained, QoS 1, payload online|offline (LWT)
 //
 // Iron rules (plan §3.2): state is retained, commands are never retained;
@@ -48,6 +53,14 @@ func setTopic(slug string) string {
 	return controlsPrefix() + "/switch/" + slug + "/set"
 }
 
+func sceneStateTopic(slug string) string {
+	return controlsPrefix() + "/scene/" + slug + "/state"
+}
+
+func sceneSetTopic(slug string) string {
+	return controlsPrefix() + "/scene/" + slug + "/set"
+}
+
 func availabilityTopic() string {
 	return controlsPrefix() + "/available"
 }
@@ -63,6 +76,83 @@ func onControlsConnected(c mqtt.Client) {
 	for _, sw := range controls.ListSwitches() {
 		publishState(c, sw)
 		subscribeSet(c, sw.Slug)
+	}
+	for _, sc := range controls.ListScenes() {
+		publishSceneState(c, sc)
+		subscribeSceneSet(c, sc.Slug)
+	}
+}
+
+// publishSceneState publishes one scene's reflective state (retained).
+func publishSceneState(c mqtt.Client, sc controls.Scene) {
+	payload := "OFF"
+	if sc.Active {
+		payload = "ON"
+	}
+	c.Publish(sceneStateTopic(sc.Slug), 1, true, payload)
+}
+
+// publishAllSceneStates re-publishes every scene's reflective state.
+// Called after any switch flip: a member flip can change a scene's
+// reflective state, and retained re-publish is idempotent and cheap
+// (scenes are few).
+func publishAllSceneStates(c mqtt.Client) {
+	for _, sc := range controls.ListScenes() {
+		publishSceneState(c, sc)
+	}
+}
+
+func subscribeSceneSet(c mqtt.Client, slug string) {
+	if token := c.Subscribe(sceneSetTopic(slug), 1, onSceneSetMessage); token.Wait() && token.Error() != nil {
+		log.Warn().Err(token.Error()).Str("topic", sceneSetTopic(slug)).Msg("Unable to subscribe to scene set topic")
+	}
+}
+
+// onSceneSetMessage handles an inbound scene command: ON activates the
+// scene (member flips echo on their own switch topics, and the scene
+// state follows reflectively); OFF has no defined inverse and is
+// answered by re-publishing the reflective state. Empty/unknown
+// payloads are ignored, same contract as switch set.
+func onSceneSetMessage(_ mqtt.Client, msg mqtt.Message) {
+	topic := msg.Topic()
+	prefix := controlsPrefix() + "/scene/"
+	if !strings.HasPrefix(topic, prefix) || !strings.HasSuffix(topic, "/set") {
+		return
+	}
+	slug := strings.TrimSuffix(strings.TrimPrefix(topic, prefix), "/set")
+	payload := strings.TrimSpace(string(msg.Payload()))
+	if payload == "" {
+		return
+	}
+	switch payload {
+	case "ON":
+		if _, err := controls.ActivateScene(slug, controls.SourceMQTT); err != nil {
+			log.Warn().Err(err).Str("topic", topic).Msg("Ignoring scene set for unknown scene")
+		}
+	case "OFF":
+		if sc, ok := controls.GetScene(slug); ok && client != nil && client.IsConnected() {
+			publishSceneState(client, sc)
+		}
+	default:
+		log.Warn().Str("topic", topic).Str("payload", payload).Msg("Ignoring scene set with unknown payload (want ON)")
+	}
+}
+
+// onSceneChanged fans a scene structure change out to MQTT: a created
+// or updated scene gets its reflective state published and its set
+// topic subscribed; a deleted scene has its retained state cleared
+// and its subscription dropped. Hide/show is HomeKit-only; the state
+// is republished so consumers see the scene is still there.
+func onSceneChanged(sc controls.Scene, kind controls.ChangeKind, source string) {
+	if !controlsMQTTEnabled() || client == nil || !client.IsConnected() {
+		return
+	}
+	if cur, ok := controls.GetScene(sc.Slug); ok {
+		publishSceneState(client, cur)
+		subscribeSceneSet(client, sc.Slug)
+	} else {
+		client.Publish(sceneStateTopic(sc.Slug), 1, true, "")
+		client.Unsubscribe(sceneSetTopic(sc.Slug))
 	}
 }
 
@@ -127,6 +217,8 @@ func onSwitchChanged(sw controls.Switch, kind controls.ChangeKind, source string
 	switch kind {
 	case controls.ChangeState:
 		publishState(client, sw)
+		// A member flip can change a scene's reflective state.
+		publishAllSceneStates(client)
 	case controls.ChangeVisibility:
 		// Hiding from HomeKit (v0.1.9) does not touch MQTT: republish
 		// the retained state so consumers see the switch is still
@@ -196,4 +288,5 @@ func ControlMQTTStatus() (enabled bool, connected bool, prefix string) {
 // listening.
 func InitControlsMQTT() {
 	controls.RegisterChangeListener(onSwitchChanged)
+	controls.RegisterSceneListener(onSceneChanged)
 }

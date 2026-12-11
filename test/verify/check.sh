@@ -819,4 +819,47 @@ if grep -q 'sb-group' /tmp/ui.html && grep -q 'shell.groupMonitor' /tmp/ui.html;
 fi
 echo "sidebar optimization phase ok"
 
+echo "== schedules + scenes phase (13): v0.2.0 WS-C =="
+curl -fsS -X POST -H 'Content-Type: application/json' -d '{"enabled":true}' $API/api/v1/controls/global/set > /dev/null
+# Schedule replace + readback (next_transition computed), then clear.
+curl -fsS -X PUT -H 'Content-Type: application/json' -d '{"rules":[{"days":[1,2,3,4,5],"time":"08:00","on":false}]}' $API/api/v1/controls/global/schedule | python3 -c "
+import json,sys
+d = json.load(sys.stdin)
+assert len(d['schedules']) == 1 and d['next_transition'], d
+print('schedule put ok, next_transition', d['next_transition'])
+"
+curl -fsS -X PUT -H 'Content-Type: application/json' -d '{"rules":[]}' $API/api/v1/controls/global/schedule | grep -q '"slug":"global"'
+# Scene create (global ON, action wants OFF -> inactive), activate over
+# the API, reflective state flips, member source records the scene.
+curl -fsS -X POST -H 'Content-Type: application/json' -d '{"name":"verify night","slug":"verify_night","actions":[{"slug":"global","on":false}]}' $API/api/v1/controls/scenes | python3 -c "
+import json,sys
+d = json.load(sys.stdin)
+assert d['active'] is False, d
+print('scene create ok, aid', d['aid'])
+"
+curl -fsS -X POST -H 'Content-Type: application/json' -d '{"source":"API"}' $API/api/v1/controls/scenes/verify_night/activate | python3 -c "
+import json,sys
+d = json.load(sys.stdin)
+assert d['active'] is True, d
+print('scene activate ok: reflective active')
+"
+curl -fsS $API/api/v1/controls/global | python3 -c "
+import json,sys
+d = json.load(sys.stdin)
+sw = d.get('switch', d)
+assert sw['enabled'] is False, sw
+print('member flipped by scene, source', sw.get('last_command_source'))
+"
+# MQTT retained reflective scene state + set topic contract.
+payload=$(python3 test/verify/mqtt_probe.py sub frigate-notify-plus/scene/verify_night/state 8) || { echo "FAIL: no retained scene state"; exit 1; }
+[ "$payload" = "ON" ] || { echo "FAIL: scene retained state $payload, want ON"; exit 1; }
+echo "scene retained MQTT state ON"
+# Restore global ON (scene reads inactive again), delete scene, retained cleared.
+curl -fsS -X POST -H 'Content-Type: application/json' -d '{"enabled":true}' $API/api/v1/controls/global/set > /dev/null
+curl -fsS -X DELETE $API/api/v1/controls/scenes/verify_night | grep -q '"slug":"verify_night"'
+for needle in 'ctrlSchedToggle' 'ctrlSceneActivate' 'id="ctrlSceneList"' 'ctrl.sceneTitle' 'ctrl.schedBtn'; do
+  grep -qF "$needle" /tmp/ui.html || { echo "FAIL: served UI lacks $needle"; exit 1; }
+done
+echo "schedules + scenes phase ok"
+
 echo "ALL CHECKS PASSED"

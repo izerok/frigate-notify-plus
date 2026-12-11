@@ -106,14 +106,15 @@ type Service struct {
 	store   hap.Store
 	id      identity
 
-	enabled         bool
-	server          *hap.Server
-	cancel          context.CancelFunc
-	running         bool
-	restartRequired bool
-	restartPending  bool
-	lastErr         error
-	accessories     map[string]*accessory.Switch // slug -> live accessory
+	enabled          bool
+	server           *hap.Server
+	cancel           context.CancelFunc
+	running          bool
+	restartRequired  bool
+	restartPending   bool
+	lastErr          error
+	accessories      map[string]*accessory.Switch // switch slug -> live accessory
+	sceneAccessories map[string]*accessory.Switch // scene slug -> live accessory (v0.2.0 WS-C)
 	// syncState/syncErr are the bridge-level live-sync state (v0.1.4):
 	// idle | syncing | error, plus the last sync failure.
 	syncState string
@@ -125,12 +126,14 @@ type Service struct {
 // but does not start the server — call Start after the config is loaded.
 func New(dataDir string) *Service {
 	s := &Service{
-		dataDir:     dataDir,
-		accessories: map[string]*accessory.Switch{},
+		dataDir:          dataDir,
+		accessories:      map[string]*accessory.Switch{},
+		sceneAccessories: map[string]*accessory.Switch{},
 	}
 	s.store = hap.NewFsStore(StoreDir(dataDir))
 	s.id = loadOrGenerateIdentity(identityPath(dataDir))
 	controls.RegisterChangeListener(s.onSwitchChanged)
+	controls.RegisterSceneListener(s.onSceneChanged)
 	return s
 }
 
@@ -165,7 +168,7 @@ func (s *Service) Start() error {
 		s.mu.Unlock()
 		return nil
 	}
-	bridge, switches, bySlug := buildAccessories()
+	bridge, switches, bySlug, sceneBySlug := buildAccessories()
 	server, err := hap.NewServer(s.store, bridge, switches...)
 	if err != nil {
 		s.lastErr = err
@@ -179,6 +182,7 @@ func (s *Service) Start() error {
 	s.server = server
 	s.cancel = cancel
 	s.accessories = bySlug
+	s.sceneAccessories = sceneBySlug
 	s.restartRequired = false
 	s.mu.Unlock()
 
@@ -216,6 +220,7 @@ func (s *Service) Stop() {
 	s.cancel = nil
 	s.server = nil
 	s.accessories = map[string]*accessory.Switch{}
+	s.sceneAccessories = map[string]*accessory.Switch{}
 	s.running = false
 	s.mu.Unlock()
 	if cancel != nil {
@@ -263,7 +268,7 @@ func (s *Service) Status() BridgeStatus {
 		SetupURI:        SetupURI(s.id.SetupID, s.id.PIN),
 		SetupCode:       FormatPIN(s.id.PIN),
 		StorePath:       StoreDir(s.dataDir),
-		AccessoryCount:  len(s.accessories),
+		AccessoryCount:  len(s.accessories) + len(s.sceneAccessories),
 		SyncState:       s.syncState,
 		SyncError:       s.syncErr,
 		RestartState:    "idle",
@@ -349,6 +354,14 @@ func (s *Service) ResetIdentity() error {
 // name live. When the server is not running the switch is marked pending
 // and picked up by the next Start, which rebuilds from the store.
 func (s *Service) onSwitchChanged(sw controls.Switch, kind controls.ChangeKind, source string) {
+	s.onSwitchChangedInner(sw, kind, source)
+	if kind == controls.ChangeState {
+		// A member flip can change a scene's reflective state.
+		s.refreshSceneStates()
+	}
+}
+
+func (s *Service) onSwitchChangedInner(sw controls.Switch, kind controls.ChangeKind, source string) {
 	switch kind {
 	case controls.ChangeState:
 		if sw.HomeKitHidden {
@@ -396,6 +409,120 @@ func (s *Service) onSwitchChanged(sw controls.Switch, kind controls.ChangeKind, 
 	case controls.ChangeRename:
 		s.syncRename(sw)
 	}
+}
+
+// onSceneChanged syncs scene structure live, mirroring switches:
+// create/update/hide/show add or remove the accessory, rename pushes
+// the new name. Reflective state is pushed by refreshSceneStates after
+// every switch flip and after structure syncs here.
+func (s *Service) onSceneChanged(sc controls.Scene, kind controls.ChangeKind, source string) {
+	switch kind {
+	case controls.ChangeStructure, controls.ChangeVisibility:
+		s.syncSceneStructure(sc)
+	case controls.ChangeRename:
+		s.syncSceneRename(sc)
+		// A rename can ride along with an actions edit, which can
+		// change the reflective state.
+		s.refreshSceneStates()
+	}
+}
+
+// refreshSceneStates pushes every live scene accessory's reflective
+// state (ON exactly when all scene actions match). SetValue does not
+// fire the remote callback, so there is no echo loop.
+func (s *Service) refreshSceneStates() {
+	s.mu.Lock()
+	accs := make(map[string]*accessory.Switch, len(s.sceneAccessories))
+	for slug, acc := range s.sceneAccessories {
+		accs[slug] = acc
+	}
+	s.mu.Unlock()
+	if len(accs) == 0 {
+		return
+	}
+	for _, sc := range controls.ListScenes() {
+		if acc, ok := accs[sc.Slug]; ok {
+			acc.Switch.On.SetValue(sc.Active)
+		}
+	}
+}
+
+// syncSceneStructure adds or removes one scene accessory live. The
+// store decides the direction: present and visible means add, absent
+// or hidden means remove. Failures surface in the bridge sync state.
+func (s *Service) syncSceneStructure(sc controls.Scene) {
+	s.mu.Lock()
+	running := s.running
+	server := s.server
+	s.mu.Unlock()
+	cur, exists := controls.GetScene(sc.Slug)
+	if !running || server == nil {
+		return // next Start rebuilds from the store
+	}
+	s.setBridgeSync("syncing", "")
+	var err error
+	if exists && !cur.HomeKitHidden {
+		err = s.addLiveSceneAccessory(cur, server)
+	} else {
+		err = s.removeLiveSceneAccessory(sc, server)
+	}
+	if err != nil {
+		s.setBridgeSync("error", err.Error())
+		log.Error().Err(err).Str("scene", sc.Slug).Msg("HomeKit scene structure sync failed")
+		return
+	}
+	s.setBridgeSync("idle", "")
+	s.refreshSceneStates()
+}
+
+func (s *Service) syncSceneRename(sc controls.Scene) {
+	if sc.HomeKitHidden {
+		return
+	}
+	s.mu.Lock()
+	running := s.running
+	server := s.server
+	s.mu.Unlock()
+	if !running || server == nil {
+		return
+	}
+	s.setBridgeSync("syncing", "")
+	if err := server.UpdateAccessoryName(sc.AID, sc.Name); err != nil {
+		s.setBridgeSync("error", err.Error())
+		log.Error().Err(err).Str("scene", sc.Slug).Msg("HomeKit scene rename sync failed")
+		return
+	}
+	s.setBridgeSync("idle", "")
+}
+
+func (s *Service) addLiveSceneAccessory(sc controls.Scene, server *hap.Server) error {
+	if sc.HomeKitHidden {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.sceneAccessories[sc.Slug]; ok {
+		return nil
+	}
+	acc := buildSceneAccessory(sc)
+	if err := server.AddAccessory(acc.A); err != nil {
+		return err
+	}
+	s.sceneAccessories[sc.Slug] = acc
+	return nil
+}
+
+func (s *Service) removeLiveSceneAccessory(sc controls.Scene, server *hap.Server) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.sceneAccessories[sc.Slug]; !ok {
+		return nil
+	}
+	if err := server.RemoveAccessory(sc.AID); err != nil {
+		return err
+	}
+	delete(s.sceneAccessories, sc.Slug)
+	return nil
 }
 
 // setBridgeSync records the bridge-level sync state (guarded by s.mu).
@@ -586,6 +713,39 @@ func (s *Service) Resync() error {
 			acc.Switch.On.SetValue(sw.Enabled)
 		}
 	}
+	// Scenes: add missing, remove hidden/gone, re-push reflective state.
+	for _, sc := range controls.ListScenes() {
+		s.mu.Lock()
+		_, known := s.sceneAccessories[sc.Slug]
+		s.mu.Unlock()
+		if sc.HomeKitHidden {
+			if known {
+				if err := s.removeLiveSceneAccessory(sc, server); err != nil && firstErr == nil {
+					firstErr = err
+				}
+			}
+			continue
+		}
+		if !known {
+			if err := s.addLiveSceneAccessory(sc, server); err != nil && firstErr == nil {
+				firstErr = err
+			}
+		}
+	}
+	s.mu.Lock()
+	staleScenes := []controls.Scene{}
+	for slug, acc := range s.sceneAccessories {
+		if cur, ok := controls.GetScene(slug); !ok || cur.HomeKitHidden {
+			staleScenes = append(staleScenes, controls.Scene{Slug: slug, AID: acc.A.Id})
+		}
+	}
+	s.mu.Unlock()
+	for _, sc := range staleScenes {
+		if err := s.removeLiveSceneAccessory(sc, server); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	s.refreshSceneStates()
 	// Remove accessories whose switch is gone from the store.
 	s.mu.Lock()
 	stale := []struct {
@@ -639,12 +799,39 @@ func buildSwitchAccessory(sw controls.Switch) *accessory.Switch {
 	return acc
 }
 
+// buildSceneAccessory builds one fresh Switch accessory for a scene.
+// Its value is the scene's reflective state. A remote ON activates the
+// scene; a remote OFF has no defined inverse, so the reflective state
+// is pushed back (the tile snaps back if the scene is still active).
+func buildSceneAccessory(sc controls.Scene) *accessory.Switch {
+	fw := config.Internal.AppVersion
+	acc := accessory.NewSwitch(accessory.Info{
+		Name: sc.Name, Manufacturer: "Frigate Notify Plus",
+		Model: "FNP-Scene", SerialNumber: "FNP-SCENE-" + sc.Slug, Firmware: fw,
+	})
+	acc.A.Id = sc.AID
+	acc.Switch.On.SetValue(sc.Active)
+	slug := sc.Slug
+	acc.Switch.On.OnValueRemoteUpdate(func(v bool) {
+		if v {
+			if _, err := controls.ActivateScene(slug, controls.SourceHomeKit); err != nil {
+				log.Warn().Err(err).Str("scene", slug).Msg("HomeKit activation for unknown scene")
+			}
+			return
+		}
+		if cur, ok := controls.GetScene(slug); ok {
+			acc.Switch.On.SetValue(cur.Active)
+		}
+	})
+	return acc
+}
+
 // buildAccessories builds the bridge plus one fresh Switch accessory per
 // control switch. Accessories are passed to NewServer in persisted-aid
 // order with their HAP aid pre-assigned from the switch aid, so an
 // accessory keeps its HAP identity across restarts (bridge=1, global=2,
 // camera=10-99, custom=100+).
-func buildAccessories() (*accessory.A, []*accessory.A, map[string]*accessory.Switch) {
+func buildAccessories() (*accessory.A, []*accessory.A, map[string]*accessory.Switch, map[string]*accessory.Switch) {
 	fw := config.Internal.AppVersion
 	bridge := accessory.NewBridge(accessory.Info{
 		Name: BridgeName, Manufacturer: "Frigate Notify Plus",
@@ -653,6 +840,7 @@ func buildAccessories() (*accessory.A, []*accessory.A, map[string]*accessory.Swi
 	bridge.A.Id = 1
 
 	bySlug := map[string]*accessory.Switch{}
+	sceneBySlug := map[string]*accessory.Switch{}
 	var list []*accessory.A
 	for _, sw := range controls.ListSwitches() {
 		if sw.HomeKitHidden {
@@ -662,7 +850,15 @@ func buildAccessories() (*accessory.A, []*accessory.A, map[string]*accessory.Swi
 		bySlug[sw.Slug] = acc
 		list = append(list, acc.A)
 	}
-	return bridge.A, list, bySlug
+	for _, sc := range controls.ListScenes() {
+		if sc.HomeKitHidden {
+			continue
+		}
+		acc := buildSceneAccessory(sc)
+		sceneBySlug[sc.Slug] = acc
+		list = append(list, acc.A)
+	}
+	return bridge.A, list, bySlug, sceneBySlug
 }
 
 // loadOrGenerateIdentity reads identity.json, or generates a fresh random
