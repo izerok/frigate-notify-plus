@@ -822,13 +822,13 @@ echo "sidebar optimization phase ok"
 echo "== schedules + scenes phase (13): v0.2.0 WS-C =="
 curl -fsS -X POST -H 'Content-Type: application/json' -d '{"enabled":true}' $API/api/v1/controls/global/set > /dev/null
 # Schedule replace + readback (next_transition computed), then clear.
-curl -fsS -X PUT -H 'Content-Type: application/json' -d '{"rules":[{"days":[1,2,3,4,5],"time":"08:00","on":false}]}' $API/api/v1/controls/global/schedule | python3 -c "
+curl -fsS -X PUT -H 'Content-Type: application/json' -d '{"rules":[{"days":[1,2,3,4,5],"time":"08:00","on":false}]}' $API/api/v1/controls/schedule/global | python3 -c "
 import json,sys
 d = json.load(sys.stdin)
 assert len(d['schedules']) == 1 and d['next_transition'], d
 print('schedule put ok, next_transition', d['next_transition'])
 "
-curl -fsS -X PUT -H 'Content-Type: application/json' -d '{"rules":[]}' $API/api/v1/controls/global/schedule | grep -q '"slug":"global"'
+curl -fsS -X PUT -H 'Content-Type: application/json' -d '{"rules":[]}' $API/api/v1/controls/schedule/global | grep -q '"slug":"global"'
 # Scene create (global ON, action wants OFF -> inactive), activate over
 # the API, reflective state flips, member source records the scene.
 curl -fsS -X POST -H 'Content-Type: application/json' -d '{"name":"verify night","slug":"verify_night","actions":[{"slug":"global","on":false}]}' $API/api/v1/controls/scenes | python3 -c "

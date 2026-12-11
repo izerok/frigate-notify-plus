@@ -20,7 +20,24 @@ import (
 // RunAPIServer starts the REST API server and serves the single-page Web UI
 // console from the embedded webui files on the same port.
 func RunAPIServer(webuiFS fs.FS) error {
+	router := newRouter(webuiFS)
 
+	log.Debug().Msg("Starting API server...")
+	listenAddr := fmt.Sprintf("0.0.0.0:%v", config.ConfigData.App.API.Port)
+	listener, err := net.Listen("tcp", listenAddr)
+	if err != nil {
+		return err
+	}
+	go http.Serve(listener, auth.Middleware(router))
+	return nil
+}
+
+// newRouter builds the production route table: huma operations plus the
+// plain handlers huma cannot express. Split out of RunAPIServer so tests
+// register exactly what production registers — net/http ServeMux panics
+// on conflicting patterns, and humatest does not, so a conflict here is
+// a boot crash only this construction can catch.
+func newRouter(webuiFS fs.FS) *http.ServeMux {
 	router := http.NewServeMux()
 
 	// Configure API
@@ -35,22 +52,22 @@ func RunAPIServer(webuiFS fs.FS) error {
 	apiv1.Registerv1Routes(api)
 
 	// HomeKit pairing QR code (plain handler: huma has no binary body type).
-	router.HandleFunc("/api/v1/controls/homekit/qr.png", apiv1.GetHomeKitQR)
+	router.HandleFunc("GET /api/v1/controls/homekit/qr.png", apiv1.GetHomeKitQR)
 
 	// History export download (plain handler: huma has no file body type).
-	router.HandleFunc("/api/v1/history/export", apiv1.GetHistoryExport)
+	router.HandleFunc("GET /api/v1/history/export", apiv1.GetHistoryExport)
 
 	// State backup download/import (plain handlers: file bodies).
-	router.HandleFunc("/api/v1/backups/download", apiv1.GetBackupDownload)
-	router.HandleFunc("/api/v1/backups/import", apiv1.PostBackupImport)
+	router.HandleFunc("GET /api/v1/backups/download", apiv1.GetBackupDownload)
+	router.HandleFunc("POST /api/v1/backups/import", apiv1.PostBackupImport)
 
 	// Optional console auth (plain handlers: cookies). Off unless a
 	// password is set; the middleware below then gates /api/v1/*.
-	router.HandleFunc("/api/v1/auth/status", apiv1.GetAuthStatus)
-	router.HandleFunc("/api/v1/auth/login", apiv1.PostAuthLogin)
-	router.HandleFunc("/api/v1/auth/logout", apiv1.PostAuthLogout)
-	router.HandleFunc("/api/v1/auth/password", apiv1.PutAuthPassword)
-	router.HandleFunc("/api/v1/auth", apiv1.DeleteAuth)
+	router.HandleFunc("GET /api/v1/auth/status", apiv1.GetAuthStatus)
+	router.HandleFunc("POST /api/v1/auth/login", apiv1.PostAuthLogin)
+	router.HandleFunc("POST /api/v1/auth/logout", apiv1.PostAuthLogout)
+	router.HandleFunc("PUT /api/v1/auth/password", apiv1.PutAuthPassword)
+	router.HandleFunc("DELETE /api/v1/auth", apiv1.DeleteAuth)
 
 	// Switch-store changes feed the debounced automatic backup.
 	controls.OnPersist = func() { backup.AutoDebounced("switches") }
@@ -92,12 +109,5 @@ func RunAPIServer(webuiFS fs.FS) error {
 		_, _ = w.Write(uiHTML)
 	})
 
-	log.Debug().Msg("Starting API server...")
-	listenAddr := fmt.Sprintf("0.0.0.0:%v", config.ConfigData.App.API.Port)
-	listener, err := net.Listen("tcp", listenAddr)
-	if err != nil {
-		return err
-	}
-	go http.Serve(listener, auth.Middleware(router))
-	return nil
+	return router
 }
