@@ -756,4 +756,12 @@ print('live camera switch re-created by its next event')
 "
 echo "camera delete phase ok"
 
+echo "== v0.1.8 phase (10): review-fix markers in served UI =="
+# /tmp/ui.html was downloaded by phase 7; the v0.1.8 fixes are static
+# strings in the served page (behaviour is checked by Playwright).
+for needle in 'var(--fn-info)' 'dir-chip:not(:hover):not(.match)' '猫饭（跟随系统）' 'Maofan (follows system)' 'yamlOrig' 'yamlDirty' 'yaml.stillUnsaved' 'testGen' 'viewAllHistory' 'margin-left .18s ease-out'; do
+  grep -Fq "$needle" /tmp/ui.html || { echo "FAIL: served UI lacks $needle"; exit 1; }
+done
+echo "v0.1.8 markers ok: deep-teal small text, chip states, popover label, YAML tracking, test generation, view-all carry, rail transition"
+
 echo "ALL CHECKS PASSED"
