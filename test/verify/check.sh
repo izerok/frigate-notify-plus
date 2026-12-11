@@ -702,11 +702,11 @@ for needle in 'id="sbSettingsSub"' 'id="sbSettingsChev"' 'dirGoLeaf' 'sub-contro
 done
 echo "settings sidebar markers ok: sub-list, chevron, leaf chips, deep-link flash"
 
-echo "== v0.1.7 phase (8): maofan skin + layout cleanup markers in served UI =="
+echo "== v0.1.7 phase (8): layout cleanup markers in served UI =="
 # /tmp/ui.html was downloaded by phase 7; the skin + layout markers are
 # static strings in the served page (the nav itself renders from NAV_ITEMS
 # at boot, so the rendered buttons are checked by Playwright, not here).
-for needle in 'data-theme-set="maofan"' ':root[data-theme="maofan"]' 'theme.maofan' 'id="sbNav"' 'id="sbCollapseBtn"' 'ctrl-pair' 'id="histMuteModal"' 'id="guardModal"' '[data-density="compact"]' 'common.moreActions' 'cfg.hintSlim' 'dash.autoRefresh' 'loadStatus(true)' 'NAV_ITEMS' 'id="tplSaveBtn"' 'save.keysHint' 'yaml.previewNote'; do
+for needle in 'data-theme-set="yexun"' 'data-theme-set="carbon"' ':root[data-theme="yexun"]' '[data-mode="dark"]' 'frigate-notify-mode' 'id="modeToggleBtn"' 'theme.yexun' 'mode.auto' 'id="sbNav"' 'id="sbCollapseBtn"' 'ctrl-pair' 'id="histMuteModal"' 'id="guardModal"' '[data-density="compact"]' 'common.moreActions' 'cfg.hintSlim' 'dash.autoRefresh' 'loadStatus(true)' 'NAV_ITEMS' 'id="tplSaveBtn"' 'save.keysHint' 'yaml.previewNote'; do
   grep -Fq "$needle" /tmp/ui.html || { echo "FAIL: served UI lacks $needle"; exit 1; }
 done
 # Removed in v0.1.7: the templates sidebar row, the setup link, the
@@ -715,7 +715,7 @@ done
 for gone in 'data-sbpage="templates"' 'sb-setup-link' 'lang-switch block' 'id="dashHistFilterResult"' 'prof-actions .btn-sm span'; do
   grep -Fq "$gone" /tmp/ui.html && { echo "FAIL: served UI still has $gone"; exit 1; }
 done
-echo "v0.1.7 markers ok: maofan theme, single nav tree, collapsible rail, control pairs, mute/guard modals, global density, 30s light poll"
+echo "v0.1.7 markers ok: theme x appearance axes, single nav tree, collapsible rail, control pairs, mute/guard modals, global density, 30s light poll"
 
 echo "== camera delete phase (9): camera switch DELETE + HomeKit removal =="
 # The served UI must carry the camera-delete affordance + confirm text.
