@@ -987,4 +987,31 @@ for needle in 'send_after_genai' 'prov.genaiWaitDisabled' 'cfg.genaiWaitTimeout'
 done
 echo "genai wait phase ok"
 
+echo "== backup + auth phase (19): v0.2.0 WS-D =="
+# Auth is off by default and status is open; backups list/create work
+# against the real data dir; the served UI carries the system page.
+curl -fsS $API/api/v1/auth/status | python3 -c "
+import json,sys
+d = json.load(sys.stdin)
+assert d['enabled'] is False and d['authenticated'] is True, d
+print('auth off by default ok')
+"
+curl -fsS -X POST $API/api/v1/backups | python3 -c "
+import json,sys
+d = json.load(sys.stdin)
+assert d['status'] == 'ok' and d['backup']['trigger'] == 'manual', d
+assert 'config.yml' in d['backup']['files'], d
+print('backup create ok', d['backup']['name'])
+"
+curl -fsS $API/api/v1/backups | python3 -c "
+import json,sys
+d = json.load(sys.stdin)
+assert d['retention'] == 20 and len(d['backups']) >= 1, d
+print('backup list ok', len(d['backups']))
+"
+for needle in 'page-system' 'sys.backupTitle' 'loadSystem' 'loginOverlay' 'sys.authTitle'; do
+  grep -qF "$needle" /tmp/ui.html || { echo "FAIL: served UI lacks $needle"; exit 1; }
+done
+echo "backup + auth phase ok"
+
 echo "ALL CHECKS PASSED"

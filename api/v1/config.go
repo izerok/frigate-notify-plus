@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/izerok/frigate-notify-plus/backup"
 	"github.com/izerok/frigate-notify-plus/config"
 	"github.com/izerok/frigate-notify-plus/events"
 	"github.com/izerok/frigate-notify-plus/models"
@@ -138,6 +139,10 @@ func reloadCfg(newconfig config.Config, skipSave bool, skipBackup bool) {
 	notifier.ReconcileTelegramPollers()
 	if !skipSave {
 		config.Save(skipBackup)
+		// Snapshot the full state (config + switches + mutes + stats
+		// + templates) after every config save; retention is capped
+		// in the backup package.
+		backup.Auto("config-save")
 	}
 
 	if config.ConfigData.Frigate.MQTT.Enabled {

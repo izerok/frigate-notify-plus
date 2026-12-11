@@ -531,4 +531,45 @@ func Registerv1Routes(api huma.API) {
 		Tags:          []string{"Control"},
 		DefaultStatus: http.StatusAccepted,
 	}, PostControlsDemo)
+
+	// GET /backups
+	huma.Register(api, huma.Operation{
+		OperationID: "get-backups",
+		Method:      http.MethodGet,
+		Path:        V1_PREFIX + "/backups",
+		Summary:     V1_PREFIX + "/backups",
+		Description: "List state backups (config, switches, mutes, stats, templates)",
+		Tags:        []string{"Backup"},
+	}, GetBackups)
+
+	// POST /backups
+	huma.Register(api, huma.Operation{
+		OperationID:   "post-backups",
+		Method:        http.MethodPost,
+		Path:          V1_PREFIX + "/backups",
+		Summary:       V1_PREFIX + "/backups",
+		Description:   "Create a state backup now",
+		Tags:          []string{"Backup"},
+		DefaultStatus: http.StatusCreated,
+	}, PostBackupCreate)
+
+	// POST /backups/{name}/restore
+	huma.Register(api, huma.Operation{
+		OperationID: "post-backup-restore",
+		Method:      http.MethodPost,
+		Path:        V1_PREFIX + "/backups/{name}/restore",
+		Summary:     V1_PREFIX + "/backups/{name}/restore",
+		Description: "Restore a state backup (current state is snapshotted first)",
+		Tags:        []string{"Backup"},
+	}, PostBackupRestore)
+
+	// DELETE /backups/{name}
+	huma.Register(api, huma.Operation{
+		OperationID: "delete-backup",
+		Method:      http.MethodDelete,
+		Path:        V1_PREFIX + "/backups/{name}",
+		Summary:     V1_PREFIX + "/backups/{name}",
+		Description: "Delete one state backup",
+		Tags:        []string{"Backup"},
+	}, DeleteBackup)
 }

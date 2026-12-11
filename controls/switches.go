@@ -872,6 +872,10 @@ func LoadSwitches() {
 	SyncGlobalStatus()
 }
 
+// OnPersist, when set, runs after every successful switch-store write.
+// main wires it to the debounced state backup; nil in tests.
+var OnPersist func()
+
 // saveSwitches persists the current switches best-effort; failures only warn.
 // It is a no-op until LoadSwitches has run, so in-memory-only use (unit
 // tests, or a process that never loads the store) cannot create a file.
@@ -909,5 +913,9 @@ func saveSwitches() {
 	}
 	if err := os.WriteFile(switchFilePath(), data, 0644); err != nil {
 		log.Warn().Err(err).Msg("Unable to save switches")
+		return
+	}
+	if OnPersist != nil {
+		OnPersist()
 	}
 }

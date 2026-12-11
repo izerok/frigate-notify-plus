@@ -10,7 +10,10 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
 	apiv1 "github.com/izerok/frigate-notify-plus/api/v1"
+	"github.com/izerok/frigate-notify-plus/auth"
+	"github.com/izerok/frigate-notify-plus/backup"
 	"github.com/izerok/frigate-notify-plus/config"
+	"github.com/izerok/frigate-notify-plus/controls"
 	"github.com/rs/zerolog/log"
 )
 
@@ -37,6 +40,21 @@ func RunAPIServer(webuiFS fs.FS) error {
 	// History export download (plain handler: huma has no file body type).
 	router.HandleFunc("/api/v1/history/export", apiv1.GetHistoryExport)
 
+	// State backup download/import (plain handlers: file bodies).
+	router.HandleFunc("/api/v1/backups/download", apiv1.GetBackupDownload)
+	router.HandleFunc("/api/v1/backups/import", apiv1.PostBackupImport)
+
+	// Optional console auth (plain handlers: cookies). Off unless a
+	// password is set; the middleware below then gates /api/v1/*.
+	router.HandleFunc("/api/v1/auth/status", apiv1.GetAuthStatus)
+	router.HandleFunc("/api/v1/auth/login", apiv1.PostAuthLogin)
+	router.HandleFunc("/api/v1/auth/logout", apiv1.PostAuthLogout)
+	router.HandleFunc("/api/v1/auth/password", apiv1.PutAuthPassword)
+	router.HandleFunc("/api/v1/auth", apiv1.DeleteAuth)
+
+	// Switch-store changes feed the debounced automatic backup.
+	controls.OnPersist = func() { backup.AutoDebounced("switches") }
+
 	// Raw YAML config endpoints (plain handlers: huma has no YAML body type).
 	router.HandleFunc("/api/v1/config/yaml", func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
@@ -49,7 +67,7 @@ func RunAPIServer(webuiFS fs.FS) error {
 		}
 	})
 
-	// Web UI console (LAN-only, no authentication by design).
+	// Web UI console (LAN-only; optional password auth, off by default).
 	var uiHTML []byte
 	var err error
 	if webuiFS != nil {
@@ -80,6 +98,6 @@ func RunAPIServer(webuiFS fs.FS) error {
 	if err != nil {
 		return err
 	}
-	go http.Serve(listener, router)
+	go http.Serve(listener, auth.Middleware(router))
 	return nil
 }

@@ -1321,3 +1321,41 @@ monitor:
   interval: 
   ignoressl: 
 ```
+
+## State backups and console password
+
+The console's 备份与安全 (Backup & security) page manages two things
+that deliberately live outside `config.yml`:
+
+**State backups.** Timestamped zip snapshots under
+`<data-dir>/backups` (next to the config file in the legacy layout),
+taken automatically on every config save and after switch-store
+changes (debounced, at most one per 10 minutes), plus manual
+snapshots from the console; the newest 20 are kept. An archive
+contains `config.yml`, `switches.json` (switches, scenes, sensors,
+schedules), `mute.json`, `stats.json` and `templates/*.template`,
+with a `manifest.json` of SHA-256 checksums. It never contains the
+HomeKit pairing (`homekit/`), `history.jsonl`, `auth.json`, or
+transient state (`telegram_state.json`, `genai_wait.json`), so
+restoring cannot unpair your home, replay Telegram button taps, or
+change the console password. Restore validates the archive and the
+restored config first, snapshots the current state as `pre-restore`,
+then applies the files and reloads. **Archives contain the same
+plaintext secrets as `config.yml`** — they are written with `0600`
+permissions; keep downloads somewhere private.
+
+**Console password (optional, off by default).** The console is
+LAN-only and unauthenticated unless you set a password on the same
+page (minimum 8 characters). With one set, the console and
+`/api/v1/*` require a session: the browser gets an HttpOnly cookie
+after login, API clients can send the login token as
+`Authorization: Bearer <token>`; `GET /api/v1/healthz` and
+`/api/v1/readyz` stay open for probes, and unauthenticated API calls
+return `401` JSON. The password is stored only as a
+PBKDF2-HMAC-SHA256 hash in `auth.json` next to the config file.
+Changing or disabling it requires the current password and revokes
+all sessions; five failed logins lock that address out for five
+minutes. This is defence in depth for a trusted LAN (or behind a
+reverse proxy) — it does not make exposing the port to the internet
+a good idea. Forgot the password? Stop the service, delete
+`auth.json`, and start again.
