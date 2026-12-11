@@ -16,7 +16,10 @@ import (
 // `default:` tag to ANY zero value decoded from a JSON request body, so a
 // config PUT with an explicit routing target index 0, escalation
 // min_threat 0, or schedule enabled false used to arrive as index -1,
-// min_threat 1, and enabled true. The pointer fields keep explicit zeros.
+// min_threat 1, and enabled true. The same trap hit GenAI enabled /
+// update_notif false, summary_idle_time 0 (documented as "disable"), and
+// the threat-priority mapping (gotify/pushover priority 0,
+// telegram_silent_normal false). The pointer fields keep explicit zeros.
 //
 // The PUT runs with skipvalidate (to isolate huma's decoding from
 // Validate's normalization) and skipsave, but NOT skipreload, so the
@@ -40,7 +43,8 @@ func TestPutConfigKeepsExplicitZeros(t *testing.T) {
          "general":{
             "nosnap":"allow","snap_bbox":false,"snap_timestamp":false,"snap_crop":false,"snap_hires":false,
             "max_snap_retry":10,"notify_once":false,"notify_detections":false,
-            "genai":{"enabled":true,"update_notif":true,"schedules":[{"enabled":false,"time":"20:00","window":"today","targets":[{"provider":"webhook","index":0}]}]}
+            "genai":{"enabled":false,"update_notif":false,"summary_idle_time":0,"schedules":[{"enabled":false,"time":"20:00","window":"today","targets":[{"provider":"webhook","index":0}]}]},
+            "threat_priority":{"ntfy_normal":3,"ntfy_suspicious":4,"ntfy_critical":5,"gotify_normal":0,"gotify_suspicious":8,"gotify_critical":10,"pushover_normal":0,"pushover_suspicious":0,"pushover_critical":2,"telegram_silent_normal":false,"telegram_silent_suspicious":false,"telegram_silent_critical":false}
          }
       }
    },
@@ -77,6 +81,26 @@ func TestPutConfigKeepsExplicitZeros(t *testing.T) {
 				}
 				if got := models.DerefInt(sched.Targets[0].Index, 99); got != 0 {
 					t.Fatalf("schedule target index 0 became %d after PUT", got)
+				}
+				genai := cfg.Alerts.General.GenAI
+				if got := models.DerefBool(genai.Enabled, true); got != false {
+					t.Fatalf("genai enabled false became %v after PUT", got)
+				}
+				if got := models.DerefBool(genai.UpdateNotif, true); got != false {
+					t.Fatalf("genai update_notif false became %v after PUT", got)
+				}
+				if got := models.DerefInt(genai.SummaryIdleTime, 99); got != 0 {
+					t.Fatalf("genai summary_idle_time 0 became %d after PUT", got)
+				}
+				tp := cfg.Alerts.General.ThreatPriority
+				if got := models.DerefInt(tp.GotifyNormal, 99); got != 0 {
+					t.Fatalf("threat_priority gotify_normal 0 became %d after PUT", got)
+				}
+				if got := models.DerefInt(tp.PushoverSuspicious, 99); got != 0 {
+					t.Fatalf("threat_priority pushover_suspicious 0 became %d after PUT", got)
+				}
+				if got := models.DerefBool(tp.TelegramSilentNormal, true); got != false {
+					t.Fatalf("threat_priority telegram_silent_normal false became %v after PUT", got)
 				}
 				return
 			}

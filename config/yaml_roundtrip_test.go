@@ -25,20 +25,24 @@ func TestYAMLRoundTrip(t *testing.T) {
 	orig.Alerts.General.Title = "Test Alert"
 	orig.Alerts.General.Cooldown = 30
 	orig.Alerts.General.CameraCooldown = map[string]int{"front_door": 60, "driveway": 120}
-	orig.Alerts.General.GenAI.SummaryIdleTime = 120
+	// Explicit GenAI false / idle-time 0 ("disable") must survive the
+	// round-trip too: legitimate values, not "unset" (models/pointers.go).
+	orig.Alerts.General.GenAI.Enabled = models.BoolPtr(false)
+	orig.Alerts.General.GenAI.UpdateNotif = models.BoolPtr(false)
+	orig.Alerts.General.GenAI.SummaryIdleTime = models.IntPtr(0)
 	orig.Alerts.General.ThreatPriority = models.ThreatPriority{
-		NtfyNormal:               2,
-		NtfySuspicious:           3,
-		NtfyCritical:             4,
-		GotifyNormal:             4,
-		GotifySuspicious:         7,
-		GotifyCritical:           9,
-		PushoverNormal:           -1,
-		PushoverSuspicious:       0,
-		PushoverCritical:         1,
-		TelegramSilentNormal:     true,
-		TelegramSilentSuspicious: false,
-		TelegramSilentCritical:   false,
+		NtfyNormal:               models.IntPtr(2),
+		NtfySuspicious:           models.IntPtr(3),
+		NtfyCritical:             models.IntPtr(4),
+		GotifyNormal:             models.IntPtr(4),
+		GotifySuspicious:         models.IntPtr(7),
+		GotifyCritical:           models.IntPtr(9),
+		PushoverNormal:           models.IntPtr(-1),
+		PushoverSuspicious:       models.IntPtr(0),
+		PushoverCritical:         models.IntPtr(1),
+		TelegramSilentNormal:     models.BoolPtr(true),
+		TelegramSilentSuspicious: models.BoolPtr(false),
+		TelegramSilentCritical:   models.BoolPtr(false),
 	}
 	orig.Alerts.Routing = models.Routing{
 		Rules: []models.RoutingRule{

@@ -55,7 +55,7 @@ func setupGenAISummarizeRun(t *testing.T) chan string {
 		Frigate: models.Frigate{Server: frigate.URL},
 		Alerts: models.Alerts{
 			General: models.General{GenAI: models.GenAIConfig{
-				Enabled: true,
+				Enabled: models.BoolPtr(true),
 				Schedules: []models.GenAISchedule{
 					{Enabled: models.BoolPtr(true), Time: "20:00", Window: "today"},
 					{Enabled: models.BoolPtr(false), Time: "07:00", Window: "last_11h"},
@@ -107,7 +107,7 @@ func TestPostGenAISummarizeRunErrors(t *testing.T) {
 		t.Errorf("disabled schedule: expected HTTP 422, got %d: %s", resp.Code, resp.Body.String())
 	}
 	// GenAI off.
-	config.ConfigData.Alerts.General.GenAI.Enabled = false
+	config.ConfigData.Alerts.General.GenAI.Enabled = models.BoolPtr(false)
 	resp = api.Post("/api/v1/genai_summarize/run", map[string]any{"index": 0})
 	if resp.Code != http.StatusUnprocessableEntity {
 		t.Errorf("GenAI off: expected HTTP 422, got %d: %s", resp.Code, resp.Body.String())

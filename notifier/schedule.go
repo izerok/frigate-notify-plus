@@ -61,7 +61,7 @@ func scheduleWindowLabel(s models.GenAISchedule) string {
 // digest. Returns an error when GenAI is off, Frigate fails, or the summary
 // is empty.
 func RunGenAISchedule(s models.GenAISchedule) error {
-	if !config.ConfigData.Alerts.General.GenAI.Enabled {
+	if !models.DerefBool(config.ConfigData.Alerts.General.GenAI.Enabled, true) {
 		return fmt.Errorf("GenAI is not enabled")
 	}
 	now := time.Now()

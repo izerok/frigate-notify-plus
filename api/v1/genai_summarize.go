@@ -44,7 +44,7 @@ func RunGenAISchedule(ctx context.Context, input *GenAISummarizeRunInput) (*GenA
 	if !models.DerefBool(schedule.Enabled, true) {
 		return nil, huma.Error422UnprocessableEntity(fmt.Sprintf("GenAI schedule %d is disabled", input.Body.Index))
 	}
-	if !config.ConfigData.Alerts.General.GenAI.Enabled {
+	if !models.DerefBool(config.ConfigData.Alerts.General.GenAI.Enabled, true) {
 		return nil, huma.Error422UnprocessableEntity("GenAI is not enabled")
 	}
 

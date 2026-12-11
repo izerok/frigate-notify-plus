@@ -112,7 +112,7 @@ func TestRunGenAISchedule(t *testing.T) {
 	}
 
 	// GenAI off: the schedule refuses to run.
-	config.ConfigData.Alerts.General.GenAI.Enabled = false
+	config.ConfigData.Alerts.General.GenAI.Enabled = models.BoolPtr(false)
 	if err := RunGenAISchedule(models.GenAISchedule{Enabled: models.BoolPtr(true), Time: "20:00", Window: "today"}); err == nil {
 		t.Error("RunGenAISchedule with GenAI disabled should return an error")
 	}
@@ -143,7 +143,7 @@ func setupScheduleTest(t *testing.T, frigateURL string) <-chan WebhookPayload {
 	config.ConfigData = config.Config{
 		Frigate: models.Frigate{Server: frigateURL},
 		Alerts: models.Alerts{
-			General: models.General{GenAI: models.GenAIConfig{Enabled: true}},
+			General: models.General{GenAI: models.GenAIConfig{Enabled: models.BoolPtr(true)}},
 			Webhook: []models.Webhook{
 				{AlertCommon: models.AlertCommon{Enabled: true}, Server: webhook.URL, Method: "POST"},
 			},
