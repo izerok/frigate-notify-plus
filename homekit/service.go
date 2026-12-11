@@ -115,6 +115,9 @@ type Service struct {
 	lastErr          error
 	accessories      map[string]*accessory.Switch // switch slug -> live accessory
 	sceneAccessories map[string]*accessory.Switch // scene slug -> live accessory (v0.2.0 WS-C)
+	// sensorAccessories: camera -> live motion-sensor accessory
+	// (v0.2.0 WS-C).
+	sensorAccessories map[string]*accessory.MotionSensor
 	// syncState/syncErr are the bridge-level live-sync state (v0.1.4):
 	// idle | syncing | error, plus the last sync failure.
 	syncState string
@@ -126,14 +129,16 @@ type Service struct {
 // but does not start the server — call Start after the config is loaded.
 func New(dataDir string) *Service {
 	s := &Service{
-		dataDir:          dataDir,
-		accessories:      map[string]*accessory.Switch{},
-		sceneAccessories: map[string]*accessory.Switch{},
+		dataDir:           dataDir,
+		accessories:       map[string]*accessory.Switch{},
+		sceneAccessories:  map[string]*accessory.Switch{},
+		sensorAccessories: map[string]*accessory.MotionSensor{},
 	}
 	s.store = hap.NewFsStore(StoreDir(dataDir))
 	s.id = loadOrGenerateIdentity(identityPath(dataDir))
 	controls.RegisterChangeListener(s.onSwitchChanged)
 	controls.RegisterSceneListener(s.onSceneChanged)
+	controls.RegisterSensorListener(s.onSensorChanged)
 	return s
 }
 
@@ -168,7 +173,7 @@ func (s *Service) Start() error {
 		s.mu.Unlock()
 		return nil
 	}
-	bridge, switches, bySlug, sceneBySlug := buildAccessories()
+	bridge, switches, bySlug, sceneBySlug, sensorByCamera := buildAccessories()
 	server, err := hap.NewServer(s.store, bridge, switches...)
 	if err != nil {
 		s.lastErr = err
@@ -183,6 +188,7 @@ func (s *Service) Start() error {
 	s.cancel = cancel
 	s.accessories = bySlug
 	s.sceneAccessories = sceneBySlug
+	s.sensorAccessories = sensorByCamera
 	s.restartRequired = false
 	s.mu.Unlock()
 
@@ -221,6 +227,7 @@ func (s *Service) Stop() {
 	s.server = nil
 	s.accessories = map[string]*accessory.Switch{}
 	s.sceneAccessories = map[string]*accessory.Switch{}
+	s.sensorAccessories = map[string]*accessory.MotionSensor{}
 	s.running = false
 	s.mu.Unlock()
 	if cancel != nil {
@@ -268,7 +275,7 @@ func (s *Service) Status() BridgeStatus {
 		SetupURI:        SetupURI(s.id.SetupID, s.id.PIN),
 		SetupCode:       FormatPIN(s.id.PIN),
 		StorePath:       StoreDir(s.dataDir),
-		AccessoryCount:  len(s.accessories) + len(s.sceneAccessories),
+		AccessoryCount:  len(s.accessories) + len(s.sceneAccessories) + len(s.sensorAccessories),
 		SyncState:       s.syncState,
 		SyncError:       s.syncErr,
 		RestartState:    "idle",
@@ -427,6 +434,93 @@ func (s *Service) onSceneChanged(sc controls.Scene, kind controls.ChangeKind, so
 	}
 }
 
+// onSensorChanged syncs motion sensors live, mirroring switches:
+// motion flips push the value, enable/disable/delete/hide/show add or
+// remove the accessory. When the bridge is down the sensor is marked
+// pending (or hidden) and the next Start rebuilds from the store.
+func (s *Service) onSensorChanged(sensor controls.MotionSensor, kind controls.ChangeKind) {
+	switch kind {
+	case controls.ChangeState:
+		s.mu.Lock()
+		acc, known := s.sensorAccessories[sensor.Camera]
+		s.mu.Unlock()
+		if known {
+			acc.MotionSensor.MotionDetected.SetValue(sensor.Motion)
+		}
+	case controls.ChangeStructure, controls.ChangeVisibility:
+		s.syncSensorStructure(sensor)
+	}
+}
+
+// syncSensorStructure adds or removes one sensor accessory live. The
+// store decides: enabled and visible means add, anything else remove.
+func (s *Service) syncSensorStructure(sensor controls.MotionSensor) {
+	s.mu.Lock()
+	running := s.running
+	server := s.server
+	s.mu.Unlock()
+	cur, _ := controls.GetSensor(sensor.Camera)
+	present := cur.Enabled && !cur.HomeKitHidden
+	if !running || server == nil {
+		if cur.Enabled && cur.HomeKitHidden {
+			controls.SetHKSync(controls.SensorSyncKey(sensor.Camera), controls.HKSyncHidden, "")
+		} else if cur.Enabled {
+			controls.SetHKSync(controls.SensorSyncKey(sensor.Camera), controls.HKSyncPending, "")
+		}
+		return
+	}
+	s.setBridgeSync("syncing", "")
+	var err error
+	if present {
+		err = s.addLiveSensorAccessory(cur, server)
+	} else {
+		err = s.removeLiveSensorAccessory(sensor, server)
+	}
+	if err != nil {
+		controls.SetHKSync(controls.SensorSyncKey(sensor.Camera), controls.HKSyncFailed, err.Error())
+		s.setBridgeSync("error", err.Error())
+		log.Error().Err(err).Str("camera", sensor.Camera).Msg("HomeKit sensor structure sync failed")
+		return
+	}
+	if cur.Enabled && cur.HomeKitHidden {
+		controls.SetHKSync(controls.SensorSyncKey(sensor.Camera), controls.HKSyncHidden, "")
+	} else if cur.Enabled {
+		controls.SetHKSync(controls.SensorSyncKey(sensor.Camera), controls.HKSyncSynced, "")
+	}
+	s.setBridgeSync("idle", "")
+}
+
+func (s *Service) addLiveSensorAccessory(sensor controls.MotionSensor, server *hap.Server) error {
+	if !sensor.Enabled || sensor.HomeKitHidden {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.sensorAccessories[sensor.Camera]; ok {
+		return nil
+	}
+	acc := buildSensorAccessory(sensor)
+	if err := server.AddAccessory(acc.A); err != nil {
+		return err
+	}
+	s.sensorAccessories[sensor.Camera] = acc
+	return nil
+}
+
+func (s *Service) removeLiveSensorAccessory(sensor controls.MotionSensor, server *hap.Server) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	acc, ok := s.sensorAccessories[sensor.Camera]
+	if !ok {
+		return nil
+	}
+	if err := server.RemoveAccessory(acc.A.Id); err != nil {
+		return err
+	}
+	delete(s.sensorAccessories, sensor.Camera)
+	return nil
+}
+
 // refreshSceneStates pushes every live scene accessory's reflective
 // state (ON exactly when all scene actions match). SetValue does not
 // fire the remote callback, so there is no echo loop.
@@ -545,6 +639,16 @@ func markAllSync(state controls.HKSyncState, errMsg string) {
 			continue
 		}
 		controls.SetHKSync(sw.Slug, state, errMsg)
+	}
+	for _, sensor := range controls.ListSensors() {
+		if !sensor.Enabled {
+			continue
+		}
+		if sensor.HomeKitHidden {
+			controls.SetHKSync(controls.SensorSyncKey(sensor.Camera), controls.HKSyncHidden, "")
+			continue
+		}
+		controls.SetHKSync(controls.SensorSyncKey(sensor.Camera), state, errMsg)
 	}
 }
 
@@ -746,6 +850,52 @@ func (s *Service) Resync() error {
 		}
 	}
 	s.refreshSceneStates()
+	// Sensors: add missing, remove disabled/hidden/gone, re-push motion.
+	for _, sensor := range controls.ListSensors() {
+		s.mu.Lock()
+		acc, known := s.sensorAccessories[sensor.Camera]
+		s.mu.Unlock()
+		if !sensor.Enabled || sensor.HomeKitHidden {
+			if known {
+				if err := s.removeLiveSensorAccessory(sensor, server); err != nil && firstErr == nil {
+					firstErr = err
+				}
+			}
+			if sensor.Enabled && sensor.HomeKitHidden {
+				controls.SetHKSync(controls.SensorSyncKey(sensor.Camera), controls.HKSyncHidden, "")
+			}
+			continue
+		}
+		if !known {
+			if err := s.addLiveSensorAccessory(sensor, server); err != nil {
+				controls.SetHKSync(controls.SensorSyncKey(sensor.Camera), controls.HKSyncFailed, err.Error())
+				if firstErr == nil {
+					firstErr = err
+				}
+				continue
+			}
+			controls.SetHKSync(controls.SensorSyncKey(sensor.Camera), controls.HKSyncSynced, "")
+			s.mu.Lock()
+			acc = s.sensorAccessories[sensor.Camera]
+			s.mu.Unlock()
+		}
+		if acc != nil {
+			acc.MotionSensor.MotionDetected.SetValue(sensor.Motion)
+		}
+	}
+	s.mu.Lock()
+	staleSensors := []controls.MotionSensor{}
+	for camera := range s.sensorAccessories {
+		if cur, _ := controls.GetSensor(camera); !cur.Enabled || cur.HomeKitHidden {
+			staleSensors = append(staleSensors, controls.MotionSensor{Camera: camera})
+		}
+	}
+	s.mu.Unlock()
+	for _, sensor := range staleSensors {
+		if err := s.removeLiveSensorAccessory(sensor, server); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
 	// Remove accessories whose switch is gone from the store.
 	s.mu.Lock()
 	stale := []struct {
@@ -826,12 +976,27 @@ func buildSceneAccessory(sc controls.Scene) *accessory.Switch {
 	return acc
 }
 
+// buildSensorAccessory builds one fresh MotionSensor accessory for a
+// camera's motion sensor, aid pre-assigned from the persisted sensor
+// aid, current motion state pushed. MotionDetected is read-only in
+// HAP, so there is no remote-update callback to wire.
+func buildSensorAccessory(sensor controls.MotionSensor) *accessory.MotionSensor {
+	fw := config.Internal.AppVersion
+	acc := accessory.NewMotionSensor(accessory.Info{
+		Name: sensor.Name, Manufacturer: "Frigate Notify Plus",
+		Model: "FNP-MotionSensor", SerialNumber: "FNP-SENSOR-" + sensor.Camera, Firmware: fw,
+	})
+	acc.A.Id = sensor.AID
+	acc.MotionSensor.MotionDetected.SetValue(sensor.Motion)
+	return acc
+}
+
 // buildAccessories builds the bridge plus one fresh Switch accessory per
 // control switch. Accessories are passed to NewServer in persisted-aid
 // order with their HAP aid pre-assigned from the switch aid, so an
 // accessory keeps its HAP identity across restarts (bridge=1, global=2,
 // camera=10-99, custom=100+).
-func buildAccessories() (*accessory.A, []*accessory.A, map[string]*accessory.Switch, map[string]*accessory.Switch) {
+func buildAccessories() (*accessory.A, []*accessory.A, map[string]*accessory.Switch, map[string]*accessory.Switch, map[string]*accessory.MotionSensor) {
 	fw := config.Internal.AppVersion
 	bridge := accessory.NewBridge(accessory.Info{
 		Name: BridgeName, Manufacturer: "Frigate Notify Plus",
@@ -841,6 +1006,7 @@ func buildAccessories() (*accessory.A, []*accessory.A, map[string]*accessory.Swi
 
 	bySlug := map[string]*accessory.Switch{}
 	sceneBySlug := map[string]*accessory.Switch{}
+	sensorByCamera := map[string]*accessory.MotionSensor{}
 	var list []*accessory.A
 	for _, sw := range controls.ListSwitches() {
 		if sw.HomeKitHidden {
@@ -858,7 +1024,15 @@ func buildAccessories() (*accessory.A, []*accessory.A, map[string]*accessory.Swi
 		sceneBySlug[sc.Slug] = acc
 		list = append(list, acc.A)
 	}
-	return bridge.A, list, bySlug, sceneBySlug
+	for _, sensor := range controls.ListSensors() {
+		if !sensor.Enabled || sensor.HomeKitHidden {
+			continue
+		}
+		acc := buildSensorAccessory(sensor)
+		sensorByCamera[sensor.Camera] = acc
+		list = append(list, acc.A)
+	}
+	return bridge.A, list, bySlug, sceneBySlug, sensorByCamera
 }
 
 // loadOrGenerateIdentity reads identity.json, or generates a fresh random

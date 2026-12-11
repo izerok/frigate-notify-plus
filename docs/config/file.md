@@ -343,6 +343,7 @@ Routing rules narrow each alert to selected provider profiles, and GenAI escalat
 - **rules** (Optional)
     - A list of routing rules, evaluated in order; the targets of every matching rule are combined
     - Each rule has a `name` and optional `cameras`, `labels`, `zones`, `sublabels` lists (OR within a list; an empty list matches everything) plus `min_threat` (0 Normal, 1 Suspicious, 2 Critical; `-1` matches any threat level, the default)
+    - Zone conditions match the union of the event's current zones, the review's zone list and the zones the object entered during the event (`entered_zones`), so a driveway rule fires for an object that passed through the driveway even if it has since moved on; the same union applies to per-provider `filters.zones`. The global zone allow/block filter below keeps its current-zone semantics. In the console, zone fields offer Frigate's configured zones as chips (from `/api/config`) and still accept free text
     - An event with no GenAI data yet counts as threat level 0
     - `targets` is a list of `{provider, index}` pairs (`index: -1` selects all profiles of that provider)
     - If no rule matches, the alert falls back to the previous behaviour (all enabled providers, subject to their filters)

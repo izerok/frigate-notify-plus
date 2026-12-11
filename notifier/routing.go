@@ -26,6 +26,23 @@ func hasGenAI(event models.Event) bool {
 	return event.Extra.GenAIThreatLevel != ""
 }
 
+// eventZones is every zone an event is associated with: current
+// zones, the review's zone list, and zones the object entered during
+// the event (events mode). Routing and per-provider zone filters
+// match against the union — an object that passed through the
+// driveway counts for a driveway rule even if it has since moved on.
+// (The global zone allow/block filter deliberately keeps its
+// current-zone, per-zone-alert semantics.)
+func eventZones(event models.Event) []string {
+	zones := slices.Clone(event.CurrentZones)
+	for _, zone := range append(slices.Clone(event.Zones), event.EnteredZones...) {
+		if !slices.Contains(zones, zone) {
+			zones = append(zones, zone)
+		}
+	}
+	return zones
+}
+
 // ruleMatches reports whether a routing rule matches a set of events. Every
 // non-empty condition list must match (OR within a list); an empty list
 // matches everything. MinThreat -1 always passes, otherwise the highest
@@ -58,7 +75,7 @@ func ruleMatches(rule models.RoutingRule, events []models.Event) bool {
 	if len(rule.Zones) > 0 {
 		matched := false
 		for _, event := range events {
-			for _, zone := range append(slices.Clone(event.CurrentZones), event.Zones...) {
+			for _, zone := range eventZones(event) {
 				if slices.Contains(rule.Zones, zone) {
 					matched = true
 					break

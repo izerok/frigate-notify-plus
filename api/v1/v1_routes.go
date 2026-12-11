@@ -328,6 +328,49 @@ func Registerv1Routes(api huma.API) {
 		DefaultStatus: http.StatusAccepted,
 	}, PostSceneHomeKitHidden)
 
+	// GET /controls/sensors
+	huma.Register(api, huma.Operation{
+		OperationID: "get-sensors",
+		Method:      http.MethodGet,
+		Path:        V1_PREFIX + "/controls/sensors",
+		Summary:     V1_PREFIX + "/controls/sensors",
+		Description: "List per-camera motion sensors (opt-in, live motion, last trigger) and the auto-reset period",
+		Tags:        []string{"Control"},
+	}, GetSensors)
+
+	// PUT /controls/sensors/reset
+	huma.Register(api, huma.Operation{
+		OperationID:   "put-sensor-reset",
+		Method:        http.MethodPut,
+		Path:          V1_PREFIX + "/controls/sensors/reset",
+		Summary:       V1_PREFIX + "/controls/sensors/reset",
+		Description:   "Set the global motion-sensor auto-reset quiet period in seconds (default 60)",
+		Tags:          []string{"Control"},
+		DefaultStatus: http.StatusAccepted,
+	}, PutSensorReset)
+
+	// POST /controls/sensors/{camera}/enabled
+	huma.Register(api, huma.Operation{
+		OperationID:   "post-sensor-enabled",
+		Method:        http.MethodPost,
+		Path:          V1_PREFIX + "/controls/sensors/{camera}/enabled",
+		Summary:       V1_PREFIX + "/controls/sensors/{camera}/enabled",
+		Description:   "Enable or disable one camera's motion sensor (HomeKit accessory + retained MQTT motion topic)",
+		Tags:          []string{"Control"},
+		DefaultStatus: http.StatusAccepted,
+	}, PostSensorEnabled)
+
+	// POST /controls/sensors/{camera}/homekit-hidden
+	huma.Register(api, huma.Operation{
+		OperationID:   "post-sensor-homekit-hidden",
+		Method:        http.MethodPost,
+		Path:          V1_PREFIX + "/controls/sensors/{camera}/homekit-hidden",
+		Summary:       V1_PREFIX + "/controls/sensors/{camera}/homekit-hidden",
+		Description:   "Hide or show one motion sensor in HomeKit (aid kept; MQTT and console unaffected)",
+		Tags:          []string{"Control"},
+		DefaultStatus: http.StatusAccepted,
+	}, PostSensorHomeKitHidden)
+
 	// GET /controls/{slug}
 	huma.Register(api, huma.Operation{
 		OperationID: "get-control",

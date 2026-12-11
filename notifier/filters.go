@@ -27,7 +27,7 @@ func checkAlertFilters(events []models.Event, filters models.AlertFilter, provid
 		if !slices.Contains(sublabels, event.SubLabel) {
 			sublabels = append(sublabels, event.SubLabel)
 		}
-		for _, zone := range event.CurrentZones {
+		for _, zone := range eventZones(event) {
 			if !slices.Contains(zones, zone) {
 				zones = append(zones, zone)
 			}

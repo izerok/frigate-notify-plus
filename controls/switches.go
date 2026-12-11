@@ -164,6 +164,12 @@ type switchFile struct {
 	// rewrite keeps both consistent. Optional on disk; old files
 	// read as no scenes.
 	Scenes map[string]sceneRow `json:"scenes,omitempty"`
+	// Sensors (v0.2.0 WS-C): per-camera motion-sensor opt-ins, keyed
+	// by camera id. Optional on disk; old files read as no sensors.
+	Sensors map[string]sensorRow `json:"sensors,omitempty"`
+	// MotionResetSeconds is the sensors' auto-reset quiet period.
+	// Optional; 0 reads as DefaultMotionResetSeconds.
+	MotionResetSeconds int `json:"motion_reset_seconds,omitempty"`
 }
 
 // HAP accessory-id allocation (plan §3.5): bridge=1, global=2, per-camera
@@ -556,10 +562,23 @@ func DeleteSwitch(slug string) (Switch, error) {
 	}
 	delete(switches, slug)
 	sw := toSwitch(slug, row)
+	// Deleting a camera switch deletes its motion sensor too: the
+	// camera is gone from the console, so its sensor accessory and
+	// retained MQTT state must not linger.
+	var prunedSensor *MotionSensor
+	if row.Type == TypeCamera {
+		if sensor, ok := deleteSensorLocked(row.Target.ID); ok {
+			prunedSensor = &sensor
+		}
+	}
 	swMu.Unlock()
 
 	saveSwitches()
 	notifyListeners(sw, ChangeStructure, SourceConsole)
+	if prunedSensor != nil {
+		notifySensorListeners(*prunedSensor, ChangeStructure)
+		deleteHKSync(SensorSyncKey(prunedSensor.Camera))
+	}
 	// The response carries the final sync result; the row itself is
 	// dropped so a deleted slug leaves no state behind.
 	refreshSync(&sw)
@@ -679,8 +698,18 @@ func PruneCameraSwitches(known []string) []string {
 			delete(switches, slug)
 		}
 	}
+	// Sensors for cameras Frigate no longer reports prune with their
+	// switches (same positively-observed list, same safety rule).
+	var prunedSensors []MotionSensor
+	for camera := range sensors {
+		if !keep["camera_"+camera] {
+			if sensor, ok := deleteSensorLocked(camera); ok {
+				prunedSensors = append(prunedSensors, sensor)
+			}
+		}
+	}
 	swMu.Unlock()
-	if len(pruned) == 0 {
+	if len(pruned) == 0 && len(prunedSensors) == 0 {
 		return nil
 	}
 	saveSwitches()
@@ -688,6 +717,10 @@ func PruneCameraSwitches(known []string) []string {
 	for _, sw := range pruned {
 		slugs = append(slugs, sw.Slug)
 		notifyListeners(sw, ChangeStructure, SourceAPI)
+	}
+	for _, sensor := range prunedSensors {
+		notifySensorListeners(sensor, ChangeStructure)
+		deleteHKSync(SensorSyncKey(sensor.Camera))
 	}
 	return slugs
 }
@@ -718,6 +751,9 @@ func LoadSwitches() {
 		nextCameraAID = aidCameraFirst
 		nextCustomAID = aidCustomFirst
 		scenes = map[string]sceneRow{}
+		sensors = map[string]sensorRow{}
+		motionResetSeconds = 0
+		resetSensorsLocked()
 		storeLoaded = true
 		swMu.Unlock()
 		clearHKSync()
@@ -735,6 +771,9 @@ func LoadSwitches() {
 		nextCameraAID = aidCameraFirst
 		nextCustomAID = aidCustomFirst
 		scenes = map[string]sceneRow{}
+		sensors = map[string]sensorRow{}
+		motionResetSeconds = 0
+		resetSensorsLocked()
 		storeLoaded = true
 		swMu.Unlock()
 		clearHKSync()
@@ -795,6 +834,9 @@ func LoadSwitches() {
 	if file.Scenes == nil {
 		file.Scenes = map[string]sceneRow{}
 	}
+	if file.Sensors == nil {
+		file.Sensors = map[string]sensorRow{}
+	}
 	// Backfill scene aids for rows that lack one (hand-edited files);
 	// scenes draw from the custom aid pool so aids never collide.
 	for slug, row := range file.Scenes {
@@ -805,9 +847,20 @@ func LoadSwitches() {
 			changed = true
 		}
 	}
+	for camera, row := range file.Sensors {
+		if row.AID == 0 {
+			row.AID = file.NextCustomAID
+			file.NextCustomAID++
+			file.Sensors[camera] = row
+			changed = true
+		}
+	}
 	swMu.Lock()
 	switches = file.Switches
 	scenes = file.Scenes
+	sensors = file.Sensors
+	motionResetSeconds = file.MotionResetSeconds
+	resetSensorsLocked()
 	nextCameraAID = file.NextCameraAID
 	nextCustomAID = file.NextCustomAID
 	storeLoaded = true
@@ -841,6 +894,13 @@ func saveSwitches() {
 			file.Scenes[slug] = row
 		}
 	}
+	if len(sensors) > 0 {
+		file.Sensors = make(map[string]sensorRow, len(sensors))
+		for camera, row := range sensors {
+			file.Sensors[camera] = row
+		}
+	}
+	file.MotionResetSeconds = motionResetSeconds
 	swMu.RUnlock()
 	data, err := json.Marshal(file)
 	if err != nil {

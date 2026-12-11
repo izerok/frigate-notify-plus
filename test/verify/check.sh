@@ -862,4 +862,34 @@ for needle in 'ctrlSchedToggle' 'ctrlSceneActivate' 'id="ctrlSceneList"' 'ctrl.s
 done
 echo "schedules + scenes phase ok"
 
+echo "== motion sensors phase (14): v0.2.0 WS-C =="
+# Enable a sensor for front_door: list shows it, retained MQTT state
+# publishes OFF, HomeKit accessory count grows by one.
+acc_before=$(curl -fsS $API/api/v1/controls/homekit | python3 -c "import json,sys; print(json.load(sys.stdin)['accessory_count'])")
+curl -fsS -X POST -H 'Content-Type: application/json' -d '{"enabled":true}' $API/api/v1/controls/sensors/front_door/enabled | python3 -c "
+import json,sys
+d = json.load(sys.stdin)
+assert d['enabled'] is True and d['aid'] >= 100 and d['motion'] is False, d
+print('sensor enable ok, aid', d['aid'])
+"
+payload=$(python3 test/verify/mqtt_probe.py sub frigate-notify-plus/sensor/front_door/motion 8) || { echo "FAIL: no retained sensor state"; exit 1; }
+[ "$payload" = "OFF" ] || { echo "FAIL: sensor retained state $payload, want OFF"; exit 1; }
+echo "sensor retained MQTT state OFF"
+acc_after=$(curl -fsS $API/api/v1/controls/homekit | python3 -c "import json,sys; print(json.load(sys.stdin)['accessory_count'])")
+[ "$acc_after" = "$((acc_before + 1))" ] || { echo "FAIL: accessory_count $acc_before -> $acc_after, want +1"; exit 1; }
+echo "sensor accessory added: $acc_before -> $acc_after"
+# Reset period round trip + validation.
+curl -fsS -X PUT -H 'Content-Type: application/json' -d '{"seconds":120}' $API/api/v1/controls/sensors/reset | grep -q '"reset_seconds":120'
+curl -fsS -X PUT -H 'Content-Type: application/json' -d '{"seconds":60}' $API/api/v1/controls/sensors/reset > /dev/null
+# Hide removes the accessory (aid kept); disable clears retained state.
+curl -fsS -X POST -H 'Content-Type: application/json' -d '{"hidden":true}' $API/api/v1/controls/sensors/front_door/homekit-hidden > /dev/null
+acc_hidden=$(curl -fsS $API/api/v1/controls/homekit | python3 -c "import json,sys; print(json.load(sys.stdin)['accessory_count'])")
+[ "$acc_hidden" = "$acc_before" ] || { echo "FAIL: accessory_count after hide $acc_hidden, want $acc_before"; exit 1; }
+echo "sensor hidden: accessory removed"
+curl -fsS -X POST -H 'Content-Type: application/json' -d '{"enabled":false}' $API/api/v1/controls/sensors/front_door/enabled > /dev/null
+for needle in 'ctrlSensorToggle' 'id="ctrlSensorList"' 'ctrl.sensorTitle' 'ctrl.sensorEnableBtn'; do
+  grep -qF "$needle" /tmp/ui.html || { echo "FAIL: served UI lacks $needle"; exit 1; }
+done
+echo "motion sensors phase ok"
+
 echo "ALL CHECKS PASSED"

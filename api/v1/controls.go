@@ -73,6 +73,7 @@ type ControlsMQTTOutput struct {
 		SetTopic        string `json:"set_topic"`
 		SceneStateTopic string `json:"scene_state_topic"`
 		SceneSetTopic   string `json:"scene_set_topic"`
+		SensorTopic     string `json:"sensor_motion_topic"`
 		BrokerConnected bool   `json:"broker_connected"`
 	}
 }
@@ -287,6 +288,73 @@ func PostSceneHomeKitHidden(ctx context.Context, input *struct {
 	return &SceneOutput{Body: sc}, nil
 }
 
+type SensorsListOutput struct {
+	Body struct {
+		Sensors      []controls.MotionSensor `json:"sensors"`
+		ResetSeconds int                     `json:"reset_seconds"`
+	}
+}
+
+type SensorOutput struct {
+	Body controls.MotionSensor `json:"sensor"`
+}
+
+type SensorCameraInput struct {
+	Camera string `path:"camera" doc:"Frigate camera id"`
+}
+
+// GetSensors lists every known camera's motion sensor (opt-in state,
+// live motion, last trigger) plus the global auto-reset period.
+func GetSensors(ctx context.Context, input *struct{}) (*SensorsListOutput, error) {
+	resp := &SensorsListOutput{}
+	resp.Body.Sensors = controls.ListSensors()
+	resp.Body.ResetSeconds = controls.MotionResetSeconds()
+	return resp, nil
+}
+
+// PostSensorEnabled flips one camera's motion-sensor opt-in. Enabling
+// adds the HomeKit MotionSensor accessory and the retained MQTT
+// motion topic; disabling removes both (the aid is kept).
+func PostSensorEnabled(ctx context.Context, input *struct {
+	SensorCameraInput
+	Body struct {
+		Enabled bool `json:"enabled" required:"true" doc:"Expose this camera as a HomeKit motion sensor + MQTT motion topic"`
+	}
+}) (*SensorOutput, error) {
+	sensor, err := controls.SetSensorEnabled(input.Camera, input.Body.Enabled)
+	if err != nil {
+		return nil, huma.Error422UnprocessableEntity(err.Error())
+	}
+	return &SensorOutput{Body: sensor}, nil
+}
+
+// PostSensorHomeKitHidden hides or shows one sensor in HomeKit (aid
+// kept; MQTT and console unaffected).
+func PostSensorHomeKitHidden(ctx context.Context, input *struct {
+	SensorCameraInput
+	Body struct {
+		Hidden bool `json:"hidden" required:"true" doc:"Hide this sensor from HomeKit (aid kept; MQTT and console unaffected)"`
+	}
+}) (*SensorOutput, error) {
+	sensor, err := controls.SetSensorHomeKitHidden(input.Camera, input.Body.Hidden)
+	if err != nil {
+		return nil, huma.Error404NotFound(err.Error())
+	}
+	return &SensorOutput{Body: sensor}, nil
+}
+
+// PutSensorReset sets the global motion auto-reset quiet period.
+func PutSensorReset(ctx context.Context, input *struct {
+	Body struct {
+		Seconds int `json:"seconds" required:"true" doc:"Seconds without a new detection before a sensor resets to no-motion (1-3600, default 60)"`
+	}
+}) (*SensorsListOutput, error) {
+	if err := controls.SetMotionResetSeconds(input.Body.Seconds); err != nil {
+		return nil, huma.Error422UnprocessableEntity(err.Error())
+	}
+	return GetSensors(ctx, &struct{}{})
+}
+
 // GetControlsMQTT reports the generic MQTT transport: whether it is
 // enabled (needs frigate.mqtt enabled), whether the shared client is
 // connected, and the topic shapes in use.
@@ -302,6 +370,7 @@ func GetControlsMQTT(ctx context.Context, input *struct{}) (*ControlsMQTTOutput,
 	resp.Body.SetTopic = prefix + "/switch/<slug>/set"
 	resp.Body.SceneStateTopic = prefix + "/scene/<slug>/state"
 	resp.Body.SceneSetTopic = prefix + "/scene/<slug>/set"
+	resp.Body.SensorTopic = prefix + "/sensor/<camera>/motion"
 	return resp, nil
 }
 
