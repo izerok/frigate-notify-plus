@@ -20,7 +20,7 @@ Frigate Notify Plus 是一个给 [Frigate](https://github.com/blakeblackshear/fr
 
 ## 效果图
 
-Web 控制台（端口 `8000`）：侧边栏工作台，带状态仪表盘、通知历史、完整的配置表单、标签页式模板编辑器和首次引导向导。内置四套主题（默认浅色），页面可深链，手机上侧边栏变成底部导航栏。
+Web 控制台（端口 `8000`）：侧边栏工作台，带状态仪表盘、通知历史、完整的配置表单、标签页式模板编辑器和首次引导向导。内置七套主题，全部支持手动深色/浅色（默认夜巡），页面可深链，手机上侧边栏变成底部导航栏。
 
 | 状态仪表盘 | 配置——通知渠道 |
 | --- | --- |
@@ -41,7 +41,10 @@ Web 控制台（端口 `8000`）：侧边栏工作台，带状态仪表盘、通
 - **定时 GenAI 总结** —— 在固定的本地时间让 Frigate 总结一段时间窗口（比如 20:00 总结当天、07:00 总结昨夜），并把总结作为通知发出来。
 - **全 Web 界面配置** —— 所有设置都是浏览器表单，带首次引导向导、一键预设、Frigate 关联（从你的 Frigate 读相机、区域、标签和 MQTT 设置）、按渠道测试通知，原始 YAML 编辑/导入/导出作为兜底。不用手写配置文件。
 - **数据目录持久化** —— 只挂一个目录，配置、日志、消息模板、静音状态和通知历史都在里面，删容器重建也不丢。
-- **无鉴权、只放局域网** —— Web 界面和 API 只打算在本地网络用，不要把 `8000` 端口暴露到公网。
+- **GenAI 生成后发送 + Telegram 静默按钮** —— 任一渠道档案可扣住通知等 GenAI 文本就绪后只发一条（带超时兜底）；Telegram 通知可带内联静默按钮（静默 1 小时 / 静默到明早 / 全部静默）。
+- **控制开关、定时、场景、移动传感器** —— 全局/相机/自定义开关走 MQTT 与原生 HomeKit（可逐个隐藏），每开关定时计划、一键场景、每相机可选 HomeKit 移动传感器。
+- **状态备份 + 可选控制台密码** —— 自动状态快照一键恢复；可选密码（默认关）可门控控制台与 API。
+- **只放局域网** —— Web 界面和 API 只打算在本地网络用，不要把 `8000` 端口暴露到公网。
 
 ## 安装
 
@@ -50,11 +53,11 @@ Web 控制台（端口 `8000`）：侧边栏工作台，带状态仪表盘、通
 镜像发布在 GHCR 上。拉取并运行：
 
 ```bash
-docker pull ghcr.io/izerok/frigate-notify-plus:v0.1.0
+docker pull ghcr.io/izerok/frigate-notify-plus:v0.2.0
 docker run -d --name frigate-notify-plus --network host \
   -v /srv/frigate-notify-plus:/data \
   -e TZ=Asia/Shanghai \
-  ghcr.io/izerok/frigate-notify-plus:v0.1.0
+  ghcr.io/izerok/frigate-notify-plus:v0.2.0
 ```
 
 把宿主机目录挂到 `/data`（`/srv/frigate-notify-plus` 换成你自己的路径），并把 `TZ` 设成你的时区——定时总结按容器本地时间跑。
@@ -66,7 +69,7 @@ docker run -d --name frigate-notify-plus --network host \
 ```yaml
 services:
   frigate-notify-plus:
-    image: ghcr.io/izerok/frigate-notify-plus:v0.1.0
+    image: ghcr.io/izerok/frigate-notify-plus:v0.2.0
     container_name: frigate-notify-plus
     network_mode: host
     environment:
