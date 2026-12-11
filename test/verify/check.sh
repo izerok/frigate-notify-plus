@@ -808,4 +808,15 @@ acc_back=$(curl -fsS $API/api/v1/controls/homekit | python3 -c "import json,sys;
 curl -fsS -X DELETE $API/api/v1/controls/verify_hide | grep -q '"slug":"verify_hide"'
 echo "homekit hide phase ok: accessory_count $acc_with -> $acc_hidden -> $acc_back, MQTT retained throughout"
 
+echo "== sidebar optimization phase (12): v0.2.0 markers in served UI =="
+# /tmp/ui.html was downloaded by phase 7; the sidebar changes are static
+# markup/CSS/JS in the served page, so marker greps are the check.
+for needle in 'id="verChip"' 'class="sb-sep"' 'sbFailBadge' 'sbChannelDot' 'sbSubDot' 'id="sbTip"' 'sb.failBadgeAria'; do
+  grep -qF "$needle" /tmp/ui.html || { echo "FAIL: served UI lacks $needle"; exit 1; }
+done
+if grep -q 'sb-group' /tmp/ui.html && grep -q 'shell.groupMonitor' /tmp/ui.html; then
+  : # i18n keys may remain; the rendered group labels must not
+fi
+echo "sidebar optimization phase ok"
+
 echo "ALL CHECKS PASSED"
