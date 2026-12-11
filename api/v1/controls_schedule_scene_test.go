@@ -23,7 +23,7 @@ func TestScheduleAndSceneEndpoints(t *testing.T) {
 	Registerv1Routes(api)
 
 	// Schedule: set, read back on the switch, reject bad rules, 404.
-	resp := api.Put("/api/v1/controls/global/schedule", bytes.NewReader([]byte(
+	resp := api.Put("/api/v1/controls/schedule/global", bytes.NewReader([]byte(
 		`{"rules":[{"days":[1,2,3,4,5],"time":"08:00","on":false},{"days":[1,2,3,4,5],"time":"18:00","on":true}]}`)))
 	if resp.Code != http.StatusAccepted {
 		t.Fatalf("put schedule: HTTP %d (%s)", resp.Code, resp.Body.String())
@@ -38,12 +38,12 @@ func TestScheduleAndSceneEndpoints(t *testing.T) {
 	if len(sw.Schedules) != 2 || sw.Next == nil {
 		t.Fatalf("schedule response wrong: %s", resp.Body.String())
 	}
-	resp = api.Put("/api/v1/controls/global/schedule", bytes.NewReader([]byte(
+	resp = api.Put("/api/v1/controls/schedule/global", bytes.NewReader([]byte(
 		`{"rules":[{"days":[9],"time":"08:00","on":false}]}`)))
 	if resp.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("bad day: HTTP %d, want 422", resp.Code)
 	}
-	resp = api.Put("/api/v1/controls/nope/schedule", bytes.NewReader([]byte(`{"rules":[]}`)))
+	resp = api.Put("/api/v1/controls/schedule/nope", bytes.NewReader([]byte(`{"rules":[]}`)))
 	if resp.Code != http.StatusNotFound {
 		t.Fatalf("unknown switch schedule: HTTP %d, want 404", resp.Code)
 	}

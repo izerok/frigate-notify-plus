@@ -3460,7 +3460,7 @@ function ctrlSchedCancel(){ schedDraft = null; renderSwitchList(); }
 async function ctrlSchedSave(){
   const slug = schedDraft.slug, rules = schedDraft.rules;
   try{
-    await api('/api/v1/controls/'+encodeURIComponent(slug)+'/schedule', {method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify({rules:rules})});
+    await api('/api/v1/controls/schedule/'+encodeURIComponent(slug), {method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify({rules:rules})});
     schedDraft = null;
     toast(t('ctrl.schedSaved'));
     await loadControls();

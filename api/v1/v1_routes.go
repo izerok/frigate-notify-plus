@@ -284,12 +284,16 @@ func Registerv1Routes(api huma.API) {
 		DefaultStatus: http.StatusCreated,
 	}, PostControls)
 
-	// PUT /controls/{slug}/schedule
+	// PUT /controls/schedule/{slug}
+	// NOTE: literal-first, not /controls/{slug}/schedule — the latter
+	// conflicts in net/http ServeMux with PUT /controls/scenes/{slug}
+	// (both match /controls/scenes/schedule, neither more specific)
+	// and panics at boot. Guarded by api.TestProductionRouteTableRegisters.
 	huma.Register(api, huma.Operation{
 		OperationID:   "put-control-schedule",
 		Method:        http.MethodPut,
-		Path:          V1_PREFIX + "/controls/{slug}/schedule",
-		Summary:       V1_PREFIX + "/controls/{slug}/schedule",
+		Path:          V1_PREFIX + "/controls/schedule/{slug}",
+		Summary:       V1_PREFIX + "/controls/schedule/{slug}",
 		Description:   "Replace one switch's timed schedule rules (empty clears; flips fan out like manual flips, source 定时计划）",
 		Tags:          []string{"Control"},
 		DefaultStatus: http.StatusAccepted,

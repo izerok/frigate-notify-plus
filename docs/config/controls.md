@@ -164,7 +164,7 @@ or a resident iPad — is still needed for remote access and automations).
 ## Schedules
 
 Every switch can carry timed rules (console: the **定时计划** button on its
-row; API: `PUT /api/v1/controls/<slug>/schedule`), e.g. weekdays 08:00 OFF,
+row; API: `PUT /api/v1/controls/schedule/<slug>`), e.g. weekdays 08:00 OFF,
 18:00 ON. Days use Go numbering (0=Sunday .. 6=Saturday), times are local
 `HH:MM`, at most 14 rules per switch; two rules landing on the same minute
 resolve to the later rule in the list. A scheduled flip goes through the
@@ -242,7 +242,7 @@ and the dashboard and controls pages poll every 5 seconds.
 | `DELETE /api/v1/controls/<slug>` | Delete a custom or per-camera switch (global cannot be deleted) |
 | `POST /api/v1/controls/<slug>/rename` | Rename a custom switch `{name}` (syncs to HomeKit live) |
 | `POST /api/v1/controls/<slug>/homekit-hidden` | Hide/show a switch in HomeKit `{hidden}` — any switch incl. global; aid kept, MQTT/console unaffected; rows carry `homekit_hidden` |
-| `PUT /api/v1/controls/<slug>/schedule` | Replace a switch's timed rules `{rules:[{days:[0-6], time:"HH:MM", on}]}` (empty clears); rows carry `schedules` + `next_transition` |
+| `PUT /api/v1/controls/schedule/<slug>` | Replace a switch's timed rules `{rules:[{days:[0-6], time:"HH:MM", on}]}` (empty clears); rows carry `schedules` + `next_transition` |
 | `GET /api/v1/controls/scenes` | List scenes with reflective `active` state |
 | `POST /api/v1/controls/scenes` | Create a scene `{name, slug, actions:[{slug, on}]}` |
 | `PUT /api/v1/controls/scenes/<slug>` | Replace a scene's name and actions |
