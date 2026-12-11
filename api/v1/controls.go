@@ -56,6 +56,13 @@ type ControlRenameInput struct {
 	}
 }
 
+type ControlHomeKitHiddenInput struct {
+	ControlSlugInput
+	Body struct {
+		Hidden bool `json:"hidden" required:"true" doc:"Hide this switch from HomeKit (console and MQTT keep controlling it; the aid is kept, so unhiding restores the same accessory)"`
+	}
+}
+
 type ControlsMQTTOutput struct {
 	Body struct {
 		Enabled         bool   `json:"mqtt_enabled"`
@@ -143,6 +150,18 @@ func PostControlRename(ctx context.Context, input *ControlRenameInput) (*Control
 	sw, err := controls.RenameSwitch(input.Slug, input.Body.Name)
 	if err != nil {
 		return nil, huma.Error422UnprocessableEntity(err.Error())
+	}
+	return &ControlOutput{Body: sw}, nil
+}
+
+// PostControlHomeKitHidden hides or shows one switch in HomeKit (v0.1.9).
+// Every switch type may be hidden, including the global switch. Hiding
+// removes the HomeKit accessory live; unhiding re-adds it with the same
+// aid. MQTT topics and console control are unaffected.
+func PostControlHomeKitHidden(ctx context.Context, input *ControlHomeKitHiddenInput) (*ControlOutput, error) {
+	sw, err := controls.SetHomeKitHidden(input.Slug, input.Body.Hidden)
+	if err != nil {
+		return nil, huma.Error404NotFound(err.Error())
 	}
 	return &ControlOutput{Body: sw}, nil
 }

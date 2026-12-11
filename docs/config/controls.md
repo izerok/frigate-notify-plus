@@ -137,6 +137,20 @@ or a resident iPad — is still needed for remote access and automations).
   syncing / pending / failed, with a retry button on failure).
 - Renaming a switch pushes the new name to the accessory live, and iOS
   may keep showing the old name — it caches accessory names.
+- **Hiding a switch from HomeKit** (v0.1.9): every switch row on the
+  controls page — global, per-camera and custom alike — has a
+  "在 HomeKit 中隐藏" / "Hide in HomeKit" button. A hidden switch has no
+  HomeKit accessory at all: hiding removes it from the Home app live,
+  and the row shows a muted "HomeKit 中已隐藏" badge instead of the sync
+  state (`hk_sync` reads `hidden`). The console and MQTT keep
+  controlling the switch while it is hidden — its retained state topic
+  stays published and `set` commands still work — and the dashboard
+  switch widget still lists it. The switch keeps its aid while hidden,
+  so showing it again re-adds the accessory with the same HAP identity:
+  the Home app tile, its room and its automations survive a hide/show
+  cycle (verified against a live HAP server in tests; real-device
+  confirmation is still pending). Hiding while the bridge is stopped
+  simply excludes the switch from the next bridge start.
 - **Forget all pairings** deletes every iPhone pairing and restarts the
   bridge; the bridge identity (PIN/SetupId) is unchanged, so the same
   setup code works again.
@@ -162,8 +176,9 @@ and the dashboard and controls pages poll every 5 seconds.
 | `POST /api/v1/controls` | Create a custom switch `{name, slug, target:{kind, id}}` — kind is `camera` \| `all` \| `channel` \| `instant` \| `scheduled`; `instant` / `scheduled` / `all` take no id |
 | `GET /api/v1/controls/<slug>` | One switch |
 | `POST /api/v1/controls/<slug>/set` | Flip a switch `{enabled, source?}` |
-| `DELETE /api/v1/controls/<slug>` | Delete a custom switch |
+| `DELETE /api/v1/controls/<slug>` | Delete a custom or per-camera switch (global cannot be deleted) |
 | `POST /api/v1/controls/<slug>/rename` | Rename a custom switch `{name}` (syncs to HomeKit live) |
+| `POST /api/v1/controls/<slug>/homekit-hidden` | Hide/show a switch in HomeKit `{hidden}` — any switch incl. global; aid kept, MQTT/console unaffected; rows carry `homekit_hidden` |
 | `GET /api/v1/controls/mqtt` | MQTT transport status + topic shapes |
 | `GET /api/v1/controls/homekit` | HAP bridge status (incl. `sync_state`, `sync_error`, `restart_state`, `setup_uri`, `setup_code`, `paired`, `paired_count`) |
 | `POST /api/v1/controls/homekit/resync` | Reconcile the running bridge with the switch store (live add/remove, state re-push) |

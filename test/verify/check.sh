@@ -764,4 +764,48 @@ for needle in 'var(--fn-info)' 'dir-chip:not(:hover):not(.match)' '猫饭（跟�
 done
 echo "v0.1.8 markers ok: deep-teal small text, chip states, popover label, YAML tracking, test generation, view-all carry, rail transition"
 
+echo "== homekit hide phase (11): hide/show a switch (v0.1.9) =="
+# The served UI must carry the hide affordance + badge/note strings.
+for needle in 'ctrl.hkHideBtn' 'ctrl.hkShowBtn' 'ctrl.hkHiddenBadge' 'ctrl.hkHiddenNote' 'homekit-hidden' 'ctrl-tag hk-hidden' 'histMuteMinutes' 'WIZ_REQUIRED_FIELDS'; do
+  grep -Fq "$needle" /tmp/ui.html || { echo "FAIL: served UI lacks $needle"; exit 1; }
+done
+# A dedicated custom switch so the counts are unambiguous.
+curl -fsS -X POST -H 'Content-Type: application/json' -d '{"name":"Verify Hide","slug":"verify_hide","target":{"kind":"all","id":""}}' $API/api/v1/controls -o /tmp/ctrl-hide.json -w '%{http_code}' | grep -q '^201$'
+hide_aid=$(python3 -c "import json; print(json.load(open('/tmp/ctrl-hide.json'))['aid'])")
+acc_with=$(curl -fsS $API/api/v1/controls/homekit | python3 -c "import json,sys; print(json.load(sys.stdin)['accessory_count'])")
+# Hide it: accessory count drops by one, hk_sync reads hidden, and the
+# retained MQTT state must STILL be on the broker (MQTT is unaffected).
+curl -fsS -X POST -H 'Content-Type: application/json' -d '{"hidden":true}' $API/api/v1/controls/verify_hide/homekit-hidden | python3 -c "
+import json,sys
+d = json.load(sys.stdin)
+assert d['homekit_hidden'] is True, d
+assert d['hk_sync'] == 'hidden', d
+print('hide response ok:', d['slug'], 'hk_sync=hidden')
+"
+acc_hidden=$(curl -fsS $API/api/v1/controls/homekit | python3 -c "import json,sys; print(json.load(sys.stdin)['accessory_count'])")
+[ "$acc_hidden" -eq "$((acc_with - 1))" ] || { echo "FAIL: accessory_count $acc_hidden, want $((acc_with - 1)) after hide"; exit 1; }
+payload=$(python3 test/verify/mqtt_probe.py sub frigate-notify-plus/switch/verify_hide/state 8) || { echo "FAIL: retained state for hidden switch vanished from the broker"; exit 1; }
+echo "hidden switch retained MQTT state still present: $payload"
+# A state flip while hidden must not resurrect the accessory.
+curl -fsS -X POST -H 'Content-Type: application/json' -d '{"enabled":false}' $API/api/v1/controls/verify_hide/set | grep -q '"enabled":false'
+acc_flip=$(curl -fsS $API/api/v1/controls/homekit | python3 -c "import json,sys; print(json.load(sys.stdin)['accessory_count'])")
+[ "$acc_flip" -eq "$acc_hidden" ] || { echo "FAIL: accessory_count $acc_flip after hidden flip, want $acc_hidden (no self-heal)"; exit 1; }
+# Resync must not resurrect it either.
+curl -fsS -X POST $API/api/v1/controls/homekit/resync > /dev/null
+acc_resync=$(curl -fsS $API/api/v1/controls/homekit | python3 -c "import json,sys; print(json.load(sys.stdin)['accessory_count'])")
+[ "$acc_resync" -eq "$acc_hidden" ] || { echo "FAIL: accessory_count $acc_resync after resync, want $acc_hidden"; exit 1; }
+# Unhide: count back, same aid, synced.
+curl -fsS -X POST -H 'Content-Type: application/json' -d '{"hidden":false}' $API/api/v1/controls/verify_hide/homekit-hidden | python3 -c "
+import json,sys
+d = json.load(sys.stdin)
+assert d['homekit_hidden'] is False, d
+assert d['hk_sync'] == 'synced', d
+assert d['aid'] == $hide_aid, d
+print('unhide response ok: same aid', d['aid'])
+"
+acc_back=$(curl -fsS $API/api/v1/controls/homekit | python3 -c "import json,sys; print(json.load(sys.stdin)['accessory_count'])")
+[ "$acc_back" -eq "$acc_with" ] || { echo "FAIL: accessory_count $acc_back after unhide, want $acc_with"; exit 1; }
+curl -fsS -X DELETE $API/api/v1/controls/verify_hide | grep -q '"slug":"verify_hide"'
+echo "homekit hide phase ok: accessory_count $acc_with -> $acc_hidden -> $acc_back, MQTT retained throughout"
+
 echo "ALL CHECKS PASSED"

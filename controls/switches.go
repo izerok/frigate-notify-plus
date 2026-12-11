@@ -64,6 +64,10 @@ const (
 	// ChangeRename is a name change of a switch (aid and slug unchanged).
 	// HomeKit must push the new name to the accessory live, v0.1.4.
 	ChangeRename
+	// ChangeVisibility is a HomeKit hide/show toggle (v0.1.9): the switch
+	// itself, its MQTT topics and its aid are unchanged — only its
+	// presence in the HomeKit bridge changes.
+	ChangeVisibility
 )
 
 // HKSyncState is the per-switch HomeKit sync state (v0.1.4, in-memory only
@@ -82,6 +86,9 @@ const (
 	HKSyncSynced HKSyncState = "synced"
 	// HKSyncFailed: the last live sync failed (hk_sync_error explains).
 	HKSyncFailed HKSyncState = "failed"
+	// HKSyncHidden: the switch is deliberately hidden from HomeKit
+	// (v0.1.9) — no accessory exists for it in the bridge, by design.
+	HKSyncHidden HKSyncState = "hidden"
 )
 
 // hkSyncRow is one in-memory HomeKit sync state.
@@ -108,6 +115,10 @@ type Switch struct {
 	LastCommandAt     time.Time `json:"last_command_at,omitempty"`
 	LastCommandSource string    `json:"last_command_source,omitempty"`
 	AID               uint64    `json:"aid"`
+	// HomeKitHidden (v0.1.9): the switch has no HomeKit accessory. The
+	// console and MQTT are unaffected; the aid is kept, so unhiding
+	// re-adds the accessory with the same HAP identity.
+	HomeKitHidden bool `json:"homekit_hidden"`
 	// HomeKit sync state (v0.1.4, in-memory only — never persisted).
 	HKSync      HKSyncState `json:"hk_sync"`
 	HKSyncError string      `json:"hk_sync_error,omitempty"`
@@ -124,6 +135,10 @@ type switchRow struct {
 	LastCommandAt     time.Time `json:"last_command_at,omitempty"`
 	LastCommandSource string    `json:"last_command_source,omitempty"`
 	AID               uint64    `json:"aid,omitempty"`
+	// HomeKitHidden is optional on disk: files written before v0.1.9
+	// have no such field and read as visible. No migration and no
+	// Version bump (Version is written but never read).
+	HomeKitHidden bool `json:"homekit_hidden,omitempty"`
 }
 
 // switchFile is the on-disk shape of switches.json. The aid counters are
@@ -267,7 +282,8 @@ func toSwitch(slug string, row switchRow) Switch {
 		Slug: slug, Name: row.Name, Type: row.Type, Target: row.Target,
 		Enabled: row.Enabled, UpdatedAt: row.UpdatedAt,
 		LastCommandAt: row.LastCommandAt, LastCommandSource: row.LastCommandSource,
-		AID: row.AID, HKSync: st, HKSyncError: errMsg, HKSyncedAt: at,
+		AID: row.AID, HomeKitHidden: row.HomeKitHidden,
+		HKSync: st, HKSyncError: errMsg, HKSyncedAt: at,
 	}
 }
 
@@ -558,6 +574,34 @@ func RenameSwitch(slug, name string) (Switch, error) {
 	saveSwitches()
 	notifyListeners(sw, ChangeRename, SourceConsole)
 	refreshSync(&sw)
+	return sw, nil
+}
+
+// SetHomeKitHidden toggles whether a switch appears in HomeKit (v0.1.9).
+// Every switch type may be hidden, including the global switch. The
+// switch, its MQTT topics and its aid are untouched: hiding removes the
+// HomeKit accessory live, unhiding re-adds it with the same aid, so the
+// Home app tile, room and automations survive a hide/unhide cycle. The
+// console and MQTT keep controlling the switch while it is hidden.
+func SetHomeKitHidden(slug string, hidden bool) (Switch, error) {
+	swMu.Lock()
+	row, ok := switches[slug]
+	if !ok {
+		swMu.Unlock()
+		return Switch{}, fmt.Errorf("unknown switch %q", slug)
+	}
+	changed := row.HomeKitHidden != hidden
+	row.HomeKitHidden = hidden
+	row.UpdatedAt = time.Now()
+	switches[slug] = row
+	sw := toSwitch(slug, row)
+	swMu.Unlock()
+
+	saveSwitches()
+	if changed {
+		notifyListeners(sw, ChangeVisibility, SourceConsole)
+		refreshSync(&sw)
+	}
 	return sw, nil
 }
 
