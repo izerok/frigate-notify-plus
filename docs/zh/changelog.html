@@ -271,12 +271,62 @@
 </header>
 
 <div class="docs-wrap">
-  <aside class="side"><nav class="sidenav" aria-label="Documentation"><a href="index.html">首页</a><a href="install.html">安装</a><div class="side-group">配置</div><a href="config/index.html">概览</a><a href="config/file.html">配置文件</a><a href="config/options.html">配置选项</a><a href="config/profilesandfilters.html">通知档案与过滤</a><a href="config/templates.html">模板</a><a href="config/sample.html">示例配置</a><a href="api.html">API</a><a class="active" href="changelog.html">更新日志</a></nav></aside>
+  <aside class="side"><nav class="sidenav" aria-label="Documentation"><a href="index.html">首页</a><a href="install.html">安装</a><div class="side-group">配置</div><a href="config/index.html">概览</a><a href="config/file.html">配置文件</a><a href="config/options.html">配置选项</a><a href="config/controls.html">控制开关</a><a href="config/profilesandfilters.html">通知档案与过滤</a><a href="config/templates.html">模板</a><a href="config/sample.html">示例配置</a><a href="api.html">API</a><a class="active" href="changelog.html">更新日志</a></nav></aside>
   <main>
-    <div class="pillstrip" aria-label="Documentation pages"><a href="index.html">首页</a><a href="install.html">安装</a><a href="config/index.html">概览</a><a href="config/file.html">配置文件</a><a href="config/options.html">配置选项</a><a href="config/profilesandfilters.html">通知档案与过滤</a><a href="config/templates.html">模板</a><a href="config/sample.html">示例配置</a><a href="api.html">API</a><a class="active" href="changelog.html">更新日志</a></div>
+    <div class="pillstrip" aria-label="Documentation pages"><a href="index.html">首页</a><a href="install.html">安装</a><a href="config/index.html">概览</a><a href="config/file.html">配置文件</a><a href="config/options.html">配置选项</a><a href="config/controls.html">控制开关</a><a href="config/profilesandfilters.html">通知档案与过滤</a><a href="config/templates.html">模板</a><a href="config/sample.html">示例配置</a><a href="api.html">API</a><a class="active" href="changelog.html">更新日志</a></div>
     <div class="crumbs"><a href="index.html">文档</a><span class="sep">/</span><span class="here">更新日志</span></div>
     <article class="article">
 <h1 id="changelog">更新日志</h1>
+<h2 id="v019-dec-11-2026"><a href="https://github.com/izerok/frigate-notify-plus/releases/tag/v0.1.9">v0.1.9</a> - 2026 年 12 月 11 日</h2>
+<ul>
+<li>所有开关（全局、相机、自定义）都可以从 HomeKit 中隐藏：控制台为每个开关新增“在 HomeKit 中隐藏/显示”操作；隐藏的开关带弱化徽标，其 HomeKit 配件会被实时移除（配对不受影响，aid 保留，因此取消隐藏后房间与自动化得以保留），而控制台与 MQTT 控制仍可正常使用</li>
+<li>评审细节清理（v0.1.7 评审的 N1–N8）：折叠按钮的 aria-expanded、YAML 预览不再静默截断、历史记录静音对话框会等待静音请求完成、模态框堆叠顺序、深色主题胶囊颜色，以及相关小修复</li>
+<li>首次引导向导修复：Bark 的可选字段在向导第 3 步不再被强制要求非空，配置加载失败也不再让保存/Ctrl+S 静默失效</li>
+</ul>
+<h2 id="v018-dec-11-2026"><a href="https://github.com/izerok/frigate-notify-plus/releases/tag/v0.1.8">v0.1.8</a> - 2026 年 12 月 11 日</h2>
+<ul>
+<li>相机开关现在可以删除了：<code>DeleteSwitch</code> 此前拒绝所有非 <code>custom</code> 类型，控制台也从不在相机行上绘制删除按钮，因此一台已失效的相机永远留在 <code>switches.json</code> 中——而 HomeKit 桥接每次启动都会从存储重建其配件，所以磁贴每次重启都会回来。删除相机时会清除其保留的 MQTT 状态并实时移除 HomeKit 配件（全局开关仍不可删除，重命名仍仅限自定义开关）。新增的自动对账器（启动 30 秒后，之后每 15 分钟）会重新读取 Frigate 的 <code>/api/config</code>，并清除 Frigate 不再报告的相机；拉取失败、解析失败或相机列表为空时绝不清除。Frigate 仍在报告的相机会在其下一个事件时回来（新 aid，永不复用）</li>
+<li>v0.1.7 评审修复（S1–S9）：浅色猫饭中的小字强调色现在使用更深的蓝绿色 <code>#117a8c</code>，而不是对比度 2.7:1 的 <code>#18a3ba</code>（<code>--fn-info</code> 令牌此前已定义但从未使用）；猫饭目录芯片覆盖规则不再吞掉悬停边框与搜索高亮；主题弹出框条目读作“猫饭（跟随系统）”/“Maofan (follows system)”；折叠的图标栏只在路由守卫提交导航后才展开，因此拒绝离开（“留在此页”）不再持久化一次展开；内容列随图标栏一起动画（<code>margin-left</code> .18s）；30 秒仪表盘节拍现在是真正的轻量轮询（只请求 <code>/api/v1/status</code>，就地更新健康条——不请求版本、历史记录、服务商栏、healthz/readyz 或静音状态，节拍失败时只改动“更新于”一行）；YAML 编辑进入脏状态跟踪、路由守卫与 <code>beforeunload</code>，且只要 YAML 卡片不含未保存编辑就会被清空，因此它永远不会显示保存前的文本；顶栏测试轮询可取消（导航或更新的测试会使其过期，不会在错误的页面上迟到弹出提示；瞬时状态失败会重试而不是中止）；“查看全部”会把仪表盘搜索带到历史记录页。实现 S7 时还修复了：守卫的“保存并离开”保存了却从不导航，因为 <code>confirmSave</code> 在 PUT 之前清除了 <code>afterSaveNav</code>——现在先捕获待处理的导航。浅色猫饭的 ok 文字加深为 <code>#146c38</code>（在胶囊背景上 5.9:1；计划中 <code>#1d8f4c</code> 的“≈4.6:1”无法复现——实际为 3.75:1）</li>
+</ul>
+<h2 id="v017-dec-10-2026"><a href="https://github.com/izerok/frigate-notify-plus/releases/tag/v0.1.7">v0.1.7</a> - 2026 年 12 月 10 日</h2>
+<ul>
+<li>新增第五个主题“猫饭”（Maofan），现为新访客的默认主题：蓝绿色强调色、炭黑主按钮与炭黑侧边栏选中项、浅色背景状态胶囊；浅色 + 深色合并为单个条目并跟随系统。原有四个主题仍可切换，主题弹出框新增“猫饭（跟随系统）”条目</li>
+<li>两端导航统一：侧边栏与移动端底栏由同一棵导航树渲染（总览 / 通知记录 / 通知渠道 / 设置）。侧边栏新增通知记录，并去掉消息模板顶行——模板现在只能从设置目录卡片（或 <code>#/templates</code>）进入。侧边栏可折叠为 68px 图标栏（底部按钮，持久化，首次绘制前恢复）；折叠时点击设置分支会先展开它</li>
+<li>保存收敛：干净状态下页眉保存按钮置灰（Ctrl+S 仍报告“没有可保存的内容”）；YAML 编辑走与表单相同的保存预览（模态框显示确切的待保存文本）；模板保存按钮遵循相同的脏状态语言。离开有未保存改动的配置/模板页会打开三选守卫（保存并离开 / 放弃修改 / 留在此页），悬浮栏的放弃操作会要求确认；“放弃修改，重新读取”菜单项已移除</li>
+<li>顶栏测试通知现在像渠道卡片测试一样经轮询验证（已送达 / 失败 / 无投递），而不再在 POST 落地时就弹出“已发送”；移动端顶栏胶囊保留其两字状态（开启 / 已停），而不再隐藏文字只留一个圆点</li>
+<li>配置区块胶囊条现在也在桌面端显示（粘性，与移动端相同的条）；预设移入通知渠道区块（目录叶子与深层链接随之移动），快速添加按钮会点名渠道（添加 Telegram …）；密度改为全局——仪表盘镜像与历史记录页共享该开关，仪表盘结果过滤已移除（只保留搜索）；从历史记录静音改为就地对话框，而不再跳转到仪表盘，quiet hours 更名为静默时段（按时间）；控制页将 MQTT | HomeKit 与新建开关 | 演示成对排布</li>
+<li>侧边栏状态块改为纯显示（不再是通往仪表盘的按钮）；侧边栏底部的语言切换与首次引导链接已移除（语言位于主题弹出框中，指南位于设置目录卡片上）；字段路径开关移入“更多操作”，其 YAML / 备份 / 导入条目各带一行说明；提示条瘦身为一行，Ctrl+S / Esc 说明移入保存预览模态框；恢复默认会先询问并点名模板（恢复默认（纯文本））。仪表盘每 30 秒轻量轮询一次（开关同步仍为 5 秒，失败只重写“更新于”一行，隐藏时暂停，离开超过 15 秒后返回时补拉）</li>
+</ul>
+<h2 id="v016-dec-10-2026"><a href="https://github.com/izerok/frigate-notify-plus/releases/tag/v0.1.6">v0.1.6</a> - 2026 年 12 月 10 日</h2>
+<ul>
+<li>设置侧边栏现在列出各区块且没有顶层行：在设置之下，八个子项（应用 / Frigate 连接 / 路由规则 / 通用提醒 / GenAI / 威胁优先级 / 静默与过滤 / 控制开关）按目录顺序排列，纯文字、无图标。该列表在任何与设置相关的页面上自动展开，在总览 / 通知记录上折叠；折叠箭头可手动切换，手动状态持续到离开页面为止（从不持久化）。选中的子项带蓝色竖条 + 浅蓝背景；在通知渠道 / 消息模板 / 首次引导上，顶行处于选中状态，列表保持展开且无任何高亮</li>
+<li>设置目录卡片现在带叶子芯片：每个子设置都有一个芯片，可直接深链到它（两段 hash，例如 <code>#/config/genai/schedules</code>），带蓝色落地高亮与完整路径面包屑（“设置 / GenAI / 定时总结”）。每张卡片最多显示 4 个芯片，其余藏在就地展开的 <code>+N</code> 芯片之后；芯片数字只出现在已有数据之处（已配置渠道、规则数量、已启用计划）。目录搜索现在也匹配子设置并高亮匹配的芯片</li>
+<li>移动端不变：4 键底栏、区块胶囊条与经目录芯片的叶子导航与此前完全一致；37 个叶子子设置不进侧边栏（最多两级）</li>
+</ul>
+<h2 id="v015-dec-10-2026"><a href="https://github.com/izerok/frigate-notify-plus/releases/tag/v0.1.5">v0.1.5</a> - 2026 年 12 月 10 日</h2>
+<ul>
+<li>将通知开关拆分为即时 / 定时：自定义开关新增两种目标类型 <code>instant</code> 与 <code>scheduled</code>。<code>instant</code> 开关把守 <code>sendAlert</code> 漏斗（事件通知、仅音频审查、GenAI 说明更新与威胁升级）；<code>scheduled</code> 开关把守 <code>dispatchSummary</code> 漏斗（定时计划与空闲活动总结一并包括）。两道门相互独立，当同一种类存在多个开关时，它们必须全部开启（AND）。某一种类没有开关时，该漏斗保持不变。测试通知仍绕过两道门，正如它绕过所有门一样</li>
+<li>绑定到 <code>all</code> 的自定义开关不把守任何东西——它是一个供 MQTT / HomeKit 自动化使用的独立控制位。控制台标签此前写着“全部通知”（all notifications），读起来像是它控制一切；现在读作“不控制通知（独立开关）”/“Does not control notifications (standalone)”。类型值 <code>all</code> 不变。现有的 <code>instant_notify</code> / <code>scheduled_notify</code> 开关（目标 <code>all</code>）必须删除并以新的目标类型重建，才能真正把守通知——相同的 slug 保持 MQTT 主题不变，HomeKit 配件获得新 aid（在“家庭”App 中重新分房间 / 重建自动化，无需重新配对）</li>
+<li>新建开关表单的控制对象下拉框新增即时通知 / 定时通知；开关列表与仪表盘小部件显示类型（“即时通知”/“定时通知”），而不再把该行误标为“全部通知”；目标 id 字段对不带 id 的类型隐藏</li>
+<li>被丢弃的通知在历史记录中记为“即时通知已关闭”/“定时通知已关闭”，且被门丢弃不消耗冷却</li>
+</ul>
+<h2 id="v014-dec-10-2026"><a href="https://github.com/izerok/frigate-notify-plus/releases/tag/v0.1.4">v0.1.4</a> - 2026 年 12 月 10 日</h2>
+<ul>
+<li>自定义开关现在即时同步到 HomeKit：创建、删除或重命名开关会实时添加、移除或重命名其配件，无需重启 HAP 服务器，也不触碰配对（v0.1.3 每次创建/删除都会重启桥接，且从不应用重命名——iOS 一直显示旧名称）</li>
+<li>HAP 库现在是 <code>izerok/hap</code> fork（上游 <code>brutella/hap</code> v0.0.35 + 公开的 <code>AddAccessory</code> / <code>RemoveAccessory</code> / <code>UpdateAccessoryName</code> / <code>RefreshConfig</code> / <code>Version</code> / <code>BridgedAccessories</code>；该 fork 还修复了上游 iid 分配器，因此上游 <code>TestConfigHash</code> 失败已消失）。<code>Restart()</code> 保留为手动后备，控制台新增“重新同步 HomeKit”（将桥接与开关存储对账）和“重启 HomeKit 服务”按钮</li>
+<li>控制台中的逐开关 HomeKit 同步状态：每行显示已同步 / 正在同步 / 等待同步 / 同步失败（带重试）；配对卡片显示桥接级同步状态与任何同步错误；仪表盘小部件在开关同步失败时发出警告。同步状态仅存于内存（不持久化到 <code>switches.json</code>），<code>GET /api/v1/controls</code> 行携带 <code>hk_sync</code> / <code>hk_sync_error</code> / <code>hk_synced_at</code>；桥接状态新增 <code>sync_state</code> / <code>sync_error</code> / <code>restart_state</code></li>
+<li>新增接口：<code>POST /api/v1/controls/homekit/resync</code>（将运行中的桥接与开关存储对账）与 <code>POST /api/v1/controls/homekit/restart</code>（手动重启桥接）</li>
+</ul>
+<h2 id="v013-dec-09-2026"><a href="https://github.com/izerok/frigate-notify-plus/releases/tag/v0.1.3">v0.1.3</a> - 2026 年 12 月 9 日</h2>
+<ul>
+<li>新增通知控制开关：一个内置全局开关、每台相机一个开关（首次见到时创建），以及用户自定义的命名开关，可绑定到一台相机、所有相机或一个渠道档案（<code>telegram#0</code>）；开关存储是唯一事实源，持久化在配置文件旁的 <code>switches.json</code> 中，因此重启会恢复上次状态（此前全局开关会重置为 ON）</li>
+<li>将开关状态发布到 MQTT 的 <code>frigate-notify-plus/switch/&lt;slug&gt;/state</code>（保留，QoS 1）并接受 <code>.../set</code> 命令（从不保留，仅绝对 <code>ON</code>/<code>OFF</code>），外加一个保留的 <code>frigate-notify-plus/available</code> birth/last-will；复用现有的 Frigate MQTT 连接，每次重连都会重新发布状态并续订订阅，优雅关停发送保留的 <code>offline</code></li>
+<li>内嵌原生 HomeKit (HAP) 桥接（<code>brutella/hap</code> v0.0.35）：一个桥接（“Frigate Notify”）加上每个控制开关一个 Switch 配件，位于 :51826，配对存储位于 <code>&lt;data-dir&gt;/homekit</code> 下，控制台中有二维码 + 设置码；PIN/SetupId 在首次运行时随机生成并持久化，永不使用默认值；添加或移除开关只重启 HAP 服务器（配对不受影响）</li>
+<li>新增控制台页面 <code>#/config/controls</code>（也是一个设置目录卡片，共 11 张卡片），带 MQTT 状态条、HomeKit 配对卡片、开关列表、新建开关表单，以及一个真的通过 broker 发布 <code>set</code> 并等待状态回声的 MQTT 演示；仪表盘右栏新增开关小部件；仪表盘与控制页每 5 秒轮询一次</li>
+<li>堵上四个全局开关绕过口：仅音频审查、GenAI 更新与 GenAI 总结现在都遵守全局开关（测试通知有意仍绕过它）；开关关闭导致的丢弃在历史记录中记为“全局通知已关闭”/“相机通知已关闭”</li>
+<li>修复仪表盘 MQTT 磁贴在已连接时报告“disconnected”的问题：后端状态是 <code>ok</code>，控制台却拿它与 <code>connected</code> 比较</li>
+<li><code>notif_state</code> API 现在是全局开关的别名：它读取并翻转持久化的开关，因此改动在重启后仍保留，并同步到 MQTT 与 HomeKit</li>
+</ul>
 <h2 id="v012-nov-26-2026"><a href="https://github.com/izerok/frigate-notify-plus/releases/tag/v0.1.2">v0.1.2</a> - 2026 年 11 月 26 日</h2>
 <ul>
 <li>新增通知投递的出站代理支持：全局 <code>alerts.general.proxy</code>（<code>url</code> + <code>no_proxy</code>）作用于所有通知渠道和监控探活，每个服务商档案也可设置自己的 <code>proxy</code> 覆盖项——留空跟随全局代理，<code>direct</code> 强制直连，或填该档案自己的代理地址（<code>http://</code>、<code>https://</code>、<code>socks5://</code> 或 <code>socks5h://</code>，可带凭据）</li>
@@ -316,7 +366,7 @@
     </article>
     <div class="prevnext"><a class="pn-card prev" href="api.html"><span class="pn-cap">&larr; 上一页</span><span class="pn-name">API</span></a><span></span></div>
   </main>
-  <aside class="toc"><div class="toc-box"><div class="toc-title">本页目录</div><a class="lvl2" href="#v012-nov-26-2026">v0.1.2 - 2026 年 11 月 26 日</a><a class="lvl2" href="#v011-nov-26-2026">v0.1.1 - 2026 年 11 月 26 日</a><a class="lvl2" href="#v010-nov-25-2026">v0.1.0 - 2026 年 11 月 25 日</a></div></aside>
+  <aside class="toc"><div class="toc-box"><div class="toc-title">本页目录</div><a class="lvl2" href="#v019-dec-11-2026">v0.1.9 - 2026 年 12 月 11 日</a><a class="lvl2" href="#v018-dec-11-2026">v0.1.8 - 2026 年 12 月 11 日</a><a class="lvl2" href="#v017-dec-10-2026">v0.1.7 - 2026 年 12 月 10 日</a><a class="lvl2" href="#v016-dec-10-2026">v0.1.6 - 2026 年 12 月 10 日</a><a class="lvl2" href="#v015-dec-10-2026">v0.1.5 - 2026 年 12 月 10 日</a><a class="lvl2" href="#v014-dec-10-2026">v0.1.4 - 2026 年 12 月 10 日</a><a class="lvl2" href="#v013-dec-09-2026">v0.1.3 - 2026 年 12 月 9 日</a><a class="lvl2" href="#v012-nov-26-2026">v0.1.2 - 2026 年 11 月 26 日</a><a class="lvl2" href="#v011-nov-26-2026">v0.1.1 - 2026 年 11 月 26 日</a><a class="lvl2" href="#v010-nov-25-2026">v0.1.0 - 2026 年 11 月 25 日</a></div></aside>
 </div>
 
 <footer>

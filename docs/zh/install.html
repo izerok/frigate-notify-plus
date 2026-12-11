@@ -271,27 +271,28 @@
 </header>
 
 <div class="docs-wrap">
-  <aside class="side"><nav class="sidenav" aria-label="Documentation"><a href="index.html">首页</a><a class="active" href="install.html">安装</a><div class="side-group">配置</div><a href="config/index.html">概览</a><a href="config/file.html">配置文件</a><a href="config/options.html">配置选项</a><a href="config/profilesandfilters.html">通知档案与过滤</a><a href="config/templates.html">模板</a><a href="config/sample.html">示例配置</a><a href="api.html">API</a><a href="changelog.html">更新日志</a></nav></aside>
+  <aside class="side"><nav class="sidenav" aria-label="Documentation"><a href="index.html">首页</a><a class="active" href="install.html">安装</a><div class="side-group">配置</div><a href="config/index.html">概览</a><a href="config/file.html">配置文件</a><a href="config/options.html">配置选项</a><a href="config/controls.html">控制开关</a><a href="config/profilesandfilters.html">通知档案与过滤</a><a href="config/templates.html">模板</a><a href="config/sample.html">示例配置</a><a href="api.html">API</a><a href="changelog.html">更新日志</a></nav></aside>
   <main>
-    <div class="pillstrip" aria-label="Documentation pages"><a href="index.html">首页</a><a class="active" href="install.html">安装</a><a href="config/index.html">概览</a><a href="config/file.html">配置文件</a><a href="config/options.html">配置选项</a><a href="config/profilesandfilters.html">通知档案与过滤</a><a href="config/templates.html">模板</a><a href="config/sample.html">示例配置</a><a href="api.html">API</a><a href="changelog.html">更新日志</a></div>
+    <div class="pillstrip" aria-label="Documentation pages"><a href="index.html">首页</a><a class="active" href="install.html">安装</a><a href="config/index.html">概览</a><a href="config/file.html">配置文件</a><a href="config/options.html">配置选项</a><a href="config/controls.html">控制开关</a><a href="config/profilesandfilters.html">通知档案与过滤</a><a href="config/templates.html">模板</a><a href="config/sample.html">示例配置</a><a href="api.html">API</a><a href="changelog.html">更新日志</a></div>
     <div class="crumbs"><a href="index.html">文档</a><span class="sep">/</span><span class="here">安装</span></div>
     <article class="article">
 <h1 id="install-setup">安装 / 设置</h1>
 <p>配置可通过配置文件或环境变量提供，细节见<a href="config/file.html">这里</a>。配置文件模板在<a href="config/sample.html">这里</a>。</p>
 <p>大部分配置也可以通过内置 Web UI 控制台完成——见下文<a href="#first-run">首次运行</a>。</p>
 <h2 id="docker-recommended">Docker（推荐）</h2>
-<p>镜像发布在 GitHub Container Registry（GHCR）上。拉取后使用主机网络运行，这样它能访问局域网内的 Frigate 和 MQTT：</p>
-<div class="highlight"><pre><span></span><code>docker<span class="w"> </span>pull<span class="w"> </span>ghcr.io/izerok/frigate-notify-plus:v0.1.2
+<p>镜像发布在 GitHub Container Registry（GHCR）上，并同步到 Docker Hub（<code>zerozzcc/frigate-notify-plus</code>）——两个仓库任选，标签一致。拉取后使用主机网络运行，这样它能访问局域网内的 Frigate 和 MQTT：</p>
+<div class="highlight"><pre><span></span><code>docker<span class="w"> </span>pull<span class="w"> </span>ghcr.io/izerok/frigate-notify-plus:v0.1.9
 docker<span class="w"> </span>run<span class="w"> </span>-d<span class="w"> </span>--name<span class="w"> </span>frigate-notify-plus<span class="w"> </span>--network<span class="w"> </span>host<span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>-v<span class="w"> </span>/srv/frigate-notify-plus:/data<span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>-e<span class="w"> </span><span class="nv">TZ</span><span class="o">=</span>Asia/Shanghai<span class="w"> </span><span class="se">\</span>
-<span class="w">  </span>ghcr.io/izerok/frigate-notify-plus:v0.1.2
+<span class="w">  </span>ghcr.io/izerok/frigate-notify-plus:v0.1.9
 </code></pre></div>
+<p>更习惯 Docker Hub？把下面所有镜像名换掉即可：<code>docker pull zerozzcc/frigate-notify-plus:v0.1.9</code>（compose 里写 <code>image: zerozzcc/frigate-notify-plus:v0.1.9</code>）。</p>
 <p>把一个主机目录挂载到 <code>/data</code>（将 <code>/srv/frigate-notify-plus</code> 替换为你的路径）。数据目录存放 <code>config.yml</code>、<code>logs/</code> 和 <code>mute.json</code>，因此配置和日志在容器重建后依然保留——删除容器不会删除数据。无需再挂载 <code>config.yml</code> 文件。</p>
 <p>或者使用 compose：</p>
 <div class="highlight"><pre><span></span><code><span class="nt">services</span><span class="p">:</span>
 <span class="w">  </span><span class="nt">frigate-notify-plus</span><span class="p">:</span>
-<span class="w">    </span><span class="nt">image</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ghcr.io/izerok/frigate-notify-plus:v0.1.2</span>
+<span class="w">    </span><span class="nt">image</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ghcr.io/izerok/frigate-notify-plus:v0.1.9</span>
 <span class="w">    </span><span class="nt">container_name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">frigate-notify-plus</span>
 <span class="w">    </span><span class="nt">network_mode</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">host</span>
 <span class="w">    </span><span class="nt">environment</span><span class="p">:</span>
@@ -310,7 +311,7 @@ docker<span class="w"> </span>load<span class="w"> </span>-i<span class="w"> </s
 <p>数据目录可通过 <code>FN_DATA_DIR</code> 环境变量（或 <code>-d</code> 参数）更改，配置文件位置仍可通过 <code>FN_CONFIGFILE</code> 环境变量（或 <code>-c</code> 参数）覆盖——例如，继续使用单个挂载的配置文件：</p>
 <div class="highlight"><pre><span></span><code><span class="nt">services</span><span class="p">:</span>
 <span class="w">  </span><span class="nt">frigate-notify-plus</span><span class="p">:</span>
-<span class="w">    </span><span class="nt">image</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ghcr.io/izerok/frigate-notify-plus:v0.1.2</span>
+<span class="w">    </span><span class="nt">image</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ghcr.io/izerok/frigate-notify-plus:v0.1.9</span>
 <span class="w">    </span><span class="nt">network_mode</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">host</span>
 <span class="w">    </span><span class="nt">environment</span><span class="p">:</span>
 <span class="w">      </span><span class="nt">FN_CONFIGFILE</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/app/config/config.yml</span>
@@ -326,7 +327,7 @@ docker<span class="w"> </span>load<span class="w"> </span>-i<span class="w"> </s
 <p>对于 docker secrets，先配置好你的 secret，然后把相应的环境变量指向 secret 文件。例如，如果你有一个名为 <code>mqtt_password</code> 的 secret，想把它提供给 frigate-notify-plus：</p>
 <div class="highlight"><pre><span></span><code><span class="nt">services</span><span class="p">:</span>
 <span class="w">  </span><span class="nt">frigate-notify-plus</span><span class="p">:</span>
-<span class="w">    </span><span class="nt">image</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ghcr.io/izerok/frigate-notify-plus:v0.1.2</span>
+<span class="w">    </span><span class="nt">image</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ghcr.io/izerok/frigate-notify-plus:v0.1.9</span>
 <span class="w">    </span><span class="nt">environment</span><span class="p">:</span>
 <span class="w">      </span><span class="nt">FN_FRIGATE__MQTT__PASSWORD</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/run/secrets/mqtt_password</span>
 </code></pre></div>

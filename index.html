@@ -339,7 +339,7 @@
   <div class="wrap">
     <div class="sec-head">
       <h2 data-i18n="shotsH2">The console</h2>
-      <p data-i18n="shotsP">A sidebar workbench on port 8000: status dashboard, notification history, full configuration, templates and a setup wizard — in four themes.</p>
+      <p data-i18n="shotsP">A sidebar workbench on port 8000: status dashboard, notification history, full configuration, templates and a setup wizard — in five themes, the teal-and-charcoal Maofan by default.</p>
     </div>
     <div class="shots">
       <figure>
@@ -368,16 +368,16 @@
         <button class="tab active" data-tab="docker" type="button">Docker</button>
         <button class="tab" data-tab="compose" type="button">Docker Compose</button>
       </div>
-      <pre id="code-docker"><code data-i18n-html="codeDocker"><span class="cm"># Pull the image from GHCR and run it next to Frigate</span>
-docker pull <span class="hl">ghcr.io/izerok/frigate-notify-plus:v0.1.2</span>
+      <pre id="code-docker"><code data-i18n-html="codeDocker"><span class="cm"># Pull the image from GHCR (or Docker Hub: zerozzcc/frigate-notify-plus) and run it next to Frigate</span>
+docker pull <span class="hl">ghcr.io/izerok/frigate-notify-plus:v0.1.9</span>
 docker run -d --name frigate-notify-plus --network host \
   -v /srv/frigate-notify-plus:/data \
   -e TZ=Asia/Shanghai \
-  ghcr.io/izerok/frigate-notify-plus:v0.1.2</code></pre>
-      <pre id="code-compose" hidden><code data-i18n-html="codeCompose"><span class="cm"># docker-compose.yml — the same file ships in the repo</span>
+  ghcr.io/izerok/frigate-notify-plus:v0.1.9</code></pre>
+      <pre id="code-compose" hidden><code data-i18n-html="codeCompose"><span class="cm"># docker-compose.yml — the same file ships in the repo (Docker Hub image: zerozzcc/frigate-notify-plus)</span>
 services:
   frigate-notify-plus:
-    image: <span class="hl">ghcr.io/izerok/frigate-notify-plus:v0.1.2</span>
+    image: <span class="hl">ghcr.io/izerok/frigate-notify-plus:v0.1.9</span>
     container_name: frigate-notify-plus
     network_mode: host
     environment:
@@ -463,21 +463,21 @@ services:
       s3t: "You get the complete message",
       s3p: "The snapshot lands instantly, the summary is edited into the same message, and the clip follows. One notification that ends up complete — with per-camera mute and cooldowns keeping it quiet when it should be.",
       shotsH2: "The console",
-      shotsP: "A sidebar workbench on port 8000: status dashboard, notification history, full configuration, templates and a setup wizard — in four themes.",
+      shotsP: "A sidebar workbench on port 8000: status dashboard, notification history, full configuration, templates and a setup wizard — in five themes, the teal-and-charcoal Maofan by default.",
       capConfig: '<strong>Notification channels</strong>Every provider as a form — secrets masked, filters per profile, a test send on each card.',
       capMobile: '<strong>On your phone</strong>The same console with a bottom navigation bar — check status and mute a camera from anywhere on your LAN.',
       instH2: "Up in two minutes",
       instP: 'You need Frigate 0.18.x reachable on your LAN and Docker on the host. GenAI features additionally need Frigate’s GenAI configured, with a provider that has the <em>descriptions</em> role.',
-      codeDocker: String.raw`<span class="cm"># Pull the image from GHCR and run it next to Frigate</span>
-docker pull <span class="hl">ghcr.io/izerok/frigate-notify-plus:v0.1.2</span>
+      codeDocker: String.raw`<span class="cm"># Pull the image from GHCR (or Docker Hub: zerozzcc/frigate-notify-plus) and run it next to Frigate</span>
+docker pull <span class="hl">ghcr.io/izerok/frigate-notify-plus:v0.1.9</span>
 docker run -d --name frigate-notify-plus --network host \
   -v /srv/frigate-notify-plus:/data \
   -e TZ=Asia/Shanghai \
-  ghcr.io/izerok/frigate-notify-plus:v0.1.2`,
-      codeCompose: String.raw`<span class="cm"># docker-compose.yml — the same file ships in the repo</span>
+  ghcr.io/izerok/frigate-notify-plus:v0.1.9`,
+      codeCompose: String.raw`<span class="cm"># docker-compose.yml — the same file ships in the repo (Docker Hub image: zerozzcc/frigate-notify-plus)</span>
 services:
   frigate-notify-plus:
-    image: <span class="hl">ghcr.io/izerok/frigate-notify-plus:v0.1.2</span>
+    image: <span class="hl">ghcr.io/izerok/frigate-notify-plus:v0.1.9</span>
     container_name: frigate-notify-plus
     network_mode: host
     environment:
@@ -526,21 +526,21 @@ services:
       s3t: "你收到完整的消息",
       s3p: "快照立即到达，摘要编辑进同一条消息，视频片段随后补上。一条最终完整的通知——还有按相机的静音和冷却，在该安静的时候保持安静。",
       shotsH2: "控制台",
-      shotsP: "运行在 8000 端口的侧边栏工作台：状态看板、通知历史、完整配置、模板和设置向导——共四款主题。",
+      shotsP: "运行在 8000 端口的侧边栏工作台：状态看板、通知历史、完整配置、模板和设置向导——共五款主题，默认是青色配炭黑的猫饭。",
       capConfig: '<strong>通知渠道</strong>每个服务商都是一张表单——密钥打码、每个档案带过滤条件、每张卡片上就能发测试通知。',
       capMobile: '<strong>手机上也能用</strong>同一套控制台，带底部导航栏——在局域网里随时查看状态、静音某个相机。',
       instH2: "两分钟跑起来",
       instP: '你需要局域网内可达的 Frigate 0.18.x，以及一台装了 Docker 的主机。GenAI 功能还需要 Frigate 已配置好 GenAI，且服务商带有 <em>descriptions</em> 角色。',
-      codeDocker: String.raw`<span class="cm"># 从 GHCR 拉取镜像，在 Frigate 旁边运行</span>
-docker pull <span class="hl">ghcr.io/izerok/frigate-notify-plus:v0.1.2</span>
+      codeDocker: String.raw`<span class="cm"># 从 GHCR 拉取镜像（或 Docker Hub：zerozzcc/frigate-notify-plus），在 Frigate 旁边运行</span>
+docker pull <span class="hl">ghcr.io/izerok/frigate-notify-plus:v0.1.9</span>
 docker run -d --name frigate-notify-plus --network host \
   -v /srv/frigate-notify-plus:/data \
   -e TZ=Asia/Shanghai \
-  ghcr.io/izerok/frigate-notify-plus:v0.1.2`,
-      codeCompose: String.raw`<span class="cm"># docker-compose.yml —— 仓库中附带同一份文件</span>
+  ghcr.io/izerok/frigate-notify-plus:v0.1.9`,
+      codeCompose: String.raw`<span class="cm"># docker-compose.yml —— 仓库中附带同一份文件（Docker Hub 镜像：zerozzcc/frigate-notify-plus）</span>
 services:
   frigate-notify-plus:
-    image: <span class="hl">ghcr.io/izerok/frigate-notify-plus:v0.1.2</span>
+    image: <span class="hl">ghcr.io/izerok/frigate-notify-plus:v0.1.9</span>
     container_name: frigate-notify-plus
     network_mode: host
     environment:

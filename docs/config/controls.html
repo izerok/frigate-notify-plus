@@ -1,0 +1,509 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Control Switches — Frigate Notify Plus Docs</title>
+<meta name="description" content="Documentation for Frigate Notify Plus — Frigate notifications with GenAI summaries and a full Web UI.">
+<style>
+  :root{
+    --blue:#2563eb; --blue-dark:#1d4ed8; --blue-soft:#eff6ff;
+    --ink:#0f172a; --muted:#64748b; --faint:#94a3b8;
+    --bg:#f8fafc; --surface:#ffffff; --border:#e2e8f0;
+    --radius:12px;
+    --shadow-lg:0 24px 60px -12px rgba(15,23,42,.18), 0 4px 16px rgba(15,23,42,.06);
+    --shadow-sm:0 1px 2px rgba(15,23,42,.05), 0 4px 14px rgba(15,23,42,.05);
+    --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+  }
+  *{margin:0;padding:0;box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Liberation Sans","PingFang SC","Microsoft YaHei","Noto Sans CJK SC","Source Han Sans SC","Helvetica Neue",Arial,sans-serif;
+    color:var(--ink); background:var(--bg); line-height:1.6;
+    -webkit-font-smoothing:antialiased;
+  }
+  a{color:var(--blue);text-decoration:none}
+  a:hover{text-decoration:underline}
+  .wrap{max-width:1120px;margin:0 auto;padding:0 24px}
+
+  /* ---------- top bar (same as landing) ---------- */
+  header.site{
+    position:sticky;top:0;z-index:50;
+    background:rgba(255,255,255,.92);backdrop-filter:blur(10px);
+    border-bottom:1px solid var(--border);
+  }
+  .bar{display:flex;align-items:center;gap:28px;height:64px;max-width:1360px;margin:0 auto;padding:0 24px}
+  .brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:17px;color:var(--ink);white-space:nowrap}
+  .brand:hover{text-decoration:none}
+  .brand .plus{color:var(--blue)}
+  nav.top{display:flex;gap:26px;margin-left:auto;align-items:center}
+  nav.top a{color:#334155;font-size:15px;font-weight:500}
+  nav.top a:hover{color:var(--blue);text-decoration:none}
+  nav.top a.current{color:var(--blue);font-weight:600;box-shadow:inset 0 -2px 0 var(--blue);padding:4px 0}
+  .btn{
+    display:inline-flex;align-items:center;gap:8px;
+    font-size:15px;font-weight:600;border-radius:10px;
+    padding:10px 18px;border:1px solid transparent;cursor:pointer;
+    transition:background .15s ease,border-color .15s ease;
+  }
+  .btn:hover{text-decoration:none}
+  .btn-primary{background:var(--blue);color:#fff}
+  .btn-primary:hover{background:var(--blue-dark)}
+  .btn-sm{padding:8px 14px;font-size:14px}
+  .langpill{display:flex;gap:2px;padding:3px;border-radius:999px;background:#f1f5f9;border:1px solid var(--border)}
+  .langpill button{
+    font:inherit;font-size:13.5px;font-weight:600;line-height:1.35;
+    border:none;background:transparent;color:#64748b;
+    padding:4px 13px;border-radius:999px;cursor:pointer;white-space:nowrap;
+  }
+  .langpill button.active{background:var(--blue);color:#fff}
+
+  /* ---------- docs layout ---------- */
+  .docs-wrap{max-width:1360px;margin:0 auto;padding:34px 24px 72px;
+    display:grid;grid-template-columns:236px minmax(0,1fr) 224px;gap:36px;align-items:start}
+  .side{position:sticky;top:92px}
+  .sidenav{display:flex;flex-direction:column;gap:2px;max-height:calc(100vh - 116px);overflow-y:auto;padding-right:4px}
+  .sidenav a{
+    color:#334155;font-size:14.5px;font-weight:500;line-height:1.4;
+    padding:7px 12px;border-radius:8px;border-left:3px solid transparent;
+  }
+  .sidenav a:hover{background:#eef2f7;color:var(--ink);text-decoration:none}
+  .sidenav a.active{background:var(--blue-soft);color:var(--blue-dark);font-weight:600;border-left-color:var(--blue)}
+  .side-group{
+    margin:16px 0 6px;padding:0 12px;
+    font-size:12px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--faint);
+  }
+  .side-group:first-child{margin-top:0}
+
+  /* mobile pill strip (hidden on desktop) */
+  .pillstrip{display:none}
+
+  .crumbs{font-size:13.5px;color:var(--faint);margin-bottom:14px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .crumbs a{color:var(--muted);font-weight:500}
+  .crumbs a:hover{color:var(--blue)}
+  .crumbs .sep{color:#cbd5e1}
+  .crumbs .here{color:var(--ink);font-weight:600}
+
+  .article{
+    background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);
+    box-shadow:var(--shadow-sm);padding:42px 46px 38px;min-width:0;
+  }
+
+  /* ---------- article typography ---------- */
+  .article h1{font-size:33px;font-weight:800;letter-spacing:-.015em;line-height:1.2;margin-bottom:18px}
+  .article h2{font-size:23px;font-weight:750;letter-spacing:-.01em;line-height:1.3;
+    margin:42px 0 14px;padding-top:30px;border-top:1px solid var(--border)}
+  .article h1 + h2{margin-top:30px;padding-top:26px}
+  .article h3{font-size:18.5px;font-weight:700;margin:30px 0 10px}
+  .article h4{font-size:16px;font-weight:700;margin:24px 0 8px}
+  .article p{font-size:15.5px;line-height:1.75;color:#1e293b;margin:0 0 14px}
+  .article ul,.article ol{margin:0 0 14px;padding-left:24px;font-size:15.5px;line-height:1.7;color:#1e293b}
+  .article li{margin:5px 0}
+  .article li > ul,.article li > ol{margin:5px 0 2px}
+  .article strong{color:var(--ink)}
+  .article hr{border:none;border-top:1px solid var(--border);margin:30px 0}
+  .article img{max-width:100%;height:auto;border-radius:8px}
+  .article blockquote{border-left:3px solid #dbeafe;background:var(--blue-soft);
+    padding:12px 18px;border-radius:0 10px 10px 0;margin:0 0 16px}
+  .article blockquote p{margin:0}
+
+  .article code{
+    font-family:var(--mono);font-size:.86em;
+    background:#f1f5f9;border:1px solid var(--border);border-radius:6px;
+    padding:1px 6px;color:var(--ink);
+    overflow-wrap:anywhere;
+  }
+  main{min-width:0}
+  /* code blocks: light slate, filename strip + copy chip */
+  .article .highlight{
+    position:relative;background:#f8fafc;border:1px solid var(--border);
+    border-radius:var(--radius);margin:0 0 20px;overflow:hidden;
+  }
+  .article .highlight .filename{
+    display:block;background:#eef2f7;border-bottom:1px solid var(--border);
+    font-family:var(--mono);font-size:12.5px;color:var(--muted);
+    padding:8px 16px;
+  }
+  .article .highlight::after{
+    content:"Copy";position:absolute;top:7px;right:10px;
+    font-size:11.5px;font-weight:600;color:var(--muted);
+    background:#fff;border:1px solid var(--border);border-radius:7px;padding:3px 9px;
+  }
+  .article .highlight pre{
+    padding:17px 20px;overflow-x:auto;background:transparent;
+    font-family:var(--mono);font-size:13px;line-height:1.7;white-space:pre;
+  }
+  .article .highlight pre code{background:none;border:none;padding:0;white-space:pre;font-size:13px}
+  .article .highlight .c,.article .highlight .c1,.article .highlight .cm{color:#94a3b8;font-style:italic}
+  .article .highlight .nt{color:var(--blue-dark)}
+  .article .highlight .s,.article .highlight .s1,.article .highlight .s2{color:#047857}
+  .article .highlight .k,.article .highlight .kd,.article .highlight .kn{color:#6d28d9}
+  .article .highlight .p{color:#64748b}
+  .article .highlight .err{background:none;color:inherit}
+
+  /* tables */
+  .article table{width:100%;border-collapse:collapse;margin:0 0 20px;font-size:14.5px;display:block;overflow-x:auto}
+  .article th{background:#f8fafc;font-weight:650;text-align:left;color:var(--ink)}
+  .article th,.article td{border:1px solid var(--border);padding:9px 13px;line-height:1.55;vertical-align:top}
+  .article tbody tr:nth-child(even){background:#fbfcfe}
+
+  /* callouts */
+  .article .admonition{
+    border-radius:var(--radius);padding:15px 19px 4px;margin:0 0 20px;
+    border:1px solid #dbeafe;background:var(--blue-soft);
+  }
+  .article .admonition .admonition-title{
+    font-size:12.5px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;
+    color:var(--blue-dark);margin-bottom:8px;
+  }
+  .article .admonition p{font-size:15px}
+  .article .admonition.tip{border-color:#a7f3d0;background:#ecfdf5}
+  .article .admonition.tip .admonition-title{color:#047857}
+  .article .admonition.warning,.article .admonition.caution{border-color:#fde68a;background:#fffbeb}
+  .article .admonition.warning .admonition-title,.article .admonition.caution .admonition-title{color:#b45309}
+  .article .admonition.danger,.article .admonition.error{border-color:#fecaca;background:#fef2f2}
+  .article .admonition.danger .admonition-title,.article .admonition.error .admonition-title{color:#b91c1c}
+  .article details{
+    border:1px solid #dbeafe;background:var(--blue-soft);
+    border-radius:var(--radius);padding:14px 19px;margin:0 0 20px;
+  }
+  .article details summary{
+    font-size:12.5px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;
+    color:var(--blue-dark);cursor:pointer;margin-bottom:6px;
+  }
+  .article details p{font-size:15px}
+
+  /* prev / next */
+  .prevnext{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:34px}
+  .pn-card{
+    background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);
+    padding:16px 20px;display:flex;flex-direction:column;gap:3px;box-shadow:var(--shadow-sm);
+  }
+  .pn-card:hover{border-color:#bfdbfe;text-decoration:none}
+  .pn-card.next{text-align:right;align-items:flex-end}
+  .pn-cap{font-size:12.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--faint)}
+  .pn-name{font-size:16px;font-weight:650;color:var(--ink)}
+
+  /* ---------- on-this-page TOC ---------- */
+  .toc{position:sticky;top:92px}
+  .toc-box{border-left:2px solid var(--border);padding-left:16px;max-height:calc(100vh - 116px);overflow-y:auto}
+  .toc-title{font-size:12px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--faint);margin-bottom:10px}
+  .toc a{display:block;font-size:13.5px;line-height:1.45;color:var(--muted);padding:3.5px 0}
+  .toc a:hover{color:var(--blue);text-decoration:none}
+  .toc a.lvl3{padding-left:14px;font-size:13px}
+
+  /* ---------- footer (same as landing) ---------- */
+  footer{background:#0f172a;color:#94a3b8;padding:56px 0 40px}
+  .foot{display:flex;gap:40px;flex-wrap:wrap;justify-content:space-between;align-items:flex-start}
+  .foot .brand{color:#fff}
+  .foot-links{display:flex;gap:28px}
+  .foot-links a{color:#cbd5e1;font-size:15px;font-weight:500}
+  .foot-links a:hover{color:#fff}
+  .foot-meta{margin-top:34px;padding-top:22px;border-top:1px solid #1e293b;font-size:13.5px;color:#64748b;line-height:1.7}
+  .foot-meta a{color:#94a3b8;text-decoration:underline}
+
+  /* ---------- responsive ---------- */
+  @media (max-width:1180px){
+    .docs-wrap{grid-template-columns:236px minmax(0,1fr)}
+    .toc{display:none}
+  }
+  @media (max-width:880px){
+    .docs-wrap{grid-template-columns:minmax(0,1fr);padding-top:0;gap:22px}
+    .side{display:none}
+    .pillstrip{
+      display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;
+      position:sticky;top:64px;z-index:40;
+      background:rgba(248,250,252,.94);backdrop-filter:blur(10px);
+      margin:0 -24px;padding:12px 24px;border-bottom:1px solid var(--border);
+    }
+    .pillstrip::-webkit-scrollbar{display:none}
+    .pillstrip a{
+      flex:0 0 auto;font-size:13.5px;font-weight:600;color:#475569;
+      background:#fff;border:1px solid var(--border);border-radius:999px;padding:6px 14px;
+    }
+    .pillstrip a:hover{text-decoration:none;border-color:#cbd5e1}
+    .pillstrip a.active{background:var(--blue);border-color:var(--blue);color:#fff}
+    .article{padding:28px 22px 26px}
+    .article h1{font-size:27px}
+    .prevnext{grid-template-columns:1fr}
+    .pn-card.next{text-align:left;align-items:flex-start}
+  }
+  @media (max-width:760px){
+    nav.top a:not(.keep){display:none}
+    nav.top{gap:14px}
+  }
+  @media (max-width:560px){
+    .bar{gap:12px}
+    .brand{font-size:16px}
+    .bar .btn{display:none}
+    .langpill button{padding:4px 11px}
+  }
+
+  .langpill a{font-size:13.5px;font-weight:600;line-height:1.35;color:#64748b;padding:4px 13px;border-radius:999px;white-space:nowrap}
+  .langpill a:hover{text-decoration:none;color:var(--blue)}
+  .langpill a.active{background:var(--blue);color:#fff}
+  @media (max-width:560px){.langpill a{padding:4px 11px}}
+</style>
+</head>
+<body>
+
+<header class="site">
+  <div class="bar">
+    <a class="brand" href="../../index.html">
+      <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#2563eb"/><path d="M16 6.5 8 9.3v6.1c0 5 3.4 8.6 8 10.1 4.6-1.5 8-5.1 8-10.1V9.3L16 6.5Z" fill="none" stroke="#fff" stroke-width="1.8" stroke-linejoin="round"/><path d="M16 11.2a3.4 3.4 0 0 1 3.4 3.4c0 2.6.8 3.4 1.3 4H11.3c.5-.6 1.3-1.4 1.3-4A3.4 3.4 0 0 1 16 11.2Z" fill="#fff"/><circle cx="16" cy="20.6" r="1.5" fill="#fff"/></svg>
+      Frigate&nbsp;Notify&nbsp;<span class="plus">Plus</span>
+    </a>
+    <nav class="top">
+      <a href="../../index.html#features">Features</a>
+      <a href="../../index.html#screenshots">Screenshots</a>
+      <a href="../../index.html#install">Install</a>
+      <a href="../index.html" class="current" aria-current="page">Docs</a>
+      <span class="langpill" role="group" aria-label="Language">
+        <a href="../zh/config/controls.html" onclick="try{localStorage.setItem('fnp-site-lang','zh')}catch(e){}">&#20013;&#25991;</a>
+        <a href="../zh/config/options.html" class="active" onclick="try{localStorage.setItem('fnp-site-lang','en')}catch(e){}">EN</a>
+      </span>
+      <a class="btn btn-primary btn-sm keep" href="https://github.com/izerok/frigate-notify-plus" style="color:#fff">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>
+        GitHub
+      </a>
+    </nav>
+  </div>
+</header>
+
+<div class="docs-wrap">
+  <aside class="side"><nav class="sidenav" aria-label="Documentation"><a href="../index.html">Home</a><a href="../install.html">Install</a><div class="side-group">Config</div><a href="index.html">Overview</a><a href="file.html">Config File</a><a href="options.html">Config Options</a><a class="active" href="controls.html">Control Switches</a><a href="profilesandfilters.html">Alert Profiles &amp; Filters</a><a href="templates.html">Templates</a><a href="sample.html">Sample Config</a><a href="../api.html">API</a><a href="../changelog.html">Changelog</a></nav></aside>
+  <main>
+    <div class="pillstrip" aria-label="Documentation pages"><a href="../index.html">Home</a><a href="../install.html">Install</a><a href="index.html">Overview</a><a href="file.html">Config File</a><a href="options.html">Config Options</a><a class="active" href="controls.html">Control Switches</a><a href="profilesandfilters.html">Alert Profiles &amp; Filters</a><a href="templates.html">Templates</a><a href="sample.html">Sample Config</a><a href="../api.html">API</a><a href="../changelog.html">Changelog</a></div>
+    <div class="crumbs"><a href="../index.html">Docs</a><span class="sep">/</span><a href="index.html">Config</a><span class="sep">/</span><span class="here">Control Switches</span></div>
+    <article class="article">
+<h1 id="control-switches">Control Switches</h1>
+<p>Control switches decide whether a notification may go out at all. There are three kinds, and one store — <code>switches.json</code> next to <code>config.yml</code> — is the single source of truth for all of them. The console, the REST API, MQTT and HomeKit all read and write that store, so a flip in any one place shows up everywhere else. A restart restores the last state (before v0.1.3 the global switch was memory-only and reset to ON).</p>
+<p><img src="../screenshots/en/controls.png" alt="Control switches page: MQTT (external) and native HomeKit"></p>
+
+<table>
+<thead>
+<tr>
+<th>Switch</th>
+<th>Slug</th>
+<th>What it controls</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Global</td>
+<td><code>global</code></td>
+<td>Every notification. This is what the topbar pill and <code>POST /api/v1/notif_state</code> flip. The global switch cannot be deleted.</td>
+</tr>
+<tr>
+<td>Per-camera</td>
+<td><code>camera_&lt;id&gt;</code></td>
+<td>One camera, e.g. <code>camera_front_door</code>. Created on first sight of the camera (default ON). Camera switches can be deleted from the console; see below for what deletion does and when a deleted camera switch comes back.</td>
+</tr>
+<tr>
+<td>Custom</td>
+<td>your slug</td>
+<td>Bound to one camera, to one channel profile (<code>telegram#0</code>), to <strong>instant notifications</strong>, to <strong>scheduled notifications</strong>, or to nothing at all (<code>all</code>). Created in the console or via <code>POST /api/v1/controls</code>. Only custom switches can be renamed.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Deleting and pruning camera switches.</strong> A camera switch can be deleted from the console, just like a custom switch; the global switch stays undeletable, and renaming stays custom-only. Deleting a camera switch clears its retained MQTT state and removes its HomeKit accessory live, without touching pairing. Separately, a server-side reconciler re-reads Frigate's <code>/api/config</code> 30 seconds after startup and then every 15 minutes, and prunes the switches of cameras Frigate no longer reports. A fetch or parse failure — or an empty camera list — never prunes anything, so a Frigate outage cannot wipe your switches. If you delete the switch of a camera Frigate still reports, the switch reappears on that camera's next event, with a fresh HomeKit accessory id (aid); accessory/switch ids are never reused.</p>
+<p>A switch that is OFF drops the alert before cooldown, hourly cap and delivery, and the drop is recorded in history ("全局通知已关闭" / "相机通知已关闭" / "即时通知已关闭" / "定时通知已关闭"). The drop consumes nothing: no cooldown, no cap, no <code>LastNotification</code> stamp. Test notifications intentionally bypass the switches. A channel switch bound to <code>telegram#0</code> removes that one profile from the sender list while it is OFF; the other profiles keep working.</p>
+<p><strong>Instant vs. scheduled: two funnels, two gates.</strong> Instant notifications are everything that goes through <code>sendAlert</code> — event alerts, audio-only reviews, GenAI caption updates and threat escalations — and a custom switch bound to <strong>instant notifications</strong> gates exactly that funnel. Scheduled notifications are everything that goes through <code>dispatchSummary</code> — clock schedules ("定时总结") and idle activity summaries ("活动总结") alike — and a custom switch bound to <strong>scheduled notifications</strong> gates exactly that funnel. The two gates are independent: instant OFF does not stop a scheduled summary, scheduled OFF does not stop an event alert. When several switches of one kind exist, <strong>all</strong> of them must be ON for that funnel to send (AND semantics). With no switch of a kind, the funnel is open. Test notifications bypass both gates. A custom switch bound to <code>all</code> ("不控制通知（独立开关）") gates <strong>nothing</strong> — it is a standalone control bit for MQTT / HomeKit automations, not a notification gate; that is why the two example switches below (<code>instant_notify</code> / <code>scheduled_notify</code>) only started controlling notifications once they were rebuilt with the new target kinds (v0.1.5).</p>
+<h2 id="mqtt-generic-no-discovery">MQTT (generic, no discovery)</h2>
+<p>Switch state is published on the same MQTT connection the app already uses for Frigate events (same ClientID — a second connection would kick the first off the broker). The topic prefix defaults to <code>frigate-notify-plus</code> (<code>alerts.controls.topic_prefix</code>), so with the default prefix the contract is: <code>frigate-notify-plus/switch/&lt;slug&gt;/state</code> is retained at QoS 1 with payload <code>ON</code> / <code>OFF</code>; <code>frigate-notify-plus/switch/&lt;slug&gt;/set</code> is never retained and accepts absolute <code>ON</code> / <code>OFF</code> only; and <code>frigate-notify-plus/available</code> is retained with payload <code>online</code> / <code>offline</code>, the <code>offline</code> side covered by the last-will (LWT).</p>
+<table>
+<thead>
+<tr>
+<th>Topic</th>
+<th>Retained</th>
+<th>QoS</th>
+<th>Payload</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>&lt;prefix&gt;/switch/&lt;slug&gt;/state</code></td>
+<td>yes</td>
+<td>1</td>
+<td><code>ON</code> / <code>OFF</code></td>
+</tr>
+<tr>
+<td><code>&lt;prefix&gt;/switch/&lt;slug&gt;/set</code></td>
+<td><strong>no</strong></td>
+<td>1</td>
+<td><code>ON</code> / <code>OFF</code></td>
+</tr>
+<tr>
+<td><code>&lt;prefix&gt;/available</code></td>
+<td>yes</td>
+<td>1</td>
+<td><code>online</code> / <code>offline</code> (last-will)</td>
+</tr>
+</tbody>
+</table>
+<p>Rules of the contract:</p>
+<ul>
+<li>State is retained, commands are never retained.</li>
+<li><code>set</code> and <code>state</code> are separate topics; a <code>set</code> is only ever answered by a state echo, never by writing the <code>set</code> topic back.</li>
+<li>Payloads are absolute <code>ON</code>/<code>OFF</code>, never <code>TOGGLE</code>. Anything else — and empty payloads (the retained-state delete marker) — is ignored.</li>
+<li>Every accepted <code>set</code> is echoed as retained state, normally within 500 ms.</li>
+<li>On (re)connect the app republishes the birth message (<code>online</code>), every retained state and re-subscribes to every <code>set</code> topic (paho does not re-subscribe by itself). Graceful shutdown sends retained <code>offline</code>; an abnormal disconnect is covered by the last-will.</li>
+<li>Deleting a switch — custom or camera — clears its retained state (empty retained payload) and drops its <code>set</code> subscription. Accessory/switch ids are never reused.</li>
+<li>This is a generic contract for any MQTT client. There is no Home Assistant discovery in v0.1.3; configure the switch by hand. Example (manual MQTT switch, no discovery). The switch in this example is named <code>instant_notify</code> — since v0.1.5, a switch rebuilt with target kind <code>instant</code> genuinely controls instant notifications; before that it was a standalone control bit that gated nothing:</li>
+</ul>
+<div class="highlight"><pre><span></span><code>switch:
+  - platform: mqtt
+    name: "Instant notify"
+    state_topic: "frigate-notify-plus/switch/instant_notify/state"
+    command_topic: "frigate-notify-plus/switch/instant_notify/set"
+    availability_topic: "frigate-notify-plus/available"
+    payload_on: "ON"
+    payload_off: "OFF"
+    state_on: "ON"
+    state_off: "OFF"
+</code></pre></div>
+<div class="highlight"><pre><span></span><code># Watch a switch (retained state arrives immediately):
+mosquitto_sub -h &lt;broker&gt; -t 'frigate-notify-plus/switch/global/state' -v
+# Flip it like any client would:
+mosquitto_pub -h &lt;broker&gt; -t 'frigate-notify-plus/switch/global/set' -m OFF
+</code></pre></div>
+<p>WebAPI polling mode has no MQTT client, so the controls page reports "MQTT 未启用" and the demo refuses to run until MQTT is enabled in the Frigate settings. Note that Frigate's own <code>frigate/notifications/set|state</code> is a different layer: Frigate decides whether events are pushed at all, this service decides whether received events are sent to channels.</p>
+<h2 id="homekit-native-no-home-assistant">HomeKit (native, no Home Assistant)</h2>
+<p>The app embeds a HomeKit (HAP) bridge — the <code>izerok/hap</code> fork of <code>brutella/hap</code> v0.0.35, which adds public <code>AddAccessory</code> / <code>RemoveAccessory</code> / <code>UpdateAccessoryName</code> so switches sync live — so an iPhone pairs directly with the app. No Home Assistant, no HomeKit Bridge plugin, no hub needed for local control (a home hub — Apple TV, HomePod or a resident iPad — is still needed for remote access and automations).</p>
+<ul>
+<li>One bridge, "Frigate Notify", plus one Switch accessory per control switch, on port <strong>51826</strong>.</li>
+<li>Pairing state lives in <code>&lt;data-dir&gt;/homekit</code> (the HAP store) plus <code>identity.json</code> in the same directory (PIN + SetupId).</li>
+<li>The PIN (8 digits) and SetupId are randomly generated on first run and persisted. There is no default PIN. The console shows the QR code (<code>X-HM://</code> URI) and the setup code; the QR is also served at <code>/api/v1/controls/homekit/qr.png</code>.</li>
+<li>First pairing shows an "Uncertified Accessory" warning — tap "Add Anyway". No MFi certification is needed for non-commercial open-source use, and there is no "Works with Apple Home" badge.</li>
+</ul>
+<h3 id="pairing">Pairing</h3>
+<ol>
+<li>Open the iPhone Home app, tap + → Add Accessory.</li>
+<li>Scan the QR code on the controls page, or tap "I Don't Have a Code" and enter the setup code manually.</li>
+<li>The switches appear in Home — tap to toggle. The console cannot confirm pairing by itself; if nothing appears, check the phone is on the same LAN as the app.</li>
+</ol>
+<h3 id="after-pairing">After pairing</h3>
+<ul>
+<li>Toggling a switch in the Home app flips the same store, so MQTT state and the console follow immediately (and the other way round).</li>
+<li>Adding or removing a switch syncs the accessory live (a few seconds at most); pairing is unaffected. That includes deleting a camera switch from the console — its accessory is removed live. The console says so on the controls page, and each switch row shows its HomeKit sync state (synced / syncing / pending / failed, with a retry button on failure).</li>
+<li>Renaming a switch (custom switches only) pushes the new name to the accessory live, and iOS may keep showing the old name — it caches accessory names.</li>
+<li><strong>Forget all pairings</strong> deletes every iPhone pairing and restarts the bridge; the bridge identity (PIN/SetupId) is unchanged, so the same setup code works again.</li>
+<li><strong>Reset bridge identity</strong> deletes the identity and all pairings, generates a fresh PIN/SetupId and restarts. The bridge appears as a brand-new accessory: every iPhone must pair again with the new code.</li>
+</ul>
+<h3 id="hiding-a-switch-from-homekit">Hiding a switch from HomeKit (new in v0.1.9)</h3>
+<p>Not every switch belongs in the Home app. Since v0.1.9, every switch — global, camera and custom alike — has a console action, <strong>Hide in HomeKit</strong> (and <strong>Show in HomeKit</strong> to bring it back). Hiding removes the switch's accessory from the bridge live; showing adds it back live. Pairing is untouched either way — no re-pairing, no bridge restart.</p>
+<p>A hidden switch is only hidden from HomeKit: it keeps working everywhere else. The console and MQTT can still flip it, and it still gates notifications exactly as before. In the console, a hidden switch carries a muted "Hidden in HomeKit" badge, and its sync line reads "Hidden in HomeKit · console and MQTT still control it" instead of the usual sync state.</p>
+<p>The switch's accessory id (aid) is preserved while it is hidden, so when you show it again it returns as the same accessory — its room assignment and any automations referencing it survive the round trip. Hiding is therefore safe to use for switches you only drive from the console or MQTT automations and don't want cluttering the Home app.</p>
+<h2 id="console">Console</h2>
+<p><code>#/config/controls</code> (settings directory, 11 cards) holds the MQTT status bar, the HomeKit pairing card, the switch list, a new-switch form and an MQTT demo. In the switch list, custom and camera switches can be deleted (the global switch cannot), custom switches can be renamed, and every switch can be hidden from or shown in HomeKit (v0.1.9). The demo really publishes a <code>set</code> through the broker — the same path a Home Assistant client uses — and waits for the state echo before reporting success; if no echo arrives it says so instead of showing a green check. The dashboard right rail carries a switch widget, and the dashboard and controls pages poll every 5 seconds.</p>
+<h2 id="api">API</h2>
+<table>
+<thead>
+<tr>
+<th>Endpoint</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>GET /api/v1/controls</code></td>
+<td>List all switches (each row carries <code>hk_sync</code> / <code>hk_sync_error</code> / <code>hk_synced_at</code>)</td>
+</tr>
+<tr>
+<td><code>POST /api/v1/controls</code></td>
+<td>Create a custom switch <code>{name, slug, target:{kind, id}}</code> — kind is <code>camera</code> | <code>all</code> | <code>channel</code> | <code>instant</code> | <code>scheduled</code>; <code>instant</code> / <code>scheduled</code> / <code>all</code> take no id</td>
+</tr>
+<tr>
+<td><code>GET /api/v1/controls/&lt;slug&gt;</code></td>
+<td>One switch</td>
+</tr>
+<tr>
+<td><code>POST /api/v1/controls/&lt;slug&gt;/set</code></td>
+<td>Flip a switch <code>{enabled, source?}</code></td>
+</tr>
+<tr>
+<td><code>DELETE /api/v1/controls/&lt;slug&gt;</code></td>
+<td>Delete a custom or camera switch (the global switch cannot be deleted). Clears the retained MQTT state and removes the HomeKit accessory live; a camera Frigate still reports reappears on its next event with a fresh aid</td>
+</tr>
+<tr>
+<td><code>POST /api/v1/controls/&lt;slug&gt;/rename</code></td>
+<td>Rename a custom switch <code>{name}</code> (syncs to HomeKit live)</td>
+</tr>
+<tr>
+<td><code>POST /api/v1/controls/&lt;slug&gt;/homekit-hidden</code></td>
+<td>Hide or show a switch in HomeKit <code>{hidden}</code> (v0.1.9). Works for global, camera and custom switches; the accessory is removed/added live, pairing untouched, aid preserved</td>
+</tr>
+<tr>
+<td><code>GET /api/v1/controls/mqtt</code></td>
+<td>MQTT transport status + topic shapes</td>
+</tr>
+<tr>
+<td><code>GET /api/v1/controls/homekit</code></td>
+<td>HAP bridge status (incl. <code>sync_state</code>, <code>sync_error</code>, <code>restart_state</code>, <code>setup_uri</code>, <code>setup_code</code>, <code>paired</code>, <code>paired_count</code>)</td>
+</tr>
+<tr>
+<td><code>POST /api/v1/controls/homekit/resync</code></td>
+<td>Reconcile the running bridge with the switch store (live add/remove, state re-push)</td>
+</tr>
+<tr>
+<td><code>POST /api/v1/controls/homekit/restart</code></td>
+<td>Manually restart the HAP bridge (pairing unaffected)</td>
+</tr>
+<tr>
+<td><code>POST /api/v1/controls/homekit/forget-pairings</code></td>
+<td>Forget all pairings, restart bridge</td>
+</tr>
+<tr>
+<td><code>POST /api/v1/controls/homekit/reset-identity</code></td>
+<td>New identity + PIN, restart bridge</td>
+</tr>
+<tr>
+<td><code>POST /api/v1/controls/demo</code></td>
+<td>Publish a <code>set</code> through the broker (simulated MQTT client)</td>
+</tr>
+<tr>
+<td><code>GET /api/v1/controls/homekit/qr.png</code></td>
+<td>Pairing QR code (PNG)</td>
+</tr>
+<tr>
+<td><code>GET/POST /api/v1/notif_state</code></td>
+<td>The global switch's alias (unchanged path, now persisted)</td>
+</tr>
+</tbody>
+</table>
+<p><code>last_command_source</code> on a switch is one of <code>MQTT</code>, <code>HomeKit</code>, <code>控制台</code>, <code>API</code> (and <code>模拟 MQTT</code>, reserved). A demo flip round-trips through the broker, so it is honestly recorded as <code>MQTT</code>.</p>
+<h2 id="config">Config</h2>
+<div class="highlight"><pre><span></span><code>alerts:
+  controls:
+    mqtt_enabled: true        # publish switch state to MQTT (needs frigate.mqtt enabled)
+    topic_prefix: frigate-notify-plus
+    homekit_enabled: true     # run the built-in HomeKit bridge on :51826
+</code></pre></div>
+    </article>
+    <div class="prevnext"><a class="pn-card prev" href="options.html"><span class="pn-cap">&larr; Previous</span><span class="pn-name">Config Options</span></a><a class="pn-card next" href="profilesandfilters.html"><span class="pn-cap">Next &rarr;</span><span class="pn-name">Alert Profiles &amp; Filters</span></a></div>
+  </main>
+  
+</div>
+
+<footer>
+  <div class="wrap">
+    <div class="foot">
+      <a class="brand" href="../../index.html">
+        <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#2563eb"/><path d="M16 6.5 8 9.3v6.1c0 5 3.4 8.6 8 10.1 4.6-1.5 8-5.1 8-10.1V9.3L16 6.5Z" fill="none" stroke="#fff" stroke-width="1.8" stroke-linejoin="round"/><path d="M16 11.2a3.4 3.4 0 0 1 3.4 3.4c0 2.6.8 3.4 1.3 4H11.3c.5-.6 1.3-1.4 1.3-4A3.4 3.4 0 0 1 16 11.2Z" fill="#fff"/><circle cx="16" cy="20.6" r="1.5" fill="#fff"/></svg>
+        Frigate&nbsp;Notify&nbsp;<span class="plus" style="color:#60a5fa">Plus</span>
+      </a>
+      <div class="foot-links">
+        <a href="../index.html">Documentation</a>
+        <a href="https://github.com/izerok/frigate-notify-plus">GitHub</a>
+        <a href="https://github.com/izerok/frigate-notify-plus/releases">Releases</a>
+      </div>
+    </div>
+    <div class="foot-meta">
+      Frigate Notify Plus is released under the MIT License.<br>
+      Built on <a href="https://github.com/0x2142/frigate-notify">0x2142/frigate-notify</a>, and works with <a href="https://frigate.video">Frigate NVR</a>. Not affiliated with the Frigate project.
+    </div>
+  </div>
+</footer>
+
+</body>
+</html>
