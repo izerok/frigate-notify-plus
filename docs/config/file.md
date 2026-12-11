@@ -598,7 +598,7 @@ alerts:
 
 ### Bark
 
-Bark sends iOS push notifications via a Bark server (the public server at `https://api.day.app`, or a self-hosted server).
+Bark sends iOS push notifications via a Bark server (the public server at `https://api.day.app`, or a self-hosted server). The event snapshot is attached as the notification image when `frigate.public_url` is set: Bark carries an image URL and the phone fetches it, so the public URL must be reachable from the phone. Without a public URL, Bark notifications are text-only.
 
 - **enabled** (Optional - Default: `false`)
     - Env: `FN_ALERTS__BARK__ENABLED`
