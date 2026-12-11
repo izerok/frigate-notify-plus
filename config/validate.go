@@ -616,6 +616,27 @@ func (c *Config) normalizePointerDefaults() {
 			digest.Targets[j].Index = models.IntPtr(-1)
 		}
 	}
+	disc := &c.Alerts.General.DisconnectAlerts
+	if disc.Enabled == nil {
+		disc.Enabled = models.BoolPtr(false)
+	}
+	if disc.ThresholdMinutes == nil {
+		disc.ThresholdMinutes = models.IntPtr(5)
+	}
+	if disc.Frigate == nil {
+		disc.Frigate = models.BoolPtr(true)
+	}
+	if disc.MQTT == nil {
+		disc.MQTT = models.BoolPtr(true)
+	}
+	if disc.Cameras == nil {
+		disc.Cameras = models.BoolPtr(true)
+	}
+	for j := range disc.Targets {
+		if disc.Targets[j].Index == nil {
+			disc.Targets[j].Index = models.IntPtr(-1)
+		}
+	}
 	genai := &c.Alerts.General.GenAI
 	if genai.Enabled == nil {
 		genai.Enabled = models.BoolPtr(true)
@@ -838,6 +859,20 @@ func (c *Config) validateHistoryStats() []string {
 		}
 		if idx := models.DerefInt(target.Index, -1); idx < -1 || idx >= count {
 			errs = append(errs, fmt.Sprintf("alerts.general.stats_digest.targets.%d.index: target provider %q index %d is out of range (profiles: %d, use -1 for all profiles)", j, target.Provider, idx, count))
+		}
+	}
+	disc := c.Alerts.General.DisconnectAlerts
+	if t := disc.ThresholdMinutes; t != nil && (*t < 1 || *t > 120) {
+		errs = append(errs, "alerts.general.disconnect_alerts.threshold_minutes: must be between 1 and 120")
+	}
+	for j, target := range disc.Targets {
+		count, ok := providerProfileCount(c, target.Provider)
+		if !ok {
+			errs = append(errs, fmt.Sprintf("alerts.general.disconnect_alerts.targets.%d.provider: unknown provider %q in target", j, target.Provider))
+			continue
+		}
+		if idx := models.DerefInt(target.Index, -1); idx < -1 || idx >= count {
+			errs = append(errs, fmt.Sprintf("alerts.general.disconnect_alerts.targets.%d.index: target provider %q index %d is out of range (profiles: %d, use -1 for all profiles)", j, target.Provider, idx, count))
 		}
 	}
 	return errs

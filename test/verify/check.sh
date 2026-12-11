@@ -933,4 +933,20 @@ for needle in 'loadHistoryPage' 'exportHistory' 'id="histFrom"' 'statsDigestHtml
 done
 echo "history + stats digest phase ok"
 
+echo "== disconnect alerts phase (16): v0.2.0 WS-B =="
+# Config round trip: enable with a 1-minute threshold via full-config PUT is
+# exercised by the console; here the served UI must carry the card and the
+# config API must expose the disconnect_alerts defaults.
+curl -fsS $API/api/v1/config | python3 -c "
+import json,sys
+d = json.load(sys.stdin)
+disc = d['alerts']['general']['disconnect_alerts']
+assert disc['threshold_minutes'] == 5 and disc['frigate'] is True, disc
+print('disconnect_alerts defaults ok', disc)
+"
+for needle in 'disconnectHtml' 'id="disconnectCard"' 'disc.cardHead' 'disc.threshold'; do
+  grep -qF "$needle" /tmp/ui.html || { echo "FAIL: served UI lacks $needle"; exit 1; }
+done
+echo "disconnect alerts phase ok"
+
 echo "ALL CHECKS PASSED"

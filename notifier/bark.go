@@ -82,13 +82,19 @@ func SendBark(event models.Event, provider notifMeta) {
 		payload.Badge = &badge
 	}
 	// Bark displays the image URL inside the notification and the phone
-	// fetches it, so the snapshot must be addressed by the public URL —
-	// the same mechanism as Gotify's bigImageUrl. Without a public URL
-	// there is nothing reachable to send. Summary events carry no ID
-	// and get no image.
-	if config.ConfigData.Frigate.PublicURL != "" && event.ID != "" {
+	// fetches it (Bark has no base64 image support — the APNs payload
+	// cap rules it out). With a public URL the snapshot is addressed by
+	// it, the same mechanism as Gotify's bigImageUrl. Without one, the
+	// Frigate LAN address is sent as-is: a phone on the LAN or VPN
+	// fetches the image fine, and outside the LAN only the image fails
+	// to load — the notification itself is unaffected. Summary events
+	// carry no ID and get no image.
+	if event.ID != "" {
 		snapshotURL := buildSnapshotURL(event).String()
-		payload.Image = strings.ReplaceAll(snapshotURL, config.ConfigData.Frigate.Server, config.ConfigData.Frigate.PublicURL)
+		if config.ConfigData.Frigate.PublicURL != "" {
+			snapshotURL = strings.ReplaceAll(snapshotURL, config.ConfigData.Frigate.Server, config.ConfigData.Frigate.PublicURL)
+		}
+		payload.Image = snapshotURL
 	}
 	data, err := json.Marshal(payload)
 	if err != nil {

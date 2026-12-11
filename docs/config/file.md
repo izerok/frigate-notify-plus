@@ -277,6 +277,15 @@ All alert providers (Discord, Gotify, etc) also support optional filters & the a
     - **weekday** (Optional - Default: `1`) - Weekly mode only: 0=Sunday … 6=Saturday
     - **targets** (Optional) - Provider profiles that receive the digest; if empty, every enabled provider receives it
     - The console （通用提醒 → 统计摘要） can preview the text and send it immediately (`POST /api/v1/stats_digest/preview`, `POST /api/v1/stats_digest/run`)
+- **disconnect_alerts** (Optional)
+    - System alerts when a monitored connection drops: one alert after the outage persists past the threshold, one more on recovery; shorter blips never alert, and flapping cannot spam (each new outage must again persist for the full threshold)
+    - Sources: the Frigate API (probed via `/api/version` every 30s; the probe also keeps the dashboard health tile current), the MQTT broker connection (only when MQTT is enabled), and individual cameras (`camera_fps` 0 in `/api/stats` — Frigate receiving no frames; only evaluated while the API answers, so a Frigate outage does not double-alert every camera). A 90-second startup grace keeps the initial connect sequence from counting as an outage
+    - Delivery respects the global switch only: camera, instant/scheduled and channel switches do not gate system alerts, and they bypass `max_notifications_per_hour`. Outcomes are recorded in history
+    - **enabled** (Optional - Default: `false`) - Turn disconnect alerts on
+    - **threshold_minutes** (Optional - Default: `5`) - Minutes an outage must last before alerting (1–120)
+    - **frigate** / **mqtt** / **cameras** (Optional - Default: `true`) - Per-source toggles
+    - **targets** (Optional) - Provider profiles that receive the alerts; if empty, every enabled provider receives them
+    - The console card lives under 通用提醒 → 断连告警
 - **genai** (Optional)
     - Settings for Frigate's [GenAI](https://docs.frigate.video/configuration/genai/) feature support
     - When Frigate has GenAI configured, it generates AI descriptions for review events including a title, scene summary, threat level, and object descriptions
@@ -614,7 +623,7 @@ alerts:
 
 ### Bark
 
-Bark sends iOS push notifications via a Bark server (the public server at `https://api.day.app`, or a self-hosted server). The event snapshot is attached as the notification image when `frigate.public_url` is set: Bark carries an image URL and the phone fetches it, so the public URL must be reachable from the phone. Without a public URL, Bark notifications are text-only.
+Bark sends iOS push notifications via a Bark server (the public server at `https://api.day.app`, or a self-hosted server). The event snapshot is attached as the notification image: Bark carries an image URL and the phone fetches it (Bark has no base64 image support). With `frigate.public_url` set, the image is addressed by the public URL, which the phone must be able to reach. Without a public URL, the Frigate LAN address is sent as-is — the image loads when the phone is on the LAN/VPN, and outside the LAN only the image is missing while the notification still arrives.
 
 - **enabled** (Optional - Default: `false`)
     - Env: `FN_ALERTS__BARK__ENABLED`

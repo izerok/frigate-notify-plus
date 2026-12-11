@@ -127,7 +127,9 @@ func TestSendBarkEmptyOptionals(t *testing.T) {
 	if err := json.Unmarshal([]byte(got.body), &raw); err != nil {
 		t.Fatalf("payload is not valid JSON: %v", err)
 	}
-	for _, key := range []string{"sound", "badge", "icon", "image", "url", "group", "level"} {
+	// image is not in this list: an event with an ID always carries the
+	// snapshot image URL (public URL or LAN fallback).
+	for _, key := range []string{"sound", "badge", "icon", "url", "group", "level"} {
 		if _, ok := raw[key]; ok {
 			t.Errorf("key %q must be omitted when unset", key)
 		}
@@ -169,40 +171,56 @@ func TestSendBarkImage(t *testing.T) {
 	}
 }
 
-// TestSendBarkImageOmitted checks no image is sent when there is no public
-// URL to address the snapshot by, and none for summary events (no ID) even
-// when a public URL is configured.
-func TestSendBarkImageOmitted(t *testing.T) {
+// TestSendBarkImageLANFallback checks that without a public URL the
+// snapshot image is addressed by the Frigate LAN address as-is (the phone
+// fetches it on LAN/VPN; outside, only the image fails to load).
+func TestSendBarkImageLANFallback(t *testing.T) {
+	got, _ := setupBark(t, models.Bark{DeviceKey: "k"}, http.StatusOK, `{"code":200,"message":"success"}`)
 	origServer := config.ConfigData.Frigate.Server
 	origPublicURL := config.ConfigData.Frigate.PublicURL
+	origSnapBbox := config.ConfigData.Alerts.General.SnapBbox
 	t.Cleanup(func() {
 		config.ConfigData.Frigate.Server = origServer
 		config.ConfigData.Frigate.PublicURL = origPublicURL
+		config.ConfigData.Alerts.General.SnapBbox = origSnapBbox
 	})
-	config.ConfigData.Frigate.Server = "http://frigate.lan:5000"
+	config.ConfigData.Frigate.Server = "http://192.168.1.10:5000"
+	config.ConfigData.Frigate.PublicURL = ""
+	config.ConfigData.Alerts.General.SnapBbox = true
 
-	for _, tc := range []struct {
-		name      string
-		publicURL string
-		event     models.Event
-	}{
-		{"no public URL", "", models.Event{ID: "evt1", Camera: "front_door"}},
-		{"summary event", "https://frigate.example.com", models.Event{}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			got, _ := setupBark(t, models.Bark{DeviceKey: "k"}, http.StatusOK, `{"code":200,"message":"success"}`)
-			config.ConfigData.Frigate.PublicURL = tc.publicURL
+	SendBark(models.Event{ID: "evt1", Camera: "front_door"}, notifMeta{name: "bark", index: 0})
 
-			SendBark(tc.event, notifMeta{name: "bark", index: 0})
+	var payload struct {
+		Image string `json:"image"`
+	}
+	if err := json.Unmarshal([]byte(got.body), &payload); err != nil {
+		t.Fatalf("payload is not valid JSON: %v\n%s", err, got.body)
+	}
+	want := "http://192.168.1.10:5000/api/events/evt1/snapshot.jpg?bbox=1"
+	if payload.Image != want {
+		t.Errorf("image = %q, want %q", payload.Image, want)
+	}
+}
 
-			var raw map[string]any
-			if err := json.Unmarshal([]byte(got.body), &raw); err != nil {
-				t.Fatalf("payload is not valid JSON: %v", err)
-			}
-			if _, ok := raw["image"]; ok {
-				t.Errorf("image must be omitted, body = %s", got.body)
-			}
-		})
+// TestSendBarkImageOmitted checks no image is sent for summary events
+// (no ID), with or without a public URL.
+func TestSendBarkImageOmitted(t *testing.T) {
+	origPublicURL := config.ConfigData.Frigate.PublicURL
+	t.Cleanup(func() { config.ConfigData.Frigate.PublicURL = origPublicURL })
+
+	for _, publicURL := range []string{"", "https://frigate.example.com"} {
+		got, _ := setupBark(t, models.Bark{DeviceKey: "k"}, http.StatusOK, `{"code":200,"message":"success"}`)
+		config.ConfigData.Frigate.PublicURL = publicURL
+
+		SendBark(models.Event{}, notifMeta{name: "bark", index: 0})
+
+		var raw map[string]any
+		if err := json.Unmarshal([]byte(got.body), &raw); err != nil {
+			t.Fatalf("payload is not valid JSON: %v", err)
+		}
+		if _, ok := raw["image"]; ok {
+			t.Errorf("image must be omitted for summary event (publicURL=%q), body = %s", publicURL, got.body)
+		}
 	}
 }
 
