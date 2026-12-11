@@ -137,8 +137,8 @@ func newGenAIUpdateFixture(t *testing.T, frigateStatus int, detectionJSON string
 
 	config.ConfigData.Frigate.Server = frigate.URL
 	config.ConfigData.Frigate.PublicURL = "http://public"
-	config.ConfigData.Alerts.General.GenAI.Enabled = true
-	config.ConfigData.Alerts.General.GenAI.UpdateNotif = true
+	config.ConfigData.Alerts.General.GenAI.Enabled = models.BoolPtr(true)
+	config.ConfigData.Alerts.General.GenAI.UpdateNotif = models.BoolPtr(true)
 
 	profile := models.Webhook{Server: webhook.URL}
 	profile.Enabled = true
@@ -200,13 +200,13 @@ func TestProcessGenAIReviewUpdateDropped(t *testing.T) {
 		{
 			name:          "genai disabled",
 			frigateStatus: http.StatusOK,
-			configure:     func() { config.ConfigData.Alerts.General.GenAI.Enabled = false },
+			configure:     func() { config.ConfigData.Alerts.General.GenAI.Enabled = models.BoolPtr(false) },
 			review:        genaiReview("rev-1", []string{"det-1"}, meta),
 		},
 		{
 			name:          "update_notif disabled",
 			frigateStatus: http.StatusOK,
-			configure:     func() { config.ConfigData.Alerts.General.GenAI.UpdateNotif = false },
+			configure:     func() { config.ConfigData.Alerts.General.GenAI.UpdateNotif = models.BoolPtr(false) },
 			review:        genaiReview("rev-1", []string{"det-1"}, meta),
 		},
 		{

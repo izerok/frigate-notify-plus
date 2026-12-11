@@ -15,29 +15,29 @@ func threatPriorityFor(provider string, level int) (int, bool) {
 	case "ntfy":
 		switch level {
 		case 2:
-			return tp.NtfyCritical, true
+			return models.DerefInt(tp.NtfyCritical, 5), true
 		case 1:
-			return tp.NtfySuspicious, true
+			return models.DerefInt(tp.NtfySuspicious, 4), true
 		default:
-			return tp.NtfyNormal, true
+			return models.DerefInt(tp.NtfyNormal, 3), true
 		}
 	case "gotify":
 		switch level {
 		case 2:
-			return tp.GotifyCritical, true
+			return models.DerefInt(tp.GotifyCritical, 10), true
 		case 1:
-			return tp.GotifySuspicious, true
+			return models.DerefInt(tp.GotifySuspicious, 8), true
 		default:
-			return tp.GotifyNormal, true
+			return models.DerefInt(tp.GotifyNormal, 5), true
 		}
 	case "pushover":
 		switch level {
 		case 2:
-			return tp.PushoverCritical, true
+			return models.DerefInt(tp.PushoverCritical, 2), true
 		case 1:
-			return tp.PushoverSuspicious, true
+			return models.DerefInt(tp.PushoverSuspicious, 1), true
 		default:
-			return tp.PushoverNormal, true
+			return models.DerefInt(tp.PushoverNormal, 0), true
 		}
 	default:
 		return 0, false
@@ -50,11 +50,11 @@ func telegramSilentFor(level int) bool {
 	tp := config.ConfigData.Alerts.General.ThreatPriority
 	switch level {
 	case 2:
-		return tp.TelegramSilentCritical
+		return models.DerefBool(tp.TelegramSilentCritical, false)
 	case 1:
-		return tp.TelegramSilentSuspicious
+		return models.DerefBool(tp.TelegramSilentSuspicious, false)
 	default:
-		return tp.TelegramSilentNormal
+		return models.DerefBool(tp.TelegramSilentNormal, true)
 	}
 }
 

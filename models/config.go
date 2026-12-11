@@ -182,24 +182,24 @@ type Proxy struct {
 // applies when an event carries GenAI data; events without GenAI data use
 // threat level 0 (Normal), which equals each provider's default.
 type ThreatPriority struct {
-	NtfyNormal               int  `koanf:"ntfy_normal" yaml:"ntfy_normal,omitempty" json:"ntfy_normal,omitempty" doc:"Ntfy X-Priority for Normal threat level (1-5)" minimum:"1" maximum:"5" default:"3"`
-	NtfySuspicious           int  `koanf:"ntfy_suspicious" yaml:"ntfy_suspicious,omitempty" json:"ntfy_suspicious,omitempty" doc:"Ntfy X-Priority for Suspicious threat level (1-5)" minimum:"1" maximum:"5" default:"4"`
-	NtfyCritical             int  `koanf:"ntfy_critical" yaml:"ntfy_critical,omitempty" json:"ntfy_critical,omitempty" doc:"Ntfy X-Priority for Critical threat level (1-5)" minimum:"1" maximum:"5" default:"5"`
-	GotifyNormal             int  `koanf:"gotify_normal" yaml:"gotify_normal,omitempty" json:"gotify_normal,omitempty" doc:"Gotify priority for Normal threat level (0-10)" minimum:"0" maximum:"10" default:"5"`
-	GotifySuspicious         int  `koanf:"gotify_suspicious" yaml:"gotify_suspicious,omitempty" json:"gotify_suspicious,omitempty" doc:"Gotify priority for Suspicious threat level (0-10)" minimum:"0" maximum:"10" default:"8"`
-	GotifyCritical           int  `koanf:"gotify_critical" yaml:"gotify_critical,omitempty" json:"gotify_critical,omitempty" doc:"Gotify priority for Critical threat level (0-10)" minimum:"0" maximum:"10" default:"10"`
-	PushoverNormal           int  `koanf:"pushover_normal" yaml:"pushover_normal,omitempty" json:"pushover_normal,omitempty" doc:"Pushover priority for Normal threat level (-2-2)" minimum:"-2" maximum:"2" default:"0"`
-	PushoverSuspicious       int  `koanf:"pushover_suspicious" yaml:"pushover_suspicious,omitempty" json:"pushover_suspicious,omitempty" doc:"Pushover priority for Suspicious threat level (-2-2)" minimum:"-2" maximum:"2" default:"1"`
-	PushoverCritical         int  `koanf:"pushover_critical" yaml:"pushover_critical,omitempty" json:"pushover_critical,omitempty" doc:"Pushover priority for Critical threat level (-2-2)" minimum:"-2" maximum:"2" default:"2"`
-	TelegramSilentNormal     bool `koanf:"telegram_silent_normal" yaml:"telegram_silent_normal,omitempty" json:"telegram_silent_normal,omitempty" doc:"Send Telegram alerts for Normal threat level without sound (disable_notification)" default:"true"`
-	TelegramSilentSuspicious bool `koanf:"telegram_silent_suspicious" yaml:"telegram_silent_suspicious,omitempty" json:"telegram_silent_suspicious,omitempty" doc:"Send Telegram alerts for Suspicious threat level without sound (disable_notification)" default:"false"`
-	TelegramSilentCritical   bool `koanf:"telegram_silent_critical" yaml:"telegram_silent_critical,omitempty" json:"telegram_silent_critical,omitempty" doc:"Send Telegram alerts for Critical threat level without sound (disable_notification)" default:"false"`
+	NtfyNormal               *int  `koanf:"ntfy_normal" yaml:"ntfy_normal,omitempty" json:"ntfy_normal,omitempty" doc:"Ntfy X-Priority for Normal threat level (1-5)" minimum:"1" maximum:"5" default:"3"`
+	NtfySuspicious           *int  `koanf:"ntfy_suspicious" yaml:"ntfy_suspicious,omitempty" json:"ntfy_suspicious,omitempty" doc:"Ntfy X-Priority for Suspicious threat level (1-5)" minimum:"1" maximum:"5" default:"4"`
+	NtfyCritical             *int  `koanf:"ntfy_critical" yaml:"ntfy_critical,omitempty" json:"ntfy_critical,omitempty" doc:"Ntfy X-Priority for Critical threat level (1-5)" minimum:"1" maximum:"5" default:"5"`
+	GotifyNormal             *int  `koanf:"gotify_normal" yaml:"gotify_normal,omitempty" json:"gotify_normal,omitempty" doc:"Gotify priority for Normal threat level (0-10)" minimum:"0" maximum:"10" default:"5"`
+	GotifySuspicious         *int  `koanf:"gotify_suspicious" yaml:"gotify_suspicious,omitempty" json:"gotify_suspicious,omitempty" doc:"Gotify priority for Suspicious threat level (0-10)" minimum:"0" maximum:"10" default:"8"`
+	GotifyCritical           *int  `koanf:"gotify_critical" yaml:"gotify_critical,omitempty" json:"gotify_critical,omitempty" doc:"Gotify priority for Critical threat level (0-10)" minimum:"0" maximum:"10" default:"10"`
+	PushoverNormal           *int  `koanf:"pushover_normal" yaml:"pushover_normal,omitempty" json:"pushover_normal,omitempty" doc:"Pushover priority for Normal threat level (-2-2)" minimum:"-2" maximum:"2" default:"0"`
+	PushoverSuspicious       *int  `koanf:"pushover_suspicious" yaml:"pushover_suspicious,omitempty" json:"pushover_suspicious,omitempty" doc:"Pushover priority for Suspicious threat level (-2-2)" minimum:"-2" maximum:"2" default:"1"`
+	PushoverCritical         *int  `koanf:"pushover_critical" yaml:"pushover_critical,omitempty" json:"pushover_critical,omitempty" doc:"Pushover priority for Critical threat level (-2-2)" minimum:"-2" maximum:"2" default:"2"`
+	TelegramSilentNormal     *bool `koanf:"telegram_silent_normal" yaml:"telegram_silent_normal,omitempty" json:"telegram_silent_normal,omitempty" doc:"Send Telegram alerts for Normal threat level without sound (disable_notification)" default:"true"`
+	TelegramSilentSuspicious *bool `koanf:"telegram_silent_suspicious" yaml:"telegram_silent_suspicious,omitempty" json:"telegram_silent_suspicious,omitempty" doc:"Send Telegram alerts for Suspicious threat level without sound (disable_notification)" default:"false"`
+	TelegramSilentCritical   *bool `koanf:"telegram_silent_critical" yaml:"telegram_silent_critical,omitempty" json:"telegram_silent_critical,omitempty" doc:"Send Telegram alerts for Critical threat level without sound (disable_notification)" default:"false"`
 }
 
 type GenAIConfig struct {
-	Enabled         bool            `koanf:"enabled" yaml:"enabled" json:"enabled" enum:"true,false" doc:"Include GenAI data in notifications" default:"true"`
-	UpdateNotif     bool            `koanf:"update_notif" yaml:"update_notif" json:"update_notif" enum:"true,false" doc:"Send updated notification when GenAI data arrives after initial alert" default:"true"`
-	SummaryIdleTime int             `koanf:"summary_idle_time" yaml:"summary_idle_time,omitempty" json:"summary_idle_time,omitempty" doc:"Seconds of inactivity after notifications before requesting a GenAI summary from Frigate (0 to disable)" default:"300"`
+	Enabled         *bool           `koanf:"enabled" yaml:"enabled,omitempty" json:"enabled,omitempty" doc:"Include GenAI data in notifications" default:"true"`
+	UpdateNotif     *bool           `koanf:"update_notif" yaml:"update_notif,omitempty" json:"update_notif,omitempty" doc:"Send updated notification when GenAI data arrives after initial alert" default:"true"`
+	SummaryIdleTime *int            `koanf:"summary_idle_time" yaml:"summary_idle_time,omitempty" json:"summary_idle_time,omitempty" doc:"Seconds of inactivity after notifications before requesting a GenAI summary from Frigate (0 to disable)" default:"300"`
 	Schedules       []GenAISchedule `koanf:"schedules" yaml:"schedules,omitempty" json:"schedules,omitempty" doc:"Scheduled GenAI summaries (local time, at most once per schedule per day)"`
 }
 

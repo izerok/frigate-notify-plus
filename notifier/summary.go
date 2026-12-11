@@ -43,8 +43,8 @@ func (r summaryResponse) reason() string {
 // When the timer fires (no notifications for the configured duration),
 // it requests a GenAI summary from Frigate covering the activity period.
 func ResetSummaryTimer() {
-	idleSeconds := config.ConfigData.Alerts.General.GenAI.SummaryIdleTime
-	if idleSeconds <= 0 || !config.ConfigData.Alerts.General.GenAI.Enabled {
+	idleSeconds := models.DerefInt(config.ConfigData.Alerts.General.GenAI.SummaryIdleTime, 300)
+	if idleSeconds <= 0 || !models.DerefBool(config.ConfigData.Alerts.General.GenAI.Enabled, true) {
 		return
 	}
 

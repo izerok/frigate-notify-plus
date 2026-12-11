@@ -145,7 +145,7 @@ func processReview(review models.Review) {
 	detections[0].Extra.ReviewID = review.ID
 
 	// Populate GenAI fields from review metadata if available and enabled
-	if config.ConfigData.Alerts.General.GenAI.Enabled && review.Data.Metadata != nil {
+	if models.DerefBool(config.ConfigData.Alerts.General.GenAI.Enabled, true) && review.Data.Metadata != nil {
 		applyGenAIMetadata(&detections[0], review.Data.Metadata)
 		log.Debug().
 			Str("review_id", review.ID).
@@ -163,14 +163,14 @@ func processReview(review models.Review) {
 // arrive after the initial notification was already sent, so we must bypass
 // zone cache and other filters that would drop the event as "already notified".
 func processGenAIReviewUpdate(review models.Review) {
-	if !config.ConfigData.Alerts.General.GenAI.Enabled {
+	if !models.DerefBool(config.ConfigData.Alerts.General.GenAI.Enabled, true) {
 		log.Debug().
 			Str("review_id", review.ID).
 			Msg("GenAI update ignored - GenAI is disabled")
 		return
 	}
 
-	if !config.ConfigData.Alerts.General.GenAI.UpdateNotif {
+	if !models.DerefBool(config.ConfigData.Alerts.General.GenAI.UpdateNotif, true) {
 		log.Debug().
 			Str("review_id", review.ID).
 			Msg("GenAI update ignored - update_notif is disabled")

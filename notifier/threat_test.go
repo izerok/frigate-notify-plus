@@ -33,18 +33,18 @@ func setupThreatTemplates(t *testing.T) {
 // global config. Callers replace config.ConfigData wholesale first.
 func setupThreatPriority() {
 	config.ConfigData.Alerts.General.ThreatPriority = models.ThreatPriority{
-		NtfyNormal:               3,
-		NtfySuspicious:           4,
-		NtfyCritical:             5,
-		GotifyNormal:             5,
-		GotifySuspicious:         8,
-		GotifyCritical:           10,
-		PushoverNormal:           0,
-		PushoverSuspicious:       1,
-		PushoverCritical:         2,
-		TelegramSilentNormal:     true,
-		TelegramSilentSuspicious: true,
-		TelegramSilentCritical:   false,
+		NtfyNormal:               models.IntPtr(3),
+		NtfySuspicious:           models.IntPtr(4),
+		NtfyCritical:             models.IntPtr(5),
+		GotifyNormal:             models.IntPtr(5),
+		GotifySuspicious:         models.IntPtr(8),
+		GotifyCritical:           models.IntPtr(10),
+		PushoverNormal:           models.IntPtr(0),
+		PushoverSuspicious:       models.IntPtr(1),
+		PushoverCritical:         models.IntPtr(2),
+		TelegramSilentNormal:     models.BoolPtr(true),
+		TelegramSilentSuspicious: models.BoolPtr(true),
+		TelegramSilentCritical:   models.BoolPtr(false),
 	}
 }
 
@@ -288,7 +288,7 @@ func TestSendTelegramSilentOnlyWithGenAI(t *testing.T) {
 
 	t.Run("suspicious with silent flag off is not silent", func(t *testing.T) {
 		resetReqs()
-		config.ConfigData.Alerts.General.ThreatPriority.TelegramSilentSuspicious = false
+		config.ConfigData.Alerts.General.ThreatPriority.TelegramSilentSuspicious = models.BoolPtr(false)
 		e := event
 		e.Extra.GenAIThreatLevel = "Suspicious"
 		SendTelegramMessage(e, bytes.NewReader([]byte("FAKE-SNAPSHOT")), notifMeta{name: "telegram", index: 0})

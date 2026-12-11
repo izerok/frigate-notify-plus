@@ -543,10 +543,11 @@ func (c *Config) validateAlertGeneral() []string {
 
 // normalizePointerDefaults fills in the pointer fields whose zero value is
 // a legitimate setting (routing target index, min-threat levels, schedule
-// enable switch). A nil means the key was absent — an old config file, or a
-// YAML PUT that omits it — and takes the documented default; an explicit 0
-// or false arrives as a non-nil pointer and is left alone. Without this, a
-// nil would read as 0/false at every use site, silently changing "all
+// enable switch, GenAI toggles and idle time, threat-priority mapping). A
+// nil means the key was absent — an old config file, or a YAML PUT that
+// omits it — and takes the documented default; an explicit 0 or false
+// arrives as a non-nil pointer and is left alone. Without this, a nil
+// would read as 0/false at every use site, silently changing "all
 // profiles" to "profile #0" or disabling a schedule that was never turned
 // off.
 func (c *Config) normalizePointerDefaults() {
@@ -589,33 +590,77 @@ func (c *Config) normalizePointerDefaults() {
 			}
 		}
 	}
+	genai := &c.Alerts.General.GenAI
+	if genai.Enabled == nil {
+		genai.Enabled = models.BoolPtr(true)
+	}
+	if genai.UpdateNotif == nil {
+		genai.UpdateNotif = models.BoolPtr(true)
+	}
+	if genai.SummaryIdleTime == nil {
+		genai.SummaryIdleTime = models.IntPtr(300)
+	}
+	tp := &c.Alerts.General.ThreatPriority
+	if tp.NtfyNormal == nil {
+		tp.NtfyNormal = models.IntPtr(3)
+	}
+	if tp.NtfySuspicious == nil {
+		tp.NtfySuspicious = models.IntPtr(4)
+	}
+	if tp.NtfyCritical == nil {
+		tp.NtfyCritical = models.IntPtr(5)
+	}
+	if tp.GotifyNormal == nil {
+		tp.GotifyNormal = models.IntPtr(5)
+	}
+	if tp.GotifySuspicious == nil {
+		tp.GotifySuspicious = models.IntPtr(8)
+	}
+	if tp.GotifyCritical == nil {
+		tp.GotifyCritical = models.IntPtr(10)
+	}
+	if tp.PushoverNormal == nil {
+		tp.PushoverNormal = models.IntPtr(0)
+	}
+	if tp.PushoverSuspicious == nil {
+		tp.PushoverSuspicious = models.IntPtr(1)
+	}
+	if tp.PushoverCritical == nil {
+		tp.PushoverCritical = models.IntPtr(2)
+	}
+	if tp.TelegramSilentNormal == nil {
+		tp.TelegramSilentNormal = models.BoolPtr(true)
+	}
+	if tp.TelegramSilentSuspicious == nil {
+		tp.TelegramSilentSuspicious = models.BoolPtr(false)
+	}
+	if tp.TelegramSilentCritical == nil {
+		tp.TelegramSilentCritical = models.BoolPtr(false)
+	}
 }
 
 func (c *Config) validateRouting() []string {
 	var routingErrors []string
 
-	// Threat-priority mapping. A config that predates threat_priority (all
-	// twelve fields zero) gets the built-in defaults, mirroring how
-	// validateAlertGeneral fills in a missing title; a partially-set
-	// mapping is validated strictly below.
+	// Threat-priority mapping. Absent fields were filled with the built-in
+	// defaults by normalizePointerDefaults (a config that predates
+	// threat_priority, or a partial mapping); explicit values — including
+	// a legitimate 0 — are validated strictly below.
 	tp := &c.Alerts.General.ThreatPriority
-	if *tp == (models.ThreatPriority{}) {
-		*tp = DefaultConfig.Alerts.General.ThreatPriority
-	}
 	checkRange := func(name string, value, min, max int) {
 		if value < min || value > max {
 			routingErrors = append(routingErrors, fmt.Sprintf("threat priority %s must be between %d and %d", name, min, max))
 		}
 	}
-	checkRange("ntfy_normal", tp.NtfyNormal, 1, 5)
-	checkRange("ntfy_suspicious", tp.NtfySuspicious, 1, 5)
-	checkRange("ntfy_critical", tp.NtfyCritical, 1, 5)
-	checkRange("gotify_normal", tp.GotifyNormal, 0, 10)
-	checkRange("gotify_suspicious", tp.GotifySuspicious, 0, 10)
-	checkRange("gotify_critical", tp.GotifyCritical, 0, 10)
-	checkRange("pushover_normal", tp.PushoverNormal, -2, 2)
-	checkRange("pushover_suspicious", tp.PushoverSuspicious, -2, 2)
-	checkRange("pushover_critical", tp.PushoverCritical, -2, 2)
+	checkRange("ntfy_normal", models.DerefInt(tp.NtfyNormal, 3), 1, 5)
+	checkRange("ntfy_suspicious", models.DerefInt(tp.NtfySuspicious, 4), 1, 5)
+	checkRange("ntfy_critical", models.DerefInt(tp.NtfyCritical, 5), 1, 5)
+	checkRange("gotify_normal", models.DerefInt(tp.GotifyNormal, 5), 0, 10)
+	checkRange("gotify_suspicious", models.DerefInt(tp.GotifySuspicious, 8), 0, 10)
+	checkRange("gotify_critical", models.DerefInt(tp.GotifyCritical, 10), 0, 10)
+	checkRange("pushover_normal", models.DerefInt(tp.PushoverNormal, 0), -2, 2)
+	checkRange("pushover_suspicious", models.DerefInt(tp.PushoverSuspicious, 1), -2, 2)
+	checkRange("pushover_critical", models.DerefInt(tp.PushoverCritical, 2), -2, 2)
 
 	// Routing rules.
 	for i, rule := range c.Alerts.Routing.Rules {
