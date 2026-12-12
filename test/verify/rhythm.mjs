@@ -39,6 +39,7 @@ try {
       await page.waitForTimeout(1100);
       const st = await page.evaluate(() => ({ overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
         bad: (()=>{ const t=document.body.innerText.split('\n').filter(l=>!l.includes('已静音至')).join('\n'); return t.includes('摄像头') || t.includes('静音'); })() }));
+      if (st.overflow > 1) { const wide = await page.evaluate(() => [...document.querySelectorAll('*')].map(e=>{const r=e.getBoundingClientRect();return {t:e.tagName+'.'+(e.className||'').toString().slice(0,60),right:Math.round(r.right),w:Math.round(r.width)};}).filter(x=>x.right>document.documentElement.clientWidth+1).sort((a,b)=>b.right-a.right).slice(0,5)); console.log('OVERFLOW-ELEMENTS', p, JSON.stringify(wide)); }
       check(`sweep ${lang} ${mobile?'mobile':'desktop'} ${p}`, st.overflow <= 1 && errors.length === before && !st.bad,
         JSON.stringify(st) + ' errs+' + (errors.length-before));
     }
