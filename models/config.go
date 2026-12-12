@@ -269,6 +269,13 @@ type General struct {
 	// check only reads the public releases feed (no user data) and
 	// never updates anything by itself; off means zero outbound calls.
 	UpdateCheckEnabled *bool `koanf:"update_check_enabled" yaml:"update_check_enabled,omitempty" json:"update_check_enabled,omitempty" doc:"Check GitHub releases for a newer version and show a console banner (never self-updates); unset means on" default:"true"`
+	// AskGenAIEnabled gates the console "ask the notifications" GenAI
+	// answer (v0.4.0 WS-C). Pointer: unset means on. The structured
+	// ledger query always works; this only controls whether the
+	// manually triggered GenAI answer may send ledger text to the
+	// GenAI provider configured in Frigate. Off hides the button and
+	// the API refuses the GenAI mode (structured results still return).
+	AskGenAIEnabled *bool `koanf:"ask_genai_enabled" yaml:"ask_genai_enabled,omitempty" json:"ask_genai_enabled,omitempty" doc:"Allow the console ask-the-notifications GenAI answer (manual click only; sends ledger text to Frigate's configured GenAI provider); unset means on" default:"true"`
 	// MetricsEnabled exposes GET /metrics (Prometheus text). Pointer:
 	// unset means off. When the console password is on, /metrics
 	// requires it too.
@@ -277,6 +284,10 @@ type General struct {
 
 // UpdateCheckOn reports whether the release check may run.
 func (g General) UpdateCheckOn() bool { return DerefBool(g.UpdateCheckEnabled, true) }
+
+// AskGenAIOn reports whether the ask-the-notifications GenAI answer
+// may run (structured queries are never gated by this).
+func (g General) AskGenAIOn() bool { return DerefBool(g.AskGenAIEnabled, true) }
 
 // MetricsOn reports whether /metrics is exposed.
 func (g General) MetricsOn() bool { return DerefBool(g.MetricsEnabled, false) }

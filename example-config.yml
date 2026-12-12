@@ -92,6 +92,10 @@ alerts:
     # update_check_enabled: true
     # Expose Prometheus metrics at /metrics (Default: false; 404 when off)
     # metrics_enabled: false
+    # Ask-the-notifications GenAI answer on the ledger page (manual
+    # click only; ledger text goes to Frigate's GenAI provider).
+    # Structured queries always work. (Default: true)
+    # ask_genai_enabled: true
     # Additional per-camera cooldowns in seconds; both cooldowns must elapse
     # Camera names must match Frigate configuration; omitted cameras default to 0
     camera_cooldown:

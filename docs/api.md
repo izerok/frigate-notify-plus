@@ -94,6 +94,11 @@ OpenAPI spec available at `:8000/openapi.json` or `:8000/openapi.yaml`.
  - (POST) `/api/v1/feedback/proposals/{id}/dismiss`
      - Dismiss one proposal for 30 days
 
+### Ask the notifications (v0.4.0)
+
+ - (POST) `/api/v1/ask`
+     - Structured ledger query with an optional GenAI answer: `{question?, filters{camera,result,channel,q,reason,kind,decision,from,to}, use_genai, lang}` returns `{facts, entries, entry_count, entries_truncated, answer?, source: structured|genai, genai_error?, genai_available, window}`. Facts and evidence entries (newest 200) are deterministic and always returned; the GenAI answer is manually triggered only, grounded in the matched entries (at most 200 lines, truncation stated), and any GenAI failure degrades to the structured result with a `genai_error` code (`disabled`, `genai_disabled`, `rate_limited`, `chat_failed: …`). GenAI mode is rate-limited to 10 asks/minute per IP. Only retained ledger entries are visible
+
 ### Backups (v0.3.0)
 
  - (POST) `/api/v1/backups/{name}/rehearse` and (POST) `/api/v1/backups/rehearse`

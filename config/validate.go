@@ -678,6 +678,9 @@ func (c *Config) normalizePointerDefaults() {
 	if c.Alerts.Controls.HomekitEnabled == nil {
 		c.Alerts.Controls.HomekitEnabled = models.BoolPtr(true)
 	}
+	if c.Alerts.General.AskGenAIEnabled == nil {
+		c.Alerts.General.AskGenAIEnabled = models.BoolPtr(true)
+	}
 	if c.Alerts.Feedback.Enabled == nil {
 		c.Alerts.Feedback.Enabled = models.BoolPtr(true)
 	}
