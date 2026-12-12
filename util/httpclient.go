@@ -46,6 +46,17 @@ func isSecretHeader(k string) bool {
 	return false
 }
 
+// redactErr masks the request URL inside a transport error. The raw
+// error embeds the full URL — Telegram bot token, Bark device key,
+// webhook token and all — and that text lands in logs, the delivery
+// ledger and the status page.
+func redactErr(err error, rawURL string) error {
+	if err == nil {
+		return nil
+	}
+	return errors.New(RedactErrorText(err.Error(), rawURL))
+}
+
 func setUserAgent(req *http.Request) *http.Request {
 	req.Header.Add("User-Agent", AppUserAgent)
 	return req
@@ -129,13 +140,13 @@ func httpGet(url string, client *http.Client, insecure bool, params string, head
 
 	// Send HTTP GET
 	log.Trace().
-		Str("url", url).
+		Str("url", RedactURL(url)).
 		Interface("headers", logheaders).
 		Bool("insecure", insecure).
 		Msg("HTTP GET")
 	response, err := client.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, redactErr(err, url)
 	}
 	defer response.Body.Close()
 
@@ -247,13 +258,13 @@ func HTTPPostFrigate(url string, insecure bool, payload []byte, contentType stri
 
 	// Send HTTP POST
 	log.Trace().
-		Str("url", url).
+		Str("url", RedactURL(url)).
 		Interface("headers", logheaders).
 		Bool("insecure", insecure).
 		Msg("HTTP POST (Frigate)")
 	response, err := client.Do(req)
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, redactErr(err, url)
 	}
 	defer response.Body.Close()
 
@@ -372,14 +383,14 @@ func httpPostAttempts(url string, client *http.Client, proxySetting string, inse
 		// Send HTTP POST
 		if json.Valid(payload) {
 			log.Trace().
-				Str("url", url).
+				Str("url", RedactURL(url)).
 				Interface("headers", logheaders).
 				RawJSON("body", payload).
 				Bool("insecure", insecure).
 				Msg("HTTP POST")
 		} else {
 			log.Trace().
-				Str("url", url).
+				Str("url", RedactURL(url)).
 				Interface("headers", logheaders).
 				Interface("body", payload).
 				Bool("insecure", insecure).
@@ -394,17 +405,17 @@ func httpPostAttempts(url string, client *http.Client, proxySetting string, inse
 			log.Warn().
 				Int("attempt", attempt).
 				Int("max_tries", attempts).
-				Err(err).
+				Err(redactErr(err, url)).
 				Msg("HTTP Request failed, retries exceeded")
 			if proxyx.WouldUseProxy(proxySetting, url) {
-				return nil, fmt.Errorf("request via proxy %s failed: %w", proxyx.Describe(proxySetting), err)
+				return nil, fmt.Errorf("request via proxy %s failed: %w", proxyx.Describe(proxySetting), redactErr(err, url))
 			}
-			return nil, err
+			return nil, redactErr(err, url)
 		}
 		log.Warn().
 			Int("attempt", attempt).
 			Int("max_tries", attempts).
-			Err(err).
+			Err(redactErr(err, url)).
 			Msg("HTTP Request failed, retrying in 2 seconds...")
 		time.Sleep(2 * time.Second)
 	}
@@ -447,13 +458,13 @@ func HTTPMethodProxiedOnce(method, url string, insecure bool, proxySetting strin
 		}
 	}
 	setUserAgent(req)
-	log.Trace().Str("url", url).Str("method", method).Msg("HTTP request")
+	log.Trace().Str("url", RedactURL(url)).Str("method", method).Msg("HTTP request")
 	response, err := client.Do(req)
 	if err != nil {
 		if proxyx.WouldUseProxy(proxySetting, url) {
-			return nil, fmt.Errorf("request via proxy %s failed: %w", proxyx.Describe(proxySetting), err)
+			return nil, fmt.Errorf("request via proxy %s failed: %w", proxyx.Describe(proxySetting), redactErr(err, url))
 		}
-		return nil, err
+		return nil, redactErr(err, url)
 	}
 	defer response.Body.Close()
 	body, err := io.ReadAll(response.Body)

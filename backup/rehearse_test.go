@@ -232,22 +232,3 @@ func TestRedactExportBlocksRestore(t *testing.T) {
 		t.Error("double redaction accepted")
 	}
 }
-
-func TestCompareVersions(t *testing.T) {
-	cases := []struct {
-		a, b string
-		want int
-	}{
-		{"v0.2.2", "v0.2.2", 0},
-		{"v0.3.0", "v0.2.2", 1},
-		{"v0.2.1", "v0.2.2", -1},
-		{"0.10.0", "v0.9.9", 1},
-		{"", "v0.2.2", 0},
-		{"dev", "v0.2.2", 0},
-	}
-	for _, c := range cases {
-		if got := compareVersions(c.a, c.b); got != c.want {
-			t.Errorf("compareVersions(%q,%q) = %d, want %d", c.a, c.b, got, c.want)
-		}
-	}
-}

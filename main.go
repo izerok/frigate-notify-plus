@@ -79,7 +79,15 @@ func main() {
 		}
 	}
 
-	_, jsonlogenv = os.LookupEnv("FN_JSONLOG")
+	// FN_JSONLOG=1/true/yes enables structured JSON console logs;
+	// =0/false/no (or unset) keeps the human console format. The log
+	// file is always JSON lines either way.
+	if v, ok := os.LookupEnv("FN_JSONLOG"); ok {
+		switch strings.ToLower(strings.TrimSpace(v)) {
+		case "1", "true", "yes", "on":
+			jsonlogenv = true
+		}
+	}
 	if !jsonlog && !jsonlogenv {
 		_, nocolorenv = os.LookupEnv("FN_NOCOLOR")
 		logwriter = zerolog.ConsoleWriter{Out: os.Stdout, TimeFormat: "2006/01/02 15:04:05 -0700", NoColor: nocolorenv || nocolor}

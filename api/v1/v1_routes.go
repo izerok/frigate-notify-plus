@@ -43,6 +43,16 @@ func Registerv1Routes(api huma.API) {
 		Tags:        []string{"Status"},
 	}, GetVersion)
 
+	// GET /version/check
+	huma.Register(api, huma.Operation{
+		OperationID: "get-version-check",
+		Method:      http.MethodGet,
+		Path:        V1_PREFIX + "/version/check",
+		Summary:     V1_PREFIX + "/version/check",
+		Description: "Whether a newer GitHub release exists (server-cached, never self-updates)",
+		Tags:        []string{"Status"},
+	}, GetVersionCheck)
+
 	// GET /status
 	huma.Register(api, huma.Operation{
 		OperationID: "get-status",

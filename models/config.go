@@ -238,7 +238,22 @@ type General struct {
 	GenAI                   GenAIConfig      `koanf:"genai" yaml:"genai,omitempty" json:"genai,omitempty" doc:"GenAI feature settings"`
 	ThreatPriority          ThreatPriority   `koanf:"threat_priority" yaml:"threat_priority,omitempty" json:"threat_priority,omitempty" doc:"Per-threat-level notification priority per provider"`
 	Proxy                   Proxy            `koanf:"proxy" yaml:"proxy,omitempty" json:"proxy,omitempty" doc:"Outbound proxy for notification delivery"`
+	// UpdateCheckEnabled gates the periodic GitHub releases check that
+	// powers the console update banner. Pointer: unset means on. The
+	// check only reads the public releases feed (no user data) and
+	// never updates anything by itself; off means zero outbound calls.
+	UpdateCheckEnabled *bool `koanf:"update_check_enabled" yaml:"update_check_enabled,omitempty" json:"update_check_enabled,omitempty" doc:"Check GitHub releases for a newer version and show a console banner (never self-updates); unset means on" default:"true"`
+	// MetricsEnabled exposes GET /metrics (Prometheus text). Pointer:
+	// unset means off. When the console password is on, /metrics
+	// requires it too.
+	MetricsEnabled *bool `koanf:"metrics_enabled" yaml:"metrics_enabled,omitempty" json:"metrics_enabled,omitempty" doc:"Expose Prometheus metrics at /metrics; unset means off" default:"false"`
 }
+
+// UpdateCheckOn reports whether the release check may run.
+func (g General) UpdateCheckOn() bool { return DerefBool(g.UpdateCheckEnabled, true) }
+
+// MetricsOn reports whether /metrics is exposed.
+func (g General) MetricsOn() bool { return DerefBool(g.MetricsEnabled, false) }
 
 // Proxy configures the outbound proxy used when delivering notifications.
 // It applies to notification traffic (and the monitor check-in) only;

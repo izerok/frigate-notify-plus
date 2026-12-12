@@ -305,6 +305,7 @@ func prependHistory(entry HistoryEntry) string {
 					historyEntries = append([]HistoryEntry{e}, historyEntries...)
 					appendHistoryLocked(e)
 					recordStats(entry)
+					recordMetrics(entry)
 					return e.ID
 				}
 				break // a different decision for this review ends the run
@@ -317,6 +318,7 @@ func prependHistory(entry HistoryEntry) string {
 	}
 	appendHistoryLocked(entry)
 	recordStats(entry)
+	recordMetrics(entry)
 	return entry.ID
 }
 

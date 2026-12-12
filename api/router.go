@@ -60,6 +60,11 @@ func newRouter(webuiFS fs.FS) *http.ServeMux {
 	router.HandleFunc("/api/v1/actions/callback", apiv1.PostActionCallback)
 	router.HandleFunc("GET /api/v1/actions/status", apiv1.GetActionsStatus)
 
+	// Prometheus metrics (plain handler: text exposition; default off,
+	// 404 unless alerts.general.metrics_enabled; console password
+	// applies via auth.Middleware).
+	router.HandleFunc("GET /metrics", apiv1.GetMetrics)
+
 	// History export download (plain handler: huma has no file body type).
 	router.HandleFunc("GET /api/v1/history/export", apiv1.GetHistoryExport)
 

@@ -302,12 +302,13 @@ func openPath(path string) bool {
 	return false
 }
 
-// Middleware gates /api/v1/* behind the session when auth is enabled.
+// Middleware gates /api/v1/* (and /metrics, when enabled) behind the
+// session when auth is enabled.
 // The console HTML itself is served openly; it renders the login
 // screen when the API answers 401.
 func Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if Enabled() && strings.HasPrefix(r.URL.Path, "/api/v1/") &&
+		if Enabled() && (strings.HasPrefix(r.URL.Path, "/api/v1/") || r.URL.Path == "/metrics") &&
 			!openPath(r.URL.Path) && !validToken(TokenFromRequest(r)) {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusUnauthorized)

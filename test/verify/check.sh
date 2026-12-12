@@ -1421,4 +1421,67 @@ for needle in 'sys.rehearseBtn' 'sys.redactedDownloadBtn' 'renderRehearse' 'sys.
 done
 echo "backup rehearsal + redacted export phase ok"
 
+echo "== update check + metrics phase (24): v0.3.0 WS-E =="
+# The container's FN_RELEASES_URL points at the mock releases feed
+# (v99.0.0), so the banner data must report an update without ever
+# touching live GitHub. Metrics are off by default (404), then on via
+# config, then off again; disabling the update check reports
+# enabled:false.
+curl -fsS $API/api/v1/version/check | python3 -c "
+import json,sys
+d = json.load(sys.stdin)
+assert d['enabled'] is True, d
+assert d['latest'] == 'v99.0.0' and d['update_available'] is True, d
+assert d['release_url'].endswith('/v99.0.0'), d
+print('update check against mock feed ok:', d)
+"
+code=$(curl -s -o /dev/null -w '%{http_code}' $API/metrics)
+[ "$code" = "404" ] || { echo "FAIL: metrics default-on got $code"; exit 1; }
+echo "metrics off by default ok"
+curl -fsS $API/api/v1/config > /tmp/config-got.json
+python3 - <<'EOF'
+import json
+c = json.load(open('/tmp/config-got.json'))["config"]
+c["alerts"]["general"]["metrics_enabled"] = True
+json.dump({"config": c}, open('/tmp/config-put.json', 'w'))
+EOF
+curl -fsS -X PUT -H 'Content-Type: application/json' --data @/tmp/config-put.json $API/api/v1/config | grep -q '"status":"ok"'
+sleep 2
+curl -fsS $API/metrics > /tmp/metrics.txt
+for needle in '# TYPE fn_notifications_total counter' 'fn_notifications_total{decision="sent"' 'fn_suppressed_total{reason=' 'fn_deliveries_total{provider="webhook",status="sent"}' 'fn_frigate_up 1' 'fn_mqtt_up 1' 'fn_build_info{version='; do
+  grep -qF "$needle" /tmp/metrics.txt || { echo "FAIL: metrics lacks $needle"; cat /tmp/metrics.txt; exit 1; }
+done
+echo "metrics scrape ok"
+curl -fsS $API/api/v1/config > /tmp/config-got.json
+python3 - <<'EOF'
+import json
+c = json.load(open('/tmp/config-got.json'))["config"]
+c["alerts"]["general"]["metrics_enabled"] = False
+c["alerts"]["general"]["update_check_enabled"] = False
+json.dump({"config": c}, open('/tmp/config-put.json', 'w'))
+EOF
+curl -fsS -X PUT -H 'Content-Type: application/json' --data @/tmp/config-put.json $API/api/v1/config | grep -q '"status":"ok"'
+sleep 2
+code=$(curl -s -o /dev/null -w '%{http_code}' $API/metrics)
+[ "$code" = "404" ] || { echo "FAIL: metrics after disable got $code"; exit 1; }
+curl -fsS $API/api/v1/version/check | python3 -c "
+import json,sys
+d = json.load(sys.stdin)
+assert d['enabled'] is False and d['update_available'] is False, d
+print('update check disabled ok:', d)
+"
+# Restore defaults for any later phase.
+curl -fsS $API/api/v1/config > /tmp/config-got.json
+python3 - <<'EOF'
+import json
+c = json.load(open('/tmp/config-got.json'))["config"]
+c["alerts"]["general"]["update_check_enabled"] = True
+json.dump({"config": c}, open('/tmp/config-put.json', 'w'))
+EOF
+curl -fsS -X PUT -H 'Content-Type: application/json' --data @/tmp/config-put.json $API/api/v1/config | grep -q '"status":"ok"'
+for needle in 'upd.banner' 'checkUpdateBanner' 'sys.versionTitle' 'sys.metricsEnabled' 'sys.jsonLogNote'; do
+  grep -qF "$needle" /tmp/ui.html || { echo "FAIL: served UI lacks $needle"; exit 1; }
+done
+echo "update check + metrics phase ok"
+
 echo "ALL CHECKS PASSED"

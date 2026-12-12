@@ -715,6 +715,12 @@ func (c *Config) normalizePointerDefaults() {
 	if c.Alerts.General.HistoryRetention == nil {
 		c.Alerts.General.HistoryRetention = models.IntPtr(100)
 	}
+	if c.Alerts.General.UpdateCheckEnabled == nil {
+		c.Alerts.General.UpdateCheckEnabled = models.BoolPtr(true)
+	}
+	if c.Alerts.General.MetricsEnabled == nil {
+		c.Alerts.General.MetricsEnabled = models.BoolPtr(false)
+	}
 	digest := &c.Alerts.General.StatsDigest
 	if digest.Enabled == nil {
 		digest.Enabled = models.BoolPtr(false)
