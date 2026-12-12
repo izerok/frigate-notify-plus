@@ -94,9 +94,9 @@ mosquitto_sub -h <broker> -t 'frigate-notify-plus/switch/global/state' -v
 mosquitto_pub -h <broker> -t 'frigate-notify-plus/switch/global/set' -m OFF
 ```
 
-WebAPI polling mode has no MQTT client, so the controls page reports
-"MQTT 未启用" and the demo refuses to run until MQTT is enabled in the
-Frigate settings. Note that Frigate's own `frigate/notifications/set|state`
+WebAPI polling mode has no MQTT client, so the Backup & security page
+reports "MQTT 未启用" and the demo refuses to run until MQTT is enabled
+on the Frigate connection page. Note that Frigate's own `frigate/notifications/set|state`
 is a different layer: Frigate decides whether events are pushed at all,
 this service decides whether received events are sent to channels.
 
@@ -124,7 +124,8 @@ or a resident iPad — is still needed for remote access and automations).
 ### Pairing
 
 1. Open the iPhone Home app, tap + → Add Accessory.
-2. Scan the QR code on the controls page, or tap "I Don't Have a Code"
+2. Scan the QR code on the Backup & security page （备份与安全，
+   `#/system/homekit`), or tap "I Don't Have a Code"
    and enter the setup code manually.
 3. The switches appear in Home — tap to toggle. The console cannot
    confirm pairing by itself; if nothing appears, check the phone is on
@@ -141,7 +142,7 @@ or a resident iPad — is still needed for remote access and automations).
 - Renaming a switch pushes the new name to the accessory live, and iOS
   may keep showing the old name — it caches accessory names.
 - **Hiding a switch from HomeKit** (v0.1.9): every switch row on the
-  controls page — global, per-camera and custom alike — has a
+  Switches & scenes page — global, per-camera and custom alike — has a
   "在 HomeKit 中隐藏" / "Hide in HomeKit" button. A hidden switch has no
   HomeKit accessory at all: hiding removes it from the Home app live,
   and the row shows a muted "HomeKit 中已隐藏" badge instead of the sync
@@ -203,7 +204,8 @@ untouched), and the reflective state then also requires the active
 profile to match — the scene reads OFF until Frigate's retained
 `profile/state` echo lands. Scene schedules thereby double as profile
 schedules. Switching a profile clears Frigate's runtime toggle
-overrides; the console profile card says so next to the buttons.
+overrides; the profile card on the Frigate connection page says so
+next to the buttons.
 
 ## Motion sensors
 
@@ -230,15 +232,27 @@ entirely and its aid is never reused.
 
 ## Console
 
-`#/config/controls` (settings directory) holds the MQTT status
-bar, the HomeKit pairing card, the switch list (each row has a 定时计划
-schedule editor), the scenes card, the motion-sensors card, a
-new-switch form and an
-MQTT demo. The demo really publishes a `set` through the broker — the
-same path a Home Assistant client uses — and waits for the state echo
-before reporting success; if no echo arrives it says so instead of
-showing a green check. The dashboard right rail carries a switch widget,
-and the dashboard and controls pages poll every 5 seconds.
+Since v0.5.0 the console is grouped Monitor / Control / Configure /
+System and the old settings directory page is gone. **Switches &
+scenes** (`#/controls`, Control group) is the daily operation surface:
+scenes first with prominent activate keys, the switch list (each row
+has a 定时计划 schedule editor), a timed-mute card (per-camera and
+mute-all) and the motion-sensors card; scene create/edit and the
+new-switch form fold away. One-time setup lives in **Backup &
+security** (`#/system`): the HomeKit pairing card (QR/PIN, bridge
+actions), the MQTT topic docs and status, the MQTT demo client and
+the HomeKit tips. The Frigate profile card sits on the **Frigate
+connection** page (`#/frigate/profile`). The demo really publishes a
+`set` through the broker — the same path a Home Assistant client
+uses — and waits for the state echo before reporting success; if no
+echo arrives it says so instead of showing a green check. The
+Overview carries quick controls (scene keys, frequent switches,
+mute 1 hour) and the Overview and Switches & scenes pages poll every
+5 seconds. Old hash routes keep working as aliases:
+`#/config/controls` lands on Switches & scenes,
+`#/controls/{mqtt,homekit,demo,tips}` (and the `#/config/controls/…`
+forms) land on the matching Backup & security leaf, and
+`#/controls/profile` on the Frigate connection profile card.
 
 ## API
 

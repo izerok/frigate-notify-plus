@@ -573,7 +573,8 @@ only displays state until you click a switch.
 
 **Frigate profiles** (Frigate 0.18+): a profile is a named camera
 configuration overlay, at most one active, switched at runtime
-without a restart. The console's controls page shows the active
+without a restart. The profile card on the console's Frigate
+connection page shows the active
 profile (from the retained `{prefix}/profile/state` topic) and the
 available list (Frigate `GET /api/profiles`; when that call fails
 the card degrades to typing a name). Switching publishes the name —
