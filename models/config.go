@@ -135,8 +135,38 @@ func (c ControlsConfig) TopicPrefixOrDefault() string {
 // Routing holds the ordered routing rules evaluated for each alert. Rules
 // are tried in order; the targets of every matching rule are combined.
 type Routing struct {
-	Rules      []RoutingRule    `koanf:"rules" yaml:"rules,omitempty" json:"rules,omitempty" doc:"Routing rules, evaluated in order"`
-	Escalation []EscalationRule `koanf:"escalation" yaml:"escalation,omitempty" json:"escalation,omitempty" doc:"GenAI escalation rules: when a GenAI update reaches MinThreat, a fresh alert is sent to the rule targets in addition to the caption edit on the originally notified channels"`
+	// NoMatch decides what happens when rules exist but none matches:
+	// "all" (the default, and the pre-v0.3.0 behaviour) sends to every
+	// eligible provider; "none" is strict routing and sends nowhere.
+	// Semantic-trigger alerts ignore this setting: they only ever send
+	// through a rule that names their trigger.
+	NoMatch          string           `koanf:"no_match" yaml:"no_match,omitempty" json:"no_match,omitempty" enum:"all,none" doc:"When no routing rule matches: all sends to every eligible provider (default, previous behaviour), none sends nowhere (strict routing)" default:"all"`
+	SemanticTriggers SemanticTriggers `koanf:"semantic_triggers" yaml:"semantic_triggers,omitempty" json:"semantic_triggers,omitempty" doc:"Frigate semantic-trigger consumption (frigate/triggers MQTT topic)"`
+	Rules            []RoutingRule    `koanf:"rules" yaml:"rules,omitempty" json:"rules,omitempty" doc:"Routing rules, evaluated in order"`
+	Escalation       []EscalationRule `koanf:"escalation" yaml:"escalation,omitempty" json:"escalation,omitempty" doc:"GenAI escalation rules: when a GenAI update reaches MinThreat, a fresh alert is sent to the rule targets in addition to the caption edit on the originally notified channels"`
+}
+
+// NoMatchOrDefault returns the effective no-match policy: anything other
+// than an explicit "none" keeps the historical send-to-all behaviour, so
+// an absent or unrecognised value can never silently swallow alerts.
+func (r Routing) NoMatchOrDefault() string {
+	if r.NoMatch == "none" {
+		return "none"
+	}
+	return "all"
+}
+
+// SemanticTriggers configures consumption of Frigate's semantic
+// triggers. Off by default: a trigger alert is an extra notification on
+// top of the review alert for the same event, so it only sends when a
+// routing rule explicitly names the trigger.
+type SemanticTriggers struct {
+	Enabled *bool `koanf:"enabled" yaml:"enabled,omitempty" json:"enabled,omitempty" doc:"Consume Frigate semantic triggers from the {topic_prefix}/triggers MQTT topic; a trigger only notifies through a routing rule listing its name in triggers" default:"false"`
+}
+
+// SemanticTriggersEnabled reports whether semantic triggers are consumed.
+func (r Routing) SemanticTriggersEnabled() bool {
+	return DerefBool(r.SemanticTriggers.Enabled, false)
 }
 
 // EscalationRule sends a FRESH alert when a GenAI update for an already
@@ -154,14 +184,29 @@ type EscalationRule struct {
 // non-empty condition list must match (OR within a list); an empty list
 // matches everything.
 type RoutingRule struct {
-	Name      string          `koanf:"name" yaml:"name,omitempty" json:"name,omitempty" doc:"Rule name, shown in validation errors" default:""`
-	Cameras   []string        `koanf:"cameras" yaml:"cameras,omitempty" json:"cameras,omitempty" doc:"Cameras this rule applies to; empty matches all cameras"`
-	Labels    []string        `koanf:"labels" yaml:"labels,omitempty" json:"labels,omitempty" doc:"Labels this rule applies to; empty matches all labels"`
-	Zones     []string        `koanf:"zones" yaml:"zones,omitempty" json:"zones,omitempty" doc:"Zones this rule applies to; empty matches all zones"`
-	Sublabels []string        `koanf:"sublabels" yaml:"sublabels,omitempty" json:"sublabels,omitempty" doc:"Sublabels this rule applies to; empty matches all sublabels"`
-	MinThreat *int            `koanf:"min_threat" yaml:"min_threat,omitempty" json:"min_threat,omitempty" doc:"Minimum threat level (0 Normal, 1 Suspicious, 2 Critical) an event must reach to match this rule; -1 matches any threat level" default:"-1"`
-	Targets   []RoutingTarget `koanf:"targets" yaml:"targets,omitempty" json:"targets,omitempty" doc:"Provider profiles that receive alerts matching this rule"`
+	Name      string   `koanf:"name" yaml:"name,omitempty" json:"name,omitempty" doc:"Rule name, shown in validation errors and in the delivery ledger" default:""`
+	Enabled   *bool    `koanf:"enabled" yaml:"enabled,omitempty" json:"enabled,omitempty" doc:"Whether this rule participates in routing; absent means enabled, so old configs keep working" default:"true"`
+	Cameras   []string `koanf:"cameras" yaml:"cameras,omitempty" json:"cameras,omitempty" doc:"Cameras this rule applies to; empty matches all cameras"`
+	Labels    []string `koanf:"labels" yaml:"labels,omitempty" json:"labels,omitempty" doc:"Labels this rule applies to; empty matches all labels"`
+	Zones     []string `koanf:"zones" yaml:"zones,omitempty" json:"zones,omitempty" doc:"Zones this rule applies to; empty matches all zones"`
+	Sublabels []string `koanf:"sublabels" yaml:"sublabels,omitempty" json:"sublabels,omitempty" doc:"Sublabels this rule applies to; empty matches all sublabels"`
+	MinThreat *int     `koanf:"min_threat" yaml:"min_threat,omitempty" json:"min_threat,omitempty" doc:"Minimum threat level (0 Normal, 1 Suspicious, 2 Critical) an event must reach to match this rule; -1 matches any threat level" default:"-1"`
+	// MaxThreat caps the threat level a rule matches, for "low threat
+	// only to the quiet channel" rules. Unlike MinThreat, a capped rule
+	// never matches an event whose threat is still unknown (no GenAI
+	// data yet): unknown is not Normal.
+	MaxThreat *int `koanf:"max_threat" yaml:"max_threat,omitempty" json:"max_threat,omitempty" doc:"Maximum threat level (0 Normal, 1 Suspicious, 2 Critical) an event may have to match this rule; -1 means no cap. A capped rule does not match events whose threat level is unknown yet" default:"-1"`
+	// Triggers lists Frigate semantic-trigger names. A rule with
+	// triggers only matches semantic-trigger alerts naming one of them,
+	// and a trigger alert only matches such rules; ordinary review /
+	// event alerts never match a trigger rule.
+	Triggers        []string        `koanf:"triggers" yaml:"triggers,omitempty" json:"triggers,omitempty" doc:"Frigate semantic-trigger names this rule applies to; empty means an ordinary rule that never matches semantic-trigger alerts"`
+	MinTriggerScore *float64        `koanf:"min_trigger_score" yaml:"min_trigger_score,omitempty" json:"min_trigger_score,omitempty" doc:"Minimum semantic-trigger score (0-1) required to match this rule" minimum:"0" maximum:"1" default:"0"`
+	Targets         []RoutingTarget `koanf:"targets" yaml:"targets,omitempty" json:"targets,omitempty" doc:"Provider profiles that receive alerts matching this rule"`
 }
+
+// EnabledOrDefault reports whether the rule participates in routing.
+func (r RoutingRule) EnabledOrDefault() bool { return DerefBool(r.Enabled, true) }
 
 // RoutingTarget selects provider profiles by name and index. Index -1
 // selects every profile of that provider.

@@ -15,6 +15,7 @@ import (
 
 var mqtt_topic string
 var mqtt_tracked_object_topic string
+var mqtt_triggers_topic string
 var client mqtt.Client
 
 // SubscribeMQTT establishes subscription to MQTT server & listens for messages
@@ -23,6 +24,7 @@ func SubscribeMQTT() {
 	config.Internal.Status.Frigate.MQTT = "connecting"
 	mqtt_topic = fmt.Sprintf("%s/%s", config.ConfigData.Frigate.MQTT.TopicPrefix, strings.ToLower(config.ConfigData.App.Mode))
 	mqtt_tracked_object_topic = fmt.Sprintf("%s/tracked_object_update", config.ConfigData.Frigate.MQTT.TopicPrefix)
+	mqtt_triggers_topic = fmt.Sprintf("%s/triggers", config.ConfigData.Frigate.MQTT.TopicPrefix)
 	// MQTT client configuration
 	mqttServer := fmt.Sprintf("tcp://%s:%d", config.ConfigData.Frigate.MQTT.Server, config.ConfigData.Frigate.MQTT.Port)
 	opts := mqtt.NewClientOptions()
@@ -122,6 +124,16 @@ func connectHandler(client mqtt.Client) {
 		log.Info().Msgf("Subscribed to MQTT topic: %s", mqtt_tracked_object_topic)
 	}
 
+	// Semantic triggers: subscribed unconditionally so toggling
+	// semantic_triggers.enabled in the console takes effect without an
+	// MQTT reconnect; the handler itself checks the setting per message
+	// and ignores triggers while it is off (the default).
+	if subscription := client.Subscribe(mqtt_triggers_topic, 0, handleMQTTMsg); subscription.Wait() && subscription.Error() != nil {
+		log.Warn().Msgf("Failed to subscribe to topic: %s", mqtt_triggers_topic)
+	} else {
+		log.Info().Msgf("Subscribed to MQTT topic: %s", mqtt_triggers_topic)
+	}
+
 	// Control switches: paho does not re-subscribe after a reconnect, so
 	// the birth message, every retained state and every set subscription
 	// are republished here on every (re)connect.
@@ -186,6 +198,9 @@ func handleMQTTMsg(client mqtt.Client, msg mqtt.Message) {
 				Msg("Event ended")
 			delZoneAlerted(event.After.Event)
 		}
+
+	case "triggers":
+		processTrigger(msg.Payload())
 
 	case "tracked_object_update":
 		var update models.MQTTTrackedObjectUpdate

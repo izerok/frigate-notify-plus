@@ -1263,4 +1263,96 @@ kill $CHANNEL_CATCHER_PID 2>/dev/null || true
 echo "action buttons phase ok"
 
 
+echo "== semantic triggers + strict routing phase (22): v0.3.0 WS-C =="
+# Enable semantic triggers with one claiming rule (delivery_person,
+# score >= 0.7 -> webhook#0). A matching trigger must deliver and land
+# in the ledger as kind=trigger with the hit explained; a repeat is a
+# duplicate, an unclaimed name and a low score are trigger_no_rule.
+# Then no_match=none must suppress an ordinary review no rule claims.
+curl -fsS $API/api/v1/config > /tmp/config-got.json
+python3 - <<'EOF'
+import json
+c = json.load(open('/tmp/config-got.json'))["config"]
+alerts = c.setdefault("alerts", {})
+alerts["routing"] = {
+    "no_match": "all",
+    "semantic_triggers": {"enabled": True},
+    "rules": [{
+        "name": "delivery to webhook",
+        "triggers": ["delivery_person"],
+        "min_trigger_score": 0.7,
+        "targets": [{"provider": "webhook", "index": 0}],
+    }],
+    "escalation": [],
+}
+json.dump({"config": c}, open('/tmp/config-put.json', 'w'))
+EOF
+curl -fsS -X PUT -H 'Content-Type: application/json' --data @/tmp/config-put.json $API/api/v1/config | grep -q '"status":"ok"'
+sleep 3
+python3 test/verify/publish_mqtt.py trigger
+wait_ledger "kind=trigger&decision=sent"
+curl -fsS "$API/api/v1/history?kind=trigger&decision=sent&limit=1" | python3 -c "
+import json,sys
+e = json.load(sys.stdin)['history'][0]
+assert e['routing']['trigger'] == 'delivery_person', e
+assert abs(e['routing']['trigger_score'] - 0.9) < 1e-9, e
+assert e['routing']['matched_rules'] == ['delivery to webhook'], e
+d = {(x['provider'],x['index']):x['status'] for x in e['deliveries']}
+assert d.get(('webhook',0)) == 'sent', d
+print('trigger delivered + explained ok', d)
+"
+python3 test/verify/publish_mqtt.py trigger
+wait_ledger "reason=trigger_duplicate"
+echo "trigger duplicate suppression ok"
+python3 test/verify/publish_mqtt.py trigger-unknown
+wait_ledger "reason=trigger_no_rule"
+python3 test/verify/publish_mqtt.py trigger-low
+for i in $(seq 1 30); do
+  n=$(curl -fsS "$API/api/v1/history?reason=trigger_no_rule&limit=5" | python3 -c "import json,sys; print(json.load(sys.stdin)['total'])")
+  [ "$n" -ge 2 ] && break
+  sleep 1
+done
+[ "$n" -ge 2 ] || { echo "FAIL: low-score trigger not suppressed as trigger_no_rule"; exit 1; }
+echo "trigger no-rule + low-score suppression ok"
+# Strict routing: no_match=none and a rule this review cannot claim.
+curl -fsS $API/api/v1/config > /tmp/config-got.json
+python3 - <<'EOF'
+import json
+c = json.load(open('/tmp/config-got.json'))["config"]
+c["alerts"]["routing"] = {
+    "no_match": "none",
+    "semantic_triggers": {"enabled": False},
+    "rules": [{
+        "name": "garage only", "cameras": ["garage"],
+        "targets": [{"provider": "webhook", "index": 0}],
+    }],
+    "escalation": [],
+}
+json.dump({"config": c}, open('/tmp/config-put.json', 'w'))
+EOF
+curl -fsS -X PUT -H 'Content-Type: application/json' --data @/tmp/config-put.json $API/api/v1/config | grep -q '"status":"ok"'
+sleep 3
+python3 test/verify/publish_mqtt.py new5
+wait_ledger "reason=routing_no_target"
+curl -fsS "$API/api/v1/history?reason=routing_no_target&limit=1" | python3 -c "
+import json,sys
+e = json.load(sys.stdin)['history'][0]
+assert e['routing']['no_match'] == 'none', e
+assert e['reason_args'].get('no_match') == 'none', e
+print('strict no_match suppression ok')
+"
+# Restore permissive routing so the final state is the old behaviour.
+curl -fsS $API/api/v1/config > /tmp/config-got.json
+python3 - <<'EOF'
+import json
+c = json.load(open('/tmp/config-got.json'))["config"]
+c["alerts"]["routing"] = {"rules": [], "escalation": []}
+json.dump({"config": c}, open('/tmp/config-put.json', 'w'))
+EOF
+curl -fsS -X PUT -H 'Content-Type: application/json' --data @/tmp/config-put.json $API/api/v1/config | grep -q '"status":"ok"'
+for needle in 'routing.semanticEnabled' 'routing.noMatch' 'routing.maxThreatHead' 'routing.triggers' 'hist.reason.trigger_duplicate' 'hist.routingTrigger'; do
+  grep -qF "$needle" /tmp/ui.html || { echo "FAIL: served UI lacks $needle"; exit 1; }
+done
+echo "semantic triggers + strict routing phase ok"
+
 echo "ALL CHECKS PASSED"

@@ -306,6 +306,35 @@ func dispatchHeld(h *heldAlert, genaiEvents []models.Event, phase string) {
 		return
 	}
 
+	// Re-route with the threat level as now known: at hold time GenAI
+	// had not judged the event, so a max_threat rule could not match
+	// and a min_threat rule matched only by fallback. The recompute can
+	// only narrow the held set (profiles that were not held already
+	// received the initial alert); if it narrows to nobody — strict
+	// no_match, or the matching rules target other profiles — the hold
+	// drops here and the ledger entry carries the explanation.
+	kept, routing := applyRoutingExplain(senders, events)
+	if len(kept) == 0 {
+		log.Info().Str("review_id", h.ReviewID).Str("reason_code", ReasonRoutingNoTarget).Msg("Held notification dropped - routing with known threat selects no held profile")
+		entry := heldEntry(lead, names, "dropped")
+		entry.ParentID = parentID
+		entry.ReasonCode = ReasonRoutingNoTarget
+		entry.ReasonArgs = map[string]string{"matched_rules": joinComma(routing.MatchedRules)}
+		if routing.NoMatch != "" {
+			entry.ReasonArgs["no_match"] = routing.NoMatch
+		}
+		entry.Result = resultForDecision(DecisionSuppressed, ReasonRoutingNoTarget)
+		entry.Routing = routing
+		entry.Gates = []GateOutcome{
+			{Gate: "genai_hold", Outcome: GatePass, Detail: phase},
+			{Gate: "routing", Outcome: GateDrop, Detail: ReasonRoutingNoTarget},
+		}
+		prependHistory(entry)
+		return
+	}
+	senders = kept
+	names = senderNames(senders)
+
 	if !controls.GlobalEnabled() {
 		log.Info().Str("review_id", h.ReviewID).Str("reason_code", ReasonGlobalSwitchOff).Msg("Held notification dropped - global switch off at send time")
 		drop(names, ReasonGlobalSwitchOff, nil)
@@ -351,8 +380,10 @@ func dispatchHeld(h *heldAlert, genaiEvents []models.Event, phase string) {
 	results := deliverToSenders(senders, event, snap)
 	entry := heldEntry(lead, names, phase)
 	entry.ParentID = parentID
+	entry.Routing = routing
 	entry.Gates = []GateOutcome{
 		{Gate: "genai_hold", Outcome: GatePass, Detail: phase},
+		{Gate: "routing", Outcome: GatePass, Detail: routingGateDetail(routing)},
 		{Gate: "delivery", Outcome: deliveryGateOutcome(results), Detail: deliveryDetail(results)},
 	}
 	recordDispatch(entry, results)

@@ -68,11 +68,23 @@ type sendOptions struct {
 	// send_after_genai holds (update_notif off): no update goes to
 	// non-held profiles and no escalation is evaluated.
 	heldOnly bool
+	// isTrigger marks a Frigate semantic-trigger alert. It goes through
+	// the same gates as any alert, but routing is strict for it: only a
+	// rule naming the trigger may send it, whatever no_match says, so a
+	// trigger never double-notifies next to the review alert.
+	isTrigger bool
 }
 
 // SendAlert forwards alert information to all enabled alerting methods.
 func SendAlert(events []models.Event) {
 	sendAlert(events, sendOptions{})
+}
+
+// SendTriggerAlert sends one Frigate semantic-trigger alert through the
+// normal funnel (switches, mutes, cooldown and hourly cap all apply).
+// The event must carry Extra.TriggerName / TriggerScore.
+func SendTriggerAlert(events []models.Event) {
+	sendAlert(events, sendOptions{isTrigger: true})
 }
 
 // SendGenAIHeldRelease processes a GenAI update only as the release
@@ -159,6 +171,8 @@ func sendAlert(events []models.Event, opts sendOptions) {
 	switch {
 	case opts.isTest:
 		entry.Kind = KindTest
+	case opts.isTrigger:
+		entry.Kind = KindTrigger
 	case opts.isEscalation:
 		entry.Kind = KindEscalation
 		entry.IsGenAIUpdate = false
@@ -235,11 +249,19 @@ func sendAlert(events []models.Event, opts sendOptions) {
 				skipped = append(skipped, Delivery{Provider: sender.name, Index: sender.index, Status: DeliverySkipped, Error: ReasonRoutingNoTarget})
 			}
 		}
-		senders = kept
-		detail := "no rule matched, all eligible"
-		if len(routing.MatchedRules) > 0 {
-			detail = "matched " + strings.Join(routing.MatchedRules, ",") + " -> " + strings.Join(routing.Targets, ",")
+		if opts.isTrigger && len(routing.MatchedRules) == 0 {
+			// Strict for triggers whatever no_match says (see
+			// sendOptions.isTrigger): no rule claimed this trigger, so
+			// it sends nowhere and the ledger says why below.
+			for _, sender := range kept {
+				skipped = append(skipped, Delivery{Provider: sender.name, Index: sender.index, Status: DeliverySkipped, Error: ReasonTriggerNoRule})
+			}
+			kept = nil
+			routing.Targets = nil
+			routingEmptied = true
 		}
+		senders = kept
+		detail := routingGateDetail(routing)
 		outcome := GatePass
 		if routingEmptied {
 			outcome = GateDrop
@@ -270,9 +292,19 @@ func sendAlert(events []models.Event, opts sendOptions) {
 		reason := ReasonNoEligibleProvider
 		args := map[string]string{}
 		switch {
+		case opts.isTrigger && len(routing.MatchedRules) == 0:
+			// A trigger no rule claimed is suppressed by design, even
+			// under no_match=all: the review alert already covered the
+			// event, and only an explicit trigger rule may add another.
+			reason = ReasonTriggerNoRule
+			args["trigger"] = routing.Trigger
+			args["trigger_score"] = fmt.Sprintf("%.3f", routing.TriggerScore)
 		case routingEmptied:
 			reason = ReasonRoutingNoTarget
 			args["matched_rules"] = strings.Join(routing.MatchedRules, ",")
+			if routing.NoMatch != "" {
+				args["no_match"] = routing.NoMatch
+			}
 		case eligibleCount == 0 && len(filtered) > 0:
 			reason = ReasonProviderFilter
 			args["profiles"] = skippedDetail(filtered)
@@ -455,6 +487,8 @@ func sendAlert(events []models.Event, opts sendOptions) {
 				GateOutcome{Gate: "delivery", Outcome: deliveryGateOutcome(results), Detail: deliveryDetail(results)})
 			if opts.isEscalation {
 				entry.Detail = strings.Join(senderNames(senders), ", ") + " · GenAI 升级提醒"
+			} else if opts.isTrigger {
+				entry.Detail = strings.Join(senderNames(senders), ", ") + " · semantic trigger " + events[0].Extra.TriggerName
 			} else if isGenAIUpdate {
 				entry.Detail = strings.Join(senderNames(senders), ", ") + " · GenAI update"
 			} else if opts.isTest {

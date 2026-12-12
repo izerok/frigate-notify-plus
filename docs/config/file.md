@@ -380,9 +380,17 @@ Routing rules narrow each alert to selected provider profiles, and GenAI escalat
     - A list of routing rules, evaluated in order; the targets of every matching rule are combined
     - Each rule has a `name` and optional `cameras`, `labels`, `zones`, `sublabels` lists (OR within a list; an empty list matches everything) plus `min_threat` (0 Normal, 1 Suspicious, 2 Critical; `-1` matches any threat level, the default)
     - Zone conditions match the union of the event's current zones, the review's zone list and the zones the object entered during the event (`entered_zones`), so a driveway rule fires for an object that passed through the driveway even if it has since moved on; the same union applies to per-provider `filters.zones`. The global zone allow/block filter below keeps its current-zone semantics. In the console, zone fields offer Frigate's configured zones as chips (from `/api/config`) and still accept free text
-    - An event with no GenAI data yet counts as threat level 0
+    - An event with no GenAI data yet counts as threat level 0 for `min_threat`
+    - `max_threat` (Optional, `-1` = no cap, the default) caps the threat level a rule matches, for "low threat only to the quiet channel" rules. A capped rule never matches an event whose threat is still unknown (no GenAI data yet): unknown is not Normal. `min_threat` + `max_threat` together form a band
+    - `enabled` (Optional, default `true`): a disabled rule is skipped entirely; disabling every rule restores plain delivery
     - `targets` is a list of `{provider, index}` pairs (`index: -1` selects all profiles of that provider)
-    - If no rule matches, the alert falls back to the previous behaviour (all enabled providers, subject to their filters)
+    - A `send_after_genai` profile is re-routed when its hold releases, with the threat level as then known; the recompute can only narrow the held set, and a hold narrowed to nobody is dropped and recorded in the delivery ledger
+- **no_match** (Optional, `all` default / `none`)
+    - What happens when rules exist but none matches: `all` keeps the previous behaviour (all enabled providers, subject to their filters); `none` is strict routing and sends nowhere. The decision and the matched rules are recorded in the delivery ledger either way
+- **semantic_triggers** (Optional, off by default)
+    - `enabled: true` consumes Frigate semantic triggers from the `{topic_prefix}/triggers` MQTT topic (`{name, camera, event_id, type, score}`). The event detail is fetched from the Frigate API and sent through the same funnel as any alert (switches, mutes, cooldown and hourly cap apply; the event-layer quiet/zone/label filters do not)
+    - A trigger only sends through a rule listing its name in `triggers` (with optional `min_trigger_score`, 0-1); no claiming rule means no send, whatever `no_match` says, so a trigger never double-notifies next to the review alert. Ordinary alerts never match a trigger rule
+    - The same (trigger, event) pair notifies at most once per 10 minutes; sent, unclaimed, duplicate and missing-event outcomes are all recorded in the delivery ledger as `kind=trigger`
 - **escalation** (Optional)
     - GenAI data may arrive after the initial alert, when the event's threat level was still 0 — so a "critical goes everywhere" routing rule cannot fire on the initial alert. Escalation closes that gap
     - Each rule has a `min_threat` (default `1`, Suspicious) and `targets`
@@ -393,6 +401,9 @@ Routing rules narrow each alert to selected provider profiles, and GenAI escalat
 ```yaml title="Config File Snippet"
 alerts:
   routing:
+    no_match: all            # or none for strict routing
+    semantic_triggers:
+      enabled: false         # consume frigate/triggers when true
     rules:
       - name: "Front door suspicious to Telegram"
         cameras:
@@ -410,6 +421,17 @@ alerts:
             index: -1
           - provider: webhook
             index: 0
+      - name: "Low threat only to Bark (quiet)"
+        max_threat: 0
+        targets:
+          - provider: bark
+            index: 0
+      - name: "Delivery person at the door"
+        triggers: [delivery_person]
+        min_trigger_score: 0.7
+        targets:
+          - provider: telegram
+            index: -1
     escalation:
       - min_threat: 1
         targets:

@@ -34,6 +34,17 @@ func DerefInt(p *int, def int) int {
 	return *p
 }
 
+// FloatPtr returns a pointer to f, for config literals in code and tests.
+func FloatPtr(f float64) *float64 { return &f }
+
+// DerefFloat returns *p, or def when p is nil (field absent).
+func DerefFloat(p *float64, def float64) float64 {
+	if p == nil {
+		return def
+	}
+	return *p
+}
+
 // DerefBool returns *p, or def when p is nil (field absent).
 func DerefBool(p *bool, def bool) bool {
 	if p == nil {

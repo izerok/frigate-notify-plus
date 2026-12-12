@@ -2,6 +2,7 @@ package notifier
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/izerok/frigate-notify-plus/config"
 	"github.com/izerok/frigate-notify-plus/models"
@@ -43,11 +44,46 @@ func eventZones(event models.Event) []string {
 	return zones
 }
 
+// triggerOf returns the semantic trigger an alert came from, if any.
+// Trigger alerts carry exactly one event; the scan keeps the helper
+// honest for multi-detection reviews, which never carry a trigger.
+func triggerOf(events []models.Event) (string, float64) {
+	for _, event := range events {
+		if event.Extra.TriggerName != "" {
+			return event.Extra.TriggerName, event.Extra.TriggerScore
+		}
+	}
+	return "", 0
+}
+
 // ruleMatches reports whether a routing rule matches a set of events. Every
 // non-empty condition list must match (OR within a list); an empty list
-// matches everything. MinThreat -1 always passes, otherwise the highest
-// threat level across the events must reach MinThreat.
+// matches everything. A disabled rule never matches. Trigger rules and
+// ordinary rules are disjoint: a rule listing triggers only matches a
+// semantic-trigger alert naming one of them (at or above its minimum
+// score), and a trigger alert never matches a rule without triggers —
+// that separation is what stops a trigger from double-notifying on top
+// of the review alert for the same event. MinThreat -1 always passes,
+// otherwise the highest threat level across the events must reach it
+// (unknown threat counts as 0, as it always has). MaxThreat -1 means no
+// cap; a capped rule additionally requires a known threat at or below
+// the cap, so "low threat only" never swallows an event GenAI has not
+// judged yet.
 func ruleMatches(rule models.RoutingRule, events []models.Event) bool {
+	if !rule.EnabledOrDefault() {
+		return false
+	}
+	triggerName, triggerScore := triggerOf(events)
+	if len(rule.Triggers) > 0 {
+		if triggerName == "" || !slices.Contains(rule.Triggers, triggerName) {
+			return false
+		}
+		if triggerScore < models.DerefFloat(rule.MinTriggerScore, 0) {
+			return false
+		}
+	} else if triggerName != "" {
+		return false
+	}
 	if len(rule.Cameras) > 0 {
 		matched := false
 		for _, event := range events {
@@ -101,14 +137,23 @@ func ruleMatches(rule models.RoutingRule, events []models.Event) bool {
 			return false
 		}
 	}
-	if minThreat := models.DerefInt(rule.MinThreat, -1); minThreat != -1 {
-		maxThreat := 0
+	minThreat := models.DerefInt(rule.MinThreat, -1)
+	maxThreat := models.DerefInt(rule.MaxThreat, -1)
+	if minThreat != -1 || maxThreat != -1 {
+		level := 0
+		known := false
 		for _, event := range events {
-			if level := threatLevel(event); level > maxThreat {
-				maxThreat = level
+			if hasGenAI(event) {
+				known = true
+				if l := threatLevel(event); l > level {
+					level = l
+				}
 			}
 		}
-		if maxThreat < minThreat {
+		if maxThreat != -1 && (!known || level > maxThreat) {
+			return false
+		}
+		if minThreat != -1 && level < minThreat {
 			return false
 		}
 	}
@@ -116,17 +161,19 @@ func ruleMatches(rule models.RoutingRule, events []models.Event) bool {
 }
 
 // applyRouting narrows the eligible senders to the targets of the matching
-// routing rules. With no rules configured, or when no rule matches, the
-// senders are returned unchanged (today's behavior: every eligible provider
-// receives the alert). A target with index -1 matches every profile of that
-// provider.
+// routing rules. With no enabled rules configured, the senders are
+// returned unchanged. When rules exist but none matches, the no_match
+// policy decides: "all" (the default) returns every sender, as before
+// v0.3.0; "none" returns nobody. A target with index -1 matches every
+// profile of that provider.
 func applyRouting(senders []alertSender, events []models.Event) []alertSender {
 	kept, _ := applyRoutingExplain(senders, events)
 	return kept
 }
 
 // applyRoutingExplain is applyRouting plus the ledger explanation: the
-// event's threat level and whether it is known, the rules that matched,
+// event's threat level and whether it is known, the semantic trigger if
+// any, the rules that matched (or the no-match policy that decided),
 // and the target profiles the narrowing produced.
 func applyRoutingExplain(senders []alertSender, events []models.Event) ([]alertSender, *RoutingExplain) {
 	explain := &RoutingExplain{}
@@ -138,8 +185,20 @@ func applyRoutingExplain(senders []alertSender, events []models.Event) ([]alertS
 			explain.ThreatKnown = true
 		}
 	}
-	rules := config.ConfigData.Alerts.Routing.Rules
+	explain.Trigger, explain.TriggerScore = triggerOf(events)
+	routing := config.ConfigData.Alerts.Routing
+	var rules []models.RoutingRule
+	for _, rule := range routing.Rules {
+		if rule.EnabledOrDefault() {
+			rules = append(rules, rule)
+		}
+	}
 	if len(rules) == 0 {
+		// No enabled rules: routing does not narrow at all, whatever
+		// no_match says — disabling every rule restores plain delivery
+		// instead of silently swallowing alerts under strict routing.
+		// (A trigger alert is still suppressed by the caller when no
+		// rule matched it.)
 		explain.Targets = senderKeyList(senders)
 		return senders, explain
 	}
@@ -156,6 +215,11 @@ func applyRoutingExplain(senders []alertSender, events []models.Event) ([]alertS
 		}
 	}
 	if !matched {
+		explain.NoMatch = routing.NoMatchOrDefault()
+		if explain.NoMatch == "none" {
+			explain.Targets = nil
+			return nil, explain
+		}
 		explain.Targets = senderKeyList(senders)
 		return senders, explain
 	}
@@ -168,4 +232,27 @@ func applyRoutingExplain(senders []alertSender, events []models.Event) ([]alertS
 	}
 	explain.Targets = senderKeyList(kept)
 	return kept, explain
+}
+
+// joinComma renders a rule-name list for ledger reason args.
+func joinComma(items []string) string { return strings.Join(items, ",") }
+
+// routingGateDetail is the one-line routing explanation the ledger gate
+// chain shows: which rules matched and where they sent, or the no-match
+// policy that decided.
+func routingGateDetail(explain *RoutingExplain) string {
+	if explain == nil {
+		return ""
+	}
+	detail := "no rule matched, all eligible"
+	if explain.NoMatch != "" {
+		detail = "no rule matched, no_match=" + explain.NoMatch
+	}
+	if len(explain.MatchedRules) > 0 {
+		detail = "matched " + joinComma(explain.MatchedRules) + " -> " + joinComma(explain.Targets)
+	}
+	if explain.Trigger != "" {
+		detail = "trigger " + explain.Trigger + ": " + detail
+	}
+	return detail
 }

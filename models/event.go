@@ -78,10 +78,27 @@ type ExtraFields struct {
 	// Used internally for GenAI update flow
 	ReviewID      string
 	IsGenAIUpdate bool
+	// TriggerName / TriggerScore carry the Frigate semantic trigger
+	// that produced this alert; empty for ordinary review/event alerts.
+	// Routing keys off them: trigger alerts only match rules naming the
+	// trigger, and trigger rules never match ordinary alerts.
+	TriggerName  string
+	TriggerScore float64
 	// IsTest marks a manual test notification (set by the send path, never
 	// from Frigate): Telegram test messages carry a path-check button
 	// instead of real silence buttons.
 	IsTest bool
+}
+
+// MQTTTrigger stores one Frigate semantic-trigger payload from the
+// {topic_prefix}/triggers topic: a named GenAI judgement ("a delivery
+// person is at the door") about one tracked event, with a 0-1 score.
+type MQTTTrigger struct {
+	Name    string  `json:"name"`
+	Camera  string  `json:"camera"`
+	EventID string  `json:"event_id"`
+	Type    string  `json:"type"`
+	Score   float64 `json:"score"`
 }
 
 // MQTTTrackedObjectUpdate stores incoming MQTT payloads for tracked object updates
