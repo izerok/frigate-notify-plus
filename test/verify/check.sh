@@ -1656,7 +1656,9 @@ if [ -n "${DATA_DIR:-}" ]; then
   BNAME=$(cat /tmp/feedback-backup.txt)
   test -f "$DATA_DIR/backups/$BNAME" || { echo "FAIL: approve backup $BNAME missing"; ls "$DATA_DIR/backups" || true; exit 1; }
   test -f "$DATA_DIR/feedback.jsonl" || { echo "FAIL: feedback.jsonl missing from data dir"; exit 1; }
-  python3 - "$DATA_DIR/backups/$BNAME" <<'PYEOF'
+  # The zip is container-owned 0600; read it back through the API.
+  curl -fsS "$API/api/v1/backups/download?name=$BNAME" -o /tmp/feedback-backup.zip
+  python3 - /tmp/feedback-backup.zip <<'PYEOF'
 import sys, zipfile
 names = zipfile.ZipFile(sys.argv[1]).namelist()
 assert "config.yml" in names, names
