@@ -1593,6 +1593,20 @@ curl -s -X DELETE "$API/api/v1/mute?camera=front_door" > /dev/null || true
 n_before=$(wc -l < /tmp/webhook-posts.jsonl)
 python3 test/verify/publish_mqtt.py feedback
 wait_hook /tmp/webhook-posts.jsonl $((n_before + 12)) 60 || { echo "FAIL: feedback reviews did not all send"; exit 1; }
+# Ledger entries land after every channel settles, which can lag the
+# webhook post; wait until the noise report sees the twelve sent
+# reviews before marking, so marks snapshot real dimensions.
+fb_ready=0
+for i in $(seq 1 24); do
+  if curl -fsS "$API/api/v1/feedback/noise?window=14d" | python3 -c "
+import json,sys
+d = json.load(sys.stdin)
+g = [x for x in d['by_camera_label'] if x['camera'] == 'front_door' and x['label'] == 'person']
+sys.exit(0 if g and g[0]['sent'] >= 12 else 1)
+"; then fb_ready=1; break; fi
+  sleep 5
+done
+[ "$fb_ready" = "1" ] || { echo "FAIL: feedback reviews never reached the ledger"; curl -fsS "$API/api/v1/feedback/noise?window=14d"; exit 1; }
 for i in 0 1 2 3 4 5 6 7 8; do
   curl -fsS -X POST -H 'Content-Type: application/json' \
     -d "{\"review_id\":\"rev-fb-$i\",\"verdict\":\"false_alarm\"}" \
