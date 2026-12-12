@@ -1980,4 +1980,31 @@ print('global mute listed ok')
 curl -fsS -X DELETE "$API/api/v1/mute?scope=global" | grep -q '"status":"ok"'
 echo "IA refactor phase ok: four-group nav, one-screen dashboard, aliases, mobile bar"
 
+echo "== IA refactor phase (30): v0.5.0 WS2 policy tabs + unified save =="
+curl -fsS $API/ -o /tmp/ui.html
+# Four policy tabs: 发送规则 (routing+general) / GenAI / 威胁优先级 / 安静与过滤.
+for needle in 'POLICY_TABS' 'policy.tab.rules' 'policy.tab.quiet' 'data-policytab' 'policyGo' "secs:['routing','general']" 'data-policy-count' 'policyDirtyCounts' 'id="dirtyTabs"' 'navigateGuardTarget' 'afterSaveTarget'; do
+  grep -qF "$needle" /tmp/ui.html || { echo "FAIL: served UI lacks $needle"; exit 1; }
+done
+# Canonical tab hashes + legacy section hashes both handled.
+for alias in "policyTabOf(b)" "POLICY_SECS.indexOf(b)>=0" "'#/policy/' + (policyTabForSec(cfgSection)"; do
+  grep -qF "$alias" /tmp/ui.html || { echo "FAIL: policy route handler missing: $alias"; exit 1; }
+done
+# No field loss: every old section still rendered, routing before general
+# in the 发送规则 tab (DOM order in renderConfig).
+for sec in routing general genai threat quiet; do
+  grep -qF "data-cfgsec=\"$sec\"" /tmp/ui.html || { echo "FAIL: policy section missing: $sec"; exit 1; }
+done
+python3 - <<'PYEOF'
+ui = open('/tmp/ui.html', encoding='utf-8').read()
+assert ui.index('data-cfgsec="routing"') < ui.index('data-cfgsec="general"'), 'routing must top the rules tab'
+for path in ['alerts.general.cooldown','alerts.general.genai.enabled',
+             'alerts.general.threat_priority.ntfy_normal','alerts.quiet.start',
+             'alerts.routing','alerts.actions.callback_base_url',
+             'alerts.feedback.enabled','alerts.profiles.enabled']:
+    assert path in ui, 'field path lost: ' + path
+print('policy sections + field paths ok')
+PYEOF
+echo "IA refactor phase ok: four policy tabs, unified save bar, guard targets"
+
 echo "ALL CHECKS PASSED"
