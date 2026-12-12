@@ -64,3 +64,31 @@ OpenAPI spec available at `:8000/openapi.json` or `:8000/openapi.yaml`.
  - (GET) `/api/v1/readyz`
      - Retrieve application ready status
      - Returns `ok` if app is ready
+
+ - (GET) `/api/v1/version/check`
+     - Current vs latest released version (server-cached, checked at most every 6 hours; `enabled: false` when `alerts.general.update_check_enabled` is off)
+
+### Delivery ledger & actions (v0.3.0)
+
+ - (GET) `/api/v1/history`
+     - Delivery-ledger entries: sent / partial / failed / suppressed / held, with `reason_code`, gate chain, per-channel deliveries and routing explanation; filter by `camera`, `result`, `decision`, `reason`, `kind`, `channel`, `q`, `from`, `to`, paginate with `limit`/`offset`
+ - (GET) `/api/v1/history/export?format=json|csv`
+     - Export the filtered ledger entries
+ - (GET) `/api/v1/ledger/summary?window=24h`
+     - Decision/reason counts for a window
+ - (POST) `/api/v1/actions/callback`
+     - Notification-button callback (ntfy/Gotify). No console password: the HMAC-signed, 72-hour action token in the `X-FN-Action-Token` header is the credential; rate-limited, CORS preflight supported
+ - (GET) `/api/v1/actions/status`
+     - Callback-address configuration and per-channel button availability/limitations
+
+### Backups (v0.3.0)
+
+ - (POST) `/api/v1/backups/{name}/rehearse` and (POST) `/api/v1/backups/rehearse`
+     - Dry-run a restore (stored backup, or an uploaded archive that is never written to disk): integrity, offline config validation, diff and blockers; changes nothing
+ - (GET) `/api/v1/backups/download?name=...&redacted=1`
+     - Redacted export with secrets stripped, for sharing; cannot be restored
+
+### Metrics
+
+ - (GET) `/metrics`
+     - Prometheus text exposition; 404 unless `alerts.general.metrics_enabled` is on, and behind the console password when one is set

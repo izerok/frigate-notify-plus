@@ -1,5 +1,41 @@
 # Changelog
 
+## [v0.3.0](https://github.com/izerok/frigate-notify-plus/releases/tag/v0.3.0) - Dec 12 2026
+
+「可信与可操作」：通知为什么没发、发到哪了、点按钮能不能真生效，这一版都给得出可查的答案。旧配置原样加载；三处默认行为变化见「升级注意」。
+
+"Trustworthy and actionable": why an alert did not fire, where it landed, and whether a button tap really worked are all answerable now. Old configs load unchanged; three default-behaviour changes are called out under Upgrade notes.
+
+### 投递账本 Delivery ledger
+
+ - 历史页升级为投递账本：每次决策都记账——已发、部分失败、失败、被抑制、等待 GenAI。抑制带机器可读 `reason_code`（安静时段、区域/标签/分数过滤、冷却、静音、开关关闭、无可用渠道、路由无目标等）与逐门 pass/drop 门控链；同一 review 同因重复抑制合并计数。已发条目带每渠道投递结果，单渠道失败不再显示为全发成功。筛选/分页/导出服务端完成，新增 `GET /api/v1/ledger/summary` 汇总；保留条数 `alerts.general.ledger_retention`（默认 2000，旧 `history_retention` 仍作初始值），旧 `history.jsonl` 行原样可读、只是没有门控明细。
+ - The history page is now a delivery ledger: every decision is recorded — sent, partial, failed, suppressed, held for GenAI. Suppressions carry a machine-readable `reason_code` (quiet hours, zone/label/score filters, cooldown, mute, switch off, no eligible channel, routing to nobody, …) and the gate-by-gate chain; repeats for the same review merge with a count. Sent entries carry per-channel results, so a partial failure no longer reads as success. Filtering/pagination/export are server-side, `GET /api/v1/ledger/summary` aggregates a window, retention is `alerts.general.ledger_retention` (default 2000; legacy `history_retention` still seeds it), and pre-ledger `history.jsonl` lines load unchanged without gate detail.
+
+### 动作按钮 Action buttons
+
+ - 一套动作模型（确认 / 小睡 30 分钟 / 静默 1 小时 / 静默到明早 / 全部静默 / 恢复）覆盖 Telegram、ntfy、Gotify：确认会停升级、取消等待中的 GenAI 扣发、同步 Bark/ntfy 副本并记账；静默只落定时静音层，不碰控制开关。ntfy/Gotify 按钮由手机/浏览器直连控制台回调（`alerts.actions.callback_base_url`，72 小时 HMAC 签名 token，免控制台密码、限速、CORS 预检），故须同局域网、VPN 或公网 HTTPS 反代——外网蜂窝无 VPN 时点按无反应，控制台如实明示。Gotify 按钮只在网页版 ≥3.2.0 显示，安卓 App 不显示（点通知开 review 页的 `click.url` 安卓可用）；Gotify token 改走 `X-Gotify-Key` 头，不再进 URL。ntfy 开按钮后 view 动作降为点按链接，`sequence_id` 让 GenAI 更新原地替换、别处确认可清除。Bark 无按钮，改为默认原地更新（见升级注意），别处确认同步更新或按 `ack_action` 删除。按钮签名密钥不进备份，恢复后旧按钮失效。
+ - One action model (ack / snooze 30m / silence 1h / silence until morning / silence all / restore) across Telegram, ntfy and Gotify: ack stops escalation, cancels a pending GenAI hold, syncs the Bark/ntfy copies and is ledger-recorded; silences land on the timed-mute layer only. ntfy/Gotify taps call the console directly from the phone/browser (`alerts.actions.callback_base_url`, 72h HMAC token, no console password, rate-limited, CORS preflight), so they need the same LAN, a VPN, or a public HTTPS reverse proxy — on mobile data without a VPN a LAN address does nothing, and the console says so. Gotify buttons render only in the web UI >= 3.2.0, not the Android app (the new `click.url` review link does work there); the Gotify token now travels in the `X-Gotify-Key` header instead of the URL. With ntfy buttons on, the view action demotes to the click URL and `sequence_id` replaces the notification in place on GenAI update / clears it on ack elsewhere. Bark has no buttons and updates in place instead (see Upgrade notes), with ack syncing or deleting per `ack_action`. The button signing secret is not in backups; old buttons stop working after a restore.
+
+### 路由 Routing
+
+ - 规则新增 `max_threat`（威胁区间，如低威胁只发安静渠道；威胁未知不命中带上限的规则）、`enabled` 启停、`triggers`/`min_trigger_score` 语义触发器条件；`alerts.routing.no_match: none` 严格路由（无命中不发，默认 `all` 保持旧行为）。`alerts.routing.semantic_triggers.enabled`（默认关）消费 Frigate `{prefix}/triggers`，触发器只经点名它的规则发送、无规则不发，避免与 review 告警重复；命中规则与威胁依据进账本解释，`send_after_genai` 扣发释放时按已知威胁重算名单（只收窄）。
+ - Rules gain `max_threat` (threat bands, e.g. low threat only to the quiet channel; unknown threat never matches a capped rule), an `enabled` switch, and `triggers`/`min_trigger_score` semantic-trigger conditions; `alerts.routing.no_match: none` is strict routing (default `all` keeps previous behaviour). `alerts.routing.semantic_triggers.enabled` (default off) consumes Frigate's `{prefix}/triggers`; a trigger sends only through a rule naming it, so it never double-notifies next to the review alert. Matched rules and the threat basis land in the ledger explanation, and a `send_after_genai` hold re-routes on release with the threat as then known (narrowing only).
+
+### 备份 Backup
+
+ - 恢复前可预演（已存备份或上传文件，上传不落盘）：完整性、离线配置校验、文件/配置节差异、开关数、版本对比、密钥存在性与拦截项，不触碰现状态。恢复本身改用同一离线校验，Frigate 当时不可达不再挡住恢复。脱敏导出（`?redacted=1`）剥离密钥供分享排查，清单标记 `redacted`，新版拒绝恢复并说明；旧版不认识该标记、会照常恢复脱敏包，切勿把脱敏包喂给旧版。
+ - Rehearse a restore first (stored backup or upload; uploads never touch disk): integrity, offline config validation, file/config-section diff, switch counts, version comparison, secret presence and blockers, without touching live state. Restore itself now uses the same offline validation, so Frigate being unreachable no longer blocks it. The redacted export (`?redacted=1`) strips secrets for sharing and marks the manifest `redacted`; this version refuses to restore it and explains why — older versions do not know the marker and would restore it as-is, so never feed a redacted export to an older version.
+
+### 版本、日志与指标 Version, logs & metrics
+
+ - 更新横幅：服务端至多每 6 小时查一次 GitHub 发布、缓存结果，只提示永不自动更新，可跳过此版本；`alerts.general.update_check_enabled` 默认开、关则零外联。可选 Prometheus 指标 `GET /metrics`（`alerts.general.metrics_enabled`，默认关、关时 404；设了控制台密码时同样受保护；无相机 label）。日志密钥脱敏审计：渠道 URL 中的 token（Telegram bot、Discord/Mattermost webhook、Bark device key、Gotify query 等）在日志、账本错误与状态页中一律打码，`FN_JSONLOG=0` 不再误开 JSON 控制台日志。
+ - Update banner: the server checks the GitHub releases feed at most every 6 hours and caches it; it only notifies, never self-updates, and a version can be skipped. `alerts.general.update_check_enabled` defaults on; off means zero outbound checks. Optional Prometheus metrics at `GET /metrics` (`alerts.general.metrics_enabled`, default off with a plain 404; behind the console password when one is set; no camera label). Log secret-redaction audit: channel tokens embedded in URLs (Telegram bot, Discord/Mattermost webhooks, Bark device key, Gotify query, …) are masked in logs, ledger errors and the status page, and `FN_JSONLOG=0` no longer enables JSON console logs by accident.
+
+### 升级注意 Upgrade notes
+
+ - 三处默认行为变化：① Bark 原地更新默认开（`update_in_place`，需 App ≥1.5.2、bark-server ≥2.2.5；旧版忽略 id、退化为堆叠，可关）；② Gotify 点通知改开 Frigate review 页（`click.url`），token 改走请求头；③ 更新检查默认开（每 6 小时一次 GitHub 发布请求，不带用户数据，可关）。其余新功能默认关或保持旧行为，旧配置无需改动。
+ - Three default-behaviour changes: (1) Bark in-place updates default on (`update_in_place`; needs app >= 1.5.2 and bark-server >= 2.2.5; older versions ignore the id and stack as before; can be turned off); (2) tapping a Gotify notification now opens the Frigate review (`click.url`) and the token moves to a header; (3) the update check defaults on (one GitHub releases request every 6 hours, no user data, can be turned off). Everything else new defaults off or preserves previous behaviour; no config changes are required.
+
 ## [v0.2.2](https://github.com/izerok/frigate-notify-plus/releases/tag/v0.2.2) - Dec 12 2026
 
 ### 界面 Console

@@ -8,7 +8,7 @@ If you get value out of this tool, please let me know by leaving a star:  <a cla
 
 Frigate Notify Plus is a simple app designed to send notifications from [Frigate](https://github.com/blakeblackshear/frigate) NVR to your favorite platforms. Intended to be used with standalone Frigate installations - Home Assistant not required, MQTT is optional but recommended.
 
-It includes GenAI review descriptions in notifications, a built-in Web UI console (port 8000) for configuring everything in the browser, per-camera cooldowns, routing rules, threat-level priorities, per-camera mute, scheduled GenAI summaries, an hourly notification cap, and the Bark notification channel.
+It includes GenAI review descriptions in notifications, a built-in Web UI console (port 8000) for configuring everything in the browser, per-camera cooldowns, routing rules, threat-level priorities, per-camera mute, scheduled GenAI summaries, an hourly notification cap, and the Bark notification channel. Since v0.3.0 it also keeps a delivery ledger (every sent, partially failed and suppressed alert with its reason), one acknowledge/snooze/silence action model across Telegram, ntfy and Gotify (Bark updates in place instead), threat-band and semantic-trigger routing, backup restore rehearsal with a redacted export, a version-update banner, and optional Prometheus metrics.
 
 ## Features
 
