@@ -1873,7 +1873,26 @@ print('classification state table ok:', states)
 n_before=$(wc -l < /tmp/webhook-posts.jsonl)
 python3 test/verify/publish_mqtt.py signal-review
 wait_hook /tmp/webhook-posts.jsonl $((n_before + 1)) 30 || { echo "FAIL: no webhook post for signal review"; exit 1; }
-sleep 2
+# The parent alert entry must exist before the face update so the
+# write-back and parent_id link have something to attach to.
+for i in $(seq 1 30); do
+  if curl -fsS "$API/api/v1/history?limit=50" | python3 -c "
+import json,sys
+h = json.load(sys.stdin)['history']
+sys.exit(0 if any(e.get('event_id') == 'evt-sig-1' and e.get('kind') == 'alert' for e in h) else 1)
+"; then break; fi
+  if [ "$i" = 30 ]; then
+    echo "FAIL: no parent alert entry for evt-sig-1; recent entries:"
+    curl -fsS "$API/api/v1/history?limit=10" | python3 -c "
+import json,sys
+for e in json.load(sys.stdin)['history']:
+    print(e.get('time'), e.get('kind'), e.get('event_id'), e.get('review_id'), e.get('camera'), e.get('decision'))
+"
+    exit 1
+  fi
+  sleep 1
+done
+echo "signal review parent entry ok"
 python3 test/verify/publish_mqtt.py tracked-face
 wait_hook /tmp/webhook-posts.jsonl $((n_before + 2)) 30 || { echo "FAIL: no webhook post for face follow-up"; exit 1; }
 python3 test/verify/publish_mqtt.py tracked-face
