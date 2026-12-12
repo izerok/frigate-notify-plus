@@ -45,7 +45,7 @@ nav:
      - config/index.md
      - Config File: config/file.md
      - Config Options: config/options.md
-     - Control Switches: config/controls.md
+     - Switches & Scenes: config/controls.md
      - Alert Profiles & Filters: config/profilesandfilters.md
      - Templates: config/templates.md
      - Sample Config: config/sample.md
