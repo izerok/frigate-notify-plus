@@ -162,6 +162,23 @@ func PostProposalDismiss(ctx context.Context, input *ProposalIDInput) (*Proposal
 	return resp, nil
 }
 
+// --- POST /api/v1/feedback/proposals/{id}/undismiss --------------------
+
+// PostProposalUndismiss undoes a dismiss (console undo toast): the
+// proposal becomes eligible again immediately instead of after 30 days.
+func PostProposalUndismiss(ctx context.Context, input *ProposalIDInput) (*ProposalDismissOutput, error) {
+	if !notifier.ClearProposalState(input.ID) {
+		return nil, huma.NewError(409, "proposal is not dismissed; nothing to undo")
+	}
+	if proposal, ok := notifier.FindProposal(input.ID); ok {
+		notifier.RecordProposalAction(proposal, "undismissed", "")
+	}
+	resp := &ProposalDismissOutput{}
+	resp.Body.Status = "ok"
+	resp.Body.ID = input.ID
+	return resp, nil
+}
+
 // --- POST /api/v1/feedback/proposals/{id}/approve ----------------------
 
 type ProposalApproveOutput struct {

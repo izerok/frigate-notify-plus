@@ -191,6 +191,19 @@ func TestFeedbackDismissAndReportOnlyApprove(t *testing.T) {
 	if resp.Code != http.StatusConflict {
 		t.Errorf("dismiss unknown: %d, want 409", resp.Code)
 	}
+	// Undo (console toast): the proposal comes back immediately.
+	resp = api.Post("/api/v1/feedback/proposals/"+proposals[0].ID+"/undismiss", map[string]any{})
+	if resp.Code != http.StatusOK {
+		t.Fatalf("undismiss: %d %s", resp.Code, resp.Body.String())
+	}
+	if got := getProposals(t, api); len(got) != 1 {
+		t.Errorf("undismissed proposal not listed again: %+v", got)
+	}
+	// Nothing left to undo a second time.
+	resp = api.Post("/api/v1/feedback/proposals/"+proposals[0].ID+"/undismiss", map[string]any{})
+	if resp.Code != http.StatusConflict {
+		t.Errorf("undismiss again: %d, want 409", resp.Code)
+	}
 }
 
 func TestFeedbackApproveRollbackOnVerifyFailure(t *testing.T) {

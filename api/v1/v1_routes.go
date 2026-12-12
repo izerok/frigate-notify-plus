@@ -212,6 +212,17 @@ func Registerv1Routes(api huma.API) {
 		DefaultStatus: http.StatusOK,
 	}, PostProposalDismiss)
 
+	// POST /feedback/proposals/{id}/undismiss
+	huma.Register(api, huma.Operation{
+		OperationID:   "post-feedback-proposal-undismiss",
+		Method:        http.MethodPost,
+		Path:          V1_PREFIX + "/feedback/proposals/{id}/undismiss",
+		Summary:       V1_PREFIX + "/feedback/proposals/{id}/undismiss",
+		Description:   "Undo a proposal dismissal so it is proposed again",
+		Tags:          []string{"Control"},
+		DefaultStatus: http.StatusOK,
+	}, PostProposalUndismiss)
+
 	// POST /ask
 	huma.Register(api, huma.Operation{
 		OperationID:   "post-ask",

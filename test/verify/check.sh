@@ -2049,4 +2049,28 @@ print('per-camera timed mute listed ok')
 curl -fsS -X DELETE "$API/api/v1/mute?camera=front_door" | grep -q '"status":"ok"'
 echo "IA refactor phase ok: operation surface split, one-time content in system, profile in frigate, aliases"
 
+echo "== feedback layer phase (32): v0.6.0 WS1 appearance + feedback =="
+curl -fsS $API/ -o /tmp/ui.html
+for needle in 'toastQueue' 'pumpToasts' 'withBusy' 'confirmDialog' 'id="confirmModal"' 'errorHtml' 'id="connBanner"' 'renderConnBanner' 'pruneMissingDefaults' 'DEFAULT_FILL' 'openModal' 'closeModal' 'undismiss' '--fn-sidebar: #f4f6f9' 'data-mode="light"] .sidebar' 'conn.sideDown' 'err.network'; do
+  grep -qF -- "$needle" /tmp/ui.html || { echo "FAIL: feedback layer marker missing: $needle"; exit 1; }
+done
+python3 - <<'PYINNER'
+import re
+ui = open('/tmp/ui.html', encoding='utf-8').read()
+# No native confirm()/prompt() left (the themed confirmDialog replaced
+# all 20 + 1); comments mentioning them are fine.
+bad = [l for l in ui.splitlines()
+       if re.search(r'(?<![A-Za-z])confirm\(|(?<![A-Za-z])prompt\(', l)
+       and 'confirmDialog' not in l and 'native confirm' not in l]
+assert not bad, 'native confirm/prompt remains: ' + bad[0][:160]
+# Yexun light sidebar is light, dark stays deep ink.
+assert '--fn-sidebar: #f4f6f9' in ui and '--fn-sidebar: #0a101b' in ui
+assert '--fn-sidebar: #101827' not in ui, 'yexun light sidebar still deep ink'
+print('feedback layer markers ok: toast queue, busy, confirm, error, conn banner, phantom-dirty prune')
+PYINNER
+# Undismiss route exists (409 = nothing to undo, not 404).
+code=$(curl -s -o /dev/null -w '%{http_code}' -X POST $API/api/v1/feedback/proposals/fb-nonexistent/undismiss)
+[ "$code" = "409" ] || { echo "FAIL: undismiss unknown -> $code, want 409"; exit 1; }
+echo "feedback layer phase ok"
+
 echo "ALL CHECKS PASSED"

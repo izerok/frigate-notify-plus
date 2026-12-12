@@ -536,6 +536,21 @@ func SetProposalState(id, status, patchSummary, backupName string) {
 	persistProposalStatesLocked()
 }
 
+// ClearProposalState removes a dismissed state (the console's undo for
+// a dismiss). It only clears "dismissed": an approved proposal stays
+// approved. Returns false when there was nothing to undo.
+func ClearProposalState(id string) bool {
+	feedbackMu.Lock()
+	defer feedbackMu.Unlock()
+	st, ok := proposalStates[id]
+	if !ok || st.Status != "dismissed" {
+		return false
+	}
+	delete(proposalStates, id)
+	persistProposalStatesLocked()
+	return true
+}
+
 // RecordProposalAction appends the kind=action ledger entry for an
 // approve/dismiss decision.
 func RecordProposalAction(p Proposal, status, backupName string) {

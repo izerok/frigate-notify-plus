@@ -51,6 +51,13 @@ jobs:
           DATA_DIR: ${{ runner.temp }}/fn-data
         run: bash test/verify/check.sh
 
+      - name: Appearance phase (real clicks, 7 themes x light/dark)
+        run: |
+          mkdir -p /tmp/fn-verify-node
+          cd /tmp/fn-verify-node && npm init -y >/dev/null 2>&1 && npm install --no-audit --no-fund playwright-core@1.49.1
+          cd "$GITHUB_WORKSPACE"
+          NODE_PATH=/tmp/fn-verify-node/node_modules FN_UI_URL=http://127.0.0.1:8000/ node test/verify/appearance.mjs
+
       - name: Template persistence across restart
         run: |
           docker restart fn-verify
