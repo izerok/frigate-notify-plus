@@ -1048,7 +1048,7 @@ elif mode == "unquiet":
 elif mode == "zone":
     alerts.setdefault("zones", {})["unzoned"] = "drop"
 elif mode == "unzone":
-    alerts.setdefault("zones", {})["unzoned"] = ""
+    alerts.setdefault("zones", {})["unzoned"] = "allow"
 elif mode == "cooldown":
     alerts.setdefault("general", {})["cooldown"] = 3600
 elif mode == "uncooldown":
