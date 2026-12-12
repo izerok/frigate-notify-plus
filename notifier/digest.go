@@ -188,9 +188,9 @@ func reasonLabelZH(code string) string {
 	case ReasonQuietGlobal:
 		return "安静时段"
 	case ReasonMutedGlobal:
-		return "全部静音"
+		return "全部静默"
 	case ReasonMutedCamera:
-		return "相机静音"
+		return "相机静默"
 	case ReasonZoneBlocked, ReasonZoneUnzoned:
 		return "区域过滤"
 	case ReasonLabelBlocked, ReasonLabelNotAllowed:

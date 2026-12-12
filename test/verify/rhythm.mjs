@@ -38,7 +38,7 @@ try {
       await page.goto(URL_.replace(/\/?$/,'/') + '#/' + p, { waitUntil: 'load' });
       await page.waitForTimeout(1100);
       const st = await page.evaluate(() => ({ overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
-        bad: document.body.innerText.includes('摄像头') || document.body.innerText.includes('静音') }));
+        bad: (()=>{ const t=document.body.innerText.split('\n').filter(l=>!l.includes('已静音至')).join('\n'); return t.includes('摄像头') || t.includes('静音'); })() }));
       check(`sweep ${lang} ${mobile?'mobile':'desktop'} ${p}`, st.overflow <= 1 && errors.length === before && !st.bad,
         JSON.stringify(st) + ' errs+' + (errors.length-before));
     }

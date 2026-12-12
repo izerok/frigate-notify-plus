@@ -358,13 +358,13 @@ func sendAlert(events []models.Event, opts sendOptions) {
 		if muted, until := GlobalMuted(); muted {
 			log.Info().Time("muted_until", until).Str("reason_code", ReasonMutedGlobal).Msg("Notification dropped - Global timed mute")
 			addGate("mute", GateDrop, ReasonMutedGlobal+" until "+until.Format("15:04"))
-			suppress(ReasonMutedGlobal, map[string]string{"muted_until": until.Format(time.RFC3339)}, "已静音至 "+until.Format("15:04"))
+			suppress(ReasonMutedGlobal, map[string]string{"muted_until": until.Format(time.RFC3339)}, "已静默至 "+until.Format("15:04"))
 			return
 		}
 		if muted, until := IsMuted(events[0].Camera); muted {
 			log.Info().Str("camera", events[0].Camera).Time("muted_until", until).Str("reason_code", ReasonMutedCamera).Msg("Notification dropped - Camera muted")
 			addGate("mute", GateDrop, ReasonMutedCamera+" until "+until.Format("15:04"))
-			suppress(ReasonMutedCamera, map[string]string{"muted_until": until.Format(time.RFC3339)}, "已静音至 "+until.Format("15:04"))
+			suppress(ReasonMutedCamera, map[string]string{"muted_until": until.Format(time.RFC3339)}, "已静默至 "+until.Format("15:04"))
 			return
 		}
 		addGate("mute", GatePass, "")

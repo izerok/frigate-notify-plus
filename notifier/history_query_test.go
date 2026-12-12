@@ -91,7 +91,7 @@ func TestResultOfLegacyEntries(t *testing.T) {
 		want  string
 	}{
 		{HistoryEntry{OK: true}, ResultSent},
-		{HistoryEntry{Detail: "已静音至 07:00"}, ResultMuted},
+		{HistoryEntry{Detail: "已静默至 07:00"}, ResultMuted},
 		{HistoryEntry{Detail: "全局通知已关闭"}, ResultFiltered},
 		{HistoryEntry{Detail: "已达每小时上限"}, ResultFiltered},
 		{HistoryEntry{Detail: "telegram, webhook · GenAI update"}, ResultFailed},
