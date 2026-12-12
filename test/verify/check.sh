@@ -169,7 +169,7 @@ h = json.load(open('/tmp/history.json'))["history"]
 assert h, h
 newest = h[0]
 assert newest["ok"] is False, newest
-assert "已静音" in newest.get("detail", ""), newest
+assert "已静默" in newest.get("detail", ""), newest
 print("muted drop history ok:", newest["detail"])
 EOF
 curl -fsS -X DELETE "$API/api/v1/mute?camera=front_door" | grep -q '"status":"ok"'
