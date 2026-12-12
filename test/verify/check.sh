@@ -1959,7 +1959,7 @@ for alias in "a==='settings'" "a==='status'" "a==='config'" "b==='controls'" "a=
   grep -qF "$alias" /tmp/ui.html || { echo "FAIL: legacy alias handler missing: $alias"; exit 1; }
 done
 # Mobile bottom bar: overview / ledger / feedback / switches / configure.
-for needle in "data-page=\"confighome\"" 'nav.historyShort'; do
+for needle in "key:'confighome'" 'nav.historyShort' 'id="bottomBar"'; do
   grep -qF "$needle" /tmp/ui.html || { echo "FAIL: mobile bottom bar lacks $needle"; exit 1; }
 done
 # The ledger summary endpoint backing the stat strip answers.
