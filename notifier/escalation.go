@@ -76,6 +76,20 @@ func escalateIfNeeded(events []models.Event) {
 	if len(rules) == 0 {
 		return
 	}
+	if IsAcked(events[0].Extra.ReviewID) {
+		// Ack wins over escalation: the user already confirmed this
+		// review, so no fresh alert goes out. Recorded, not silent.
+		entry := baseEntry(events[0])
+		entry.Kind = KindEscalation
+		entry.IsGenAIUpdate = false
+		entry.ParentID = latestEntryID(events[0].Extra.ReviewID, KindAlert, KindGenAIUpdate, KindHeld)
+		entry.Gates = []GateOutcome{{Gate: "ack", Outcome: GateDrop, Detail: ReasonAckedSuppressed}}
+		recordSuppressedEntry(entry, ReasonAckedSuppressed, nil, "已确认，不再升级提醒")
+		log.Info().Str("review_id", events[0].Extra.ReviewID).
+			Str("reason_code", ReasonAckedSuppressed).
+			Msg("GenAI escalation suppressed - review acknowledged")
+		return
+	}
 	matched := matchingEscalationRules(events[0].Extra.ReviewID, events)
 	if len(matched) == 0 {
 		return

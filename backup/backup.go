@@ -13,6 +13,9 @@
 //     console password and lock the operator out;
 //   - telegram_state.json / genai_wait.json: transient runtime state
 //     (a restored Telegram offset could replay old button taps);
+//   - actions_secret / ack.json: restoring must not resurrect old
+//     action buttons — buttons issued before a restore stop working
+//     afterwards (the console says so next to the restore button);
 //   - logs/.
 //
 // Archives contain the same plaintext secrets as config.yml itself;

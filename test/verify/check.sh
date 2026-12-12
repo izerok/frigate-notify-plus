@@ -1127,4 +1127,137 @@ for needle in 'ledgerChips' 'histFilterReason' 'toggleLedgerDetail' 'hist.reason
 done
 echo "delivery ledger phase ok"
 
+echo "== action buttons phase (21): v0.3.0 WS-B =="
+# Mock ntfy/Gotify/Bark catcher on :18083, then enable all three
+# channels with action buttons and a phone-reachable (here: loopback)
+# callback address. A GenAI update must carry ntfy http actions +
+# sequence_id + click URL, Gotify client::action buttons + click.url
+# with the token in a header, and a Bark in-place id. Posting the ack
+# token back to the callback must ack the review, clear the ntfy copy
+# and sync the Bark copy.
+rm -f /tmp/channel-posts.jsonl
+python3 test/verify/channel_catcher.py &
+CHANNEL_CATCHER_PID=$!
+for i in $(seq 1 20); do
+  (exec 3<>/dev/tcp/127.0.0.1/18083) 2>/dev/null && break || sleep 1
+done
+curl -fsS $API/api/v1/config > /tmp/config-got.json
+python3 - <<'EOF'
+import json
+c = json.load(open('/tmp/config-got.json'))["config"]
+alerts = c.setdefault("alerts", {})
+alerts.setdefault("routing", {})["rules"] = []
+alerts["routing"]["escalation"] = []
+alerts["actions"] = {"callback_base_url": "http://127.0.0.1:8000"}
+alerts["ntfy"] = [{"enabled": True, "server": "http://127.0.0.1:18083",
+                   "topic": "alerts", "actions_enabled": True}]
+alerts["gotify"] = [{"enabled": True, "server": "http://127.0.0.1:18083",
+                     "token": "verify-token", "actions_enabled": True}]
+alerts["bark"] = [{"enabled": True, "server": "http://127.0.0.1:18083",
+                   "device_key": "verify-device"}]
+json.dump({"config": c}, open('/tmp/config-put.json', 'w'))
+EOF
+curl -fsS -X PUT -H 'Content-Type: application/json' --data @/tmp/config-put.json $API/api/v1/config | grep -q '"status":"ok"'
+sleep 3
+curl -fsS $API/api/v1/actions/status | python3 -c "
+import json,sys
+d = json.load(sys.stdin)
+assert d['callback_url'] == 'http://127.0.0.1:8000/api/v1/actions/callback', d
+assert d['secret_ready'] is True, d
+assert d['channels']['ntfy']['buttons_ready'] is True, d
+assert d['channels']['gotify']['buttons_ready'] is True, d
+print('actions status ok')
+"
+python3 test/verify/publish_mqtt.py genai
+for i in $(seq 1 30); do
+  n=$(wc -l < /tmp/channel-posts.jsonl 2>/dev/null || echo 0)
+  [ "$n" -ge 3 ] && break
+  sleep 1
+done
+[ "$(wc -l < /tmp/channel-posts.jsonl)" -ge 3 ] || { echo "FAIL: channel catcher got <3 posts"; cat /tmp/channel-posts.jsonl; exit 1; }
+python3 - <<'EOF'
+import json
+posts = [json.loads(l) for l in open('/tmp/channel-posts.jsonl') if l.strip()]
+def find(path):
+    return [p for p in posts if p['path'] == path]
+ntfy = find('/alerts')
+assert ntfy, posts
+h = {k.lower(): v for k, v in ntfy[0]['headers'].items()}
+actions = h.get('x-actions', '')
+assert actions.count('http,') == 3, actions
+assert 'view,' not in actions, actions
+assert h.get('x-click'), h
+assert h.get('x-sequence-id', '').startswith('fn-'), h
+# Extract the ack token for the callback step.
+ack_token = ''
+for part in actions.split('; '):
+    if '确认' in part:
+        for field in part.split(', '):
+            if field.startswith('headers.X-FN-Action-Token='):
+                ack_token = field.split('=', 1)[1]
+assert ack_token, actions
+open('/tmp/ack-token.txt', 'w').write(ack_token)
+open('/tmp/ntfy-seq.txt', 'w').write(h['x-sequence-id'])
+
+gotify = find('/message')
+assert gotify, posts
+gh = {k.lower(): v for k, v in gotify[0]['headers'].items()}
+assert gh.get('x-gotify-key') == 'verify-token', gh
+payload = json.loads(gotify[0]['body'])
+extras = payload['extras']
+assert extras['client::notification']['click']['url'], extras
+buttons = extras['client::action']['buttons']
+assert len(buttons) == 3, buttons
+assert buttons[0]['http']['url'] == 'http://127.0.0.1:8000/api/v1/actions/callback', buttons
+assert buttons[0]['http']['headers']['X-FN-Action-Token'], buttons
+
+bark = find('/verify-device')
+assert bark, posts
+body = json.loads(bark[0]['body'])
+assert body.get('id', '').startswith('fn-'), body
+open('/tmp/bark-id.txt', 'w').write(body['id'])
+print('channel action payloads ok')
+EOF
+# Tampered token is rejected; the real ack token applies.
+code=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'X-FN-Action-Token: x.y' $API/api/v1/actions/callback)
+[ "$code" = "401" ] || { echo "FAIL: tampered token got $code"; exit 1; }
+curl -fsS -X POST -H "X-FN-Action-Token: $(cat /tmp/ack-token.txt)" $API/api/v1/actions/callback | python3 -c "
+import json,sys
+d = json.load(sys.stdin)
+assert d['ok'] is True and d['state']['acked'] is True, d
+print('ack callback ok')
+"
+# Ack sync: ntfy clear (PUT /alerts/<seq>/clear) + Bark acknowledged update.
+for i in $(seq 1 20); do
+  n=$(wc -l < /tmp/channel-posts.jsonl 2>/dev/null || echo 0)
+  [ "$n" -ge 5 ] && break
+  sleep 1
+done
+python3 - <<'EOF'
+import json
+posts = [json.loads(l) for l in open('/tmp/channel-posts.jsonl') if l.strip()]
+seq = open('/tmp/ntfy-seq.txt').read().strip()
+clear = [p for p in posts if p['method'] == 'PUT' and p['path'] == f'/alerts/{seq}/clear']
+assert clear, posts
+bark_id = open('/tmp/bark-id.txt').read().strip()
+sync = [json.loads(p['body']) for p in posts if p['path'] == '/verify-device']
+sync = [b for b in sync if b.get('level') == 'passive' and b.get('id') == bark_id]
+assert sync, posts
+print('ack sync ok: ntfy cleared, bark updated')
+EOF
+curl -fsS "$API/api/v1/history?kind=action&limit=5" | python3 -c "
+import json,sys
+d = json.load(sys.stdin)
+assert d['total'] >= 1, d
+e = d['history'][0]
+assert e['reason_args']['action'] == 'ack' and e['acked'] is True, e
+print('action ledger entry ok')
+"
+for needle in 'act.constraint' 'actionButtonsHtml' 'cfg.actionsTitle' 'refreshActionsStatus' 'act.barkNote'; do
+  grep -qF "$needle" /tmp/ui.html || { echo "FAIL: served UI lacks $needle"; exit 1; }
+done
+kill $CHANNEL_CATCHER_PID 2>/dev/null || true
+echo "action buttons phase ok"
+
+
 echo "ALL CHECKS PASSED"

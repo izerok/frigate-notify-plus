@@ -155,6 +155,15 @@ func main() {
 	// the call must not fail there, and ConfigFile is set by now.
 	notifier.LoadMutes()
 
+	// Action-button state: signing secret + ack store. The secret is
+	// deliberately not part of state backups, so buttons issued before
+	// a restore stop working afterwards.
+	actionsDir := config.DataDir
+	if actionsDir == "" {
+		actionsDir = filepath.Dir(config.ConfigFile)
+	}
+	notifier.SetActionsStateDir(actionsDir)
+
 	// Load control switches (switches.json next to the config file). The
 	// store is the single source of truth for the global, per-camera and
 	// custom switches; a missing file starts with the global switch ON.

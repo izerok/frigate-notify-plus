@@ -369,6 +369,7 @@ func RecordHistory(event models.Event, providers []string, isGenAIUpdate bool, i
 // recordDispatch records a dispatch after delivery finished, with the
 // gate chain, routing explanation and per-profile results attached.
 func recordDispatch(entry HistoryEntry, deliveries []Delivery) string {
+	stampAckOnEntry(&entry)
 	entry.Deliveries = deliveries
 	var providers []string
 	seen := map[string]bool{}

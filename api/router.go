@@ -54,6 +54,12 @@ func newRouter(webuiFS fs.FS) *http.ServeMux {
 	// HomeKit pairing QR code (plain handler: huma has no binary body type).
 	router.HandleFunc("GET /api/v1/controls/homekit/qr.png", apiv1.GetHomeKitQR)
 
+	// Notification action buttons (plain handlers: CORS preflight +
+	// token header for the callback; the callback is exempt from the
+	// console password in auth.openPath, the status read is not).
+	router.HandleFunc("/api/v1/actions/callback", apiv1.PostActionCallback)
+	router.HandleFunc("GET /api/v1/actions/status", apiv1.GetActionsStatus)
+
 	// History export download (plain handler: huma has no file body type).
 	router.HandleFunc("GET /api/v1/history/export", apiv1.GetHistoryExport)
 

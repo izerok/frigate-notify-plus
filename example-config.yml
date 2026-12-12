@@ -70,7 +70,15 @@ frigate:
 
 ## Alerting methods
 # Any combination of alert destinations can be configured
-alerts:  
+alerts:
+  # Notification action buttons (acknowledge / snooze / silence).
+  # ntfy/Gotify buttons are executed by the phone/browser, so this must
+  # be an address the phone can reach (same LAN, VPN, or public HTTPS
+  # reverse proxy). Empty disables ntfy/Gotify buttons; Telegram
+  # buttons do not need it. Per-profile: ntfy/gotify actions_enabled,
+  # action_buttons on ntfy/gotify/telegram, bark update_in_place.
+  # actions:
+  #   callback_base_url: http://192.0.2.10:8000
   # General config applies to all alert methods below
   general:
     # Minimum seconds between alerts from any camera (Default: 0, disabled)

@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"html/template"
+	"net/url"
 	"os/exec"
 	"slices"
 	"strings"
@@ -71,6 +72,11 @@ func (c *Config) Validate() []string {
 
 	// Validate alert general section settings
 	if results := c.validateAlertGeneral(); len(results) > 0 {
+		validationErrors = append(validationErrors, results...)
+	}
+
+	// Validate notification action buttons + callback address
+	if results := c.validateActions(); len(results) > 0 {
 		validationErrors = append(validationErrors, results...)
 	}
 
@@ -608,6 +614,24 @@ func (c *Config) normalizePointerDefaults() {
 			c.Alerts.General.LedgerRetention = models.IntPtr(*c.Alerts.General.HistoryRetention)
 		} else {
 			c.Alerts.General.LedgerRetention = models.IntPtr(2000)
+		}
+	}
+	for i := range c.Alerts.Bark {
+		if c.Alerts.Bark[i].UpdateInPlace == nil {
+			c.Alerts.Bark[i].UpdateInPlace = models.BoolPtr(true)
+		}
+		if c.Alerts.Bark[i].AckAction == "" {
+			c.Alerts.Bark[i].AckAction = "update"
+		}
+	}
+	for i := range c.Alerts.Ntfy {
+		if c.Alerts.Ntfy[i].ActionsEnabled == nil {
+			c.Alerts.Ntfy[i].ActionsEnabled = models.BoolPtr(false)
+		}
+	}
+	for i := range c.Alerts.Gotify {
+		if c.Alerts.Gotify[i].ActionsEnabled == nil {
+			c.Alerts.Gotify[i].ActionsEnabled = models.BoolPtr(false)
 		}
 	}
 	if c.Alerts.General.HistoryRetention == nil {
@@ -1527,4 +1551,57 @@ func validateTemplate(provider, customTemplate string) string {
 		templateError = fmt.Sprintf("Failed to parse %s template: %s", provider, err.Error())
 	}
 	return templateError
+}
+
+// validateActions checks the unified action-button settings
+// (alerts.actions.callback_base_url and the per-profile
+// actions_enabled / action_buttons / bark update fields). All profiles
+// are checked, enabled or not, so a malformed value is caught at save
+// time. A missing callback base URL is not an error: ntfy/Gotify
+// buttons simply are not sent, and the console explains why.
+func (c *Config) validateActions() []string {
+	var errs []string
+	if base := strings.TrimSpace(c.Alerts.Actions.CallbackBaseURL); base != "" {
+		u, err := url.Parse(base)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			errs = append(errs, "alerts.actions.callback_base_url: must be an http:// or https:// address the phone can reach, e.g. http://192.0.2.10:8000")
+		} else if u.RawQuery != "" || u.Fragment != "" {
+			errs = append(errs, "alerts.actions.callback_base_url: must not carry a query string or fragment")
+		}
+	}
+	valid := map[string]bool{
+		models.ActionAck: true, models.ActionSnooze: true,
+		models.ActionSilence: true, models.ActionSilenceMorning: true,
+		models.ActionSilenceAll: true, models.ActionRestore: true,
+	}
+	checkButtons := func(path string, buttons []string, max int) {
+		if len(buttons) > max {
+			errs = append(errs, fmt.Sprintf("%s: at most %d action buttons", path, max))
+		}
+		seen := map[string]bool{}
+		for _, b := range buttons {
+			if !valid[b] {
+				errs = append(errs, fmt.Sprintf("%s: unknown action button %q (ack, snooze, silence, silence_morning, silence_all, restore)", path, b))
+			}
+			if seen[b] {
+				errs = append(errs, fmt.Sprintf("%s: duplicate action button %q", path, b))
+			}
+			seen[b] = true
+		}
+	}
+	for i, p := range c.Alerts.Ntfy {
+		checkButtons(fmt.Sprintf("alerts.ntfy.%d.action_buttons", i), p.ActionButtons, 3)
+	}
+	for i, p := range c.Alerts.Gotify {
+		checkButtons(fmt.Sprintf("alerts.gotify.%d.action_buttons", i), p.ActionButtons, 3)
+	}
+	for i, p := range c.Alerts.Telegram {
+		checkButtons(fmt.Sprintf("alerts.telegram.%d.action_buttons", i), p.ActionButtons, 4)
+	}
+	for i, p := range c.Alerts.Bark {
+		if p.AckAction != "" && p.AckAction != "update" && p.AckAction != "delete" {
+			errs = append(errs, fmt.Sprintf("alerts.bark.%d.ack_action: must be 'update' or 'delete'", i))
+		}
+	}
+	return errs
 }
