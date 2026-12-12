@@ -79,6 +79,7 @@ type Alerts struct {
 	SMTP         []SMTP         `koanf:"smtp" yaml:"smtp,omitempty" json:"smtp,omitempty" doc:"SMTP notification settings"`
 	Telegram     []Telegram     `koanf:"telegram" yaml:"telegram,omitempty" json:"telegram,omitempty" doc:"Telegram notification settings"`
 	Webhook      []Webhook      `koanf:"webhook" yaml:"webhook,omitempty" json:"webhook,omitempty" doc:"Webhook notification settings"`
+	Actions      ActionsConfig  `koanf:"actions" yaml:"actions,omitempty" json:"actions,omitempty" doc:"Notification action buttons (acknowledge / snooze / silence) and the callback address phones use to reach this console"`
 	Routing      Routing        `koanf:"routing" yaml:"routing,omitempty" json:"routing,omitempty" doc:"Routing rules that narrow an alert to selected providers; with no rules, or no matching rule, every eligible provider receives the alert"`
 	Controls     ControlsConfig `koanf:"controls" yaml:"controls,omitempty" json:"controls,omitempty" doc:"Control-switch transports: generic MQTT publishing and the built-in HomeKit bridge"`
 }
@@ -95,6 +96,27 @@ type ControlsConfig struct {
 	TopicPrefix    string `koanf:"topic_prefix" yaml:"topic_prefix,omitempty" json:"topic_prefix,omitempty" doc:"MQTT topic prefix for switch state/set/availability topics"`
 	HomekitEnabled *bool  `koanf:"homekit_enabled" yaml:"homekit_enabled,omitempty" json:"homekit_enabled,omitempty" doc:"Run the built-in HomeKit (HAP) bridge on :51826"`
 }
+
+// ActionsConfig holds the unified notification-action settings
+// (v0.3.0 WS-B). CallbackBaseURL is the address a phone can reach this
+// console at — a LAN address, a VPN address, or a public HTTPS reverse
+// proxy. ntfy/Gotify action buttons are executed by the phone/browser
+// itself, so without a reachable base URL those buttons are not sent at
+// all. Telegram buttons do not need it (outbound long polling).
+type ActionsConfig struct {
+	CallbackBaseURL string `koanf:"callback_base_url" yaml:"callback_base_url,omitempty" json:"callback_base_url,omitempty" doc:"Address phones use to reach this console for ntfy/Gotify action buttons, e.g. http://192.0.2.10:8000 or a public HTTPS reverse-proxy address. Empty disables ntfy/Gotify buttons."`
+}
+
+// Action button kinds a profile may carry (alerts.<provider>[].action_buttons).
+// Empty means the provider default set.
+const (
+	ActionAck            = "ack"
+	ActionSnooze         = "snooze"
+	ActionSilence        = "silence"
+	ActionSilenceMorning = "silence_morning"
+	ActionSilenceAll     = "silence_all"
+	ActionRestore        = "restore"
+)
 
 // MQTTEnabled reports whether switch state is published to MQTT.
 func (c ControlsConfig) MQTTEnabled() bool { return DerefBool(c.MqttEnabled, true) }
@@ -342,7 +364,13 @@ type Bark struct {
 	URL         string `koanf:"url" yaml:"url,omitempty" json:"url,omitempty" doc:"URL opened when the Bark notification is tapped"`
 	Group       string `koanf:"group" yaml:"group,omitempty" json:"group,omitempty" doc:"Bark notification group"`
 	Level       string `koanf:"level" yaml:"level,omitempty" json:"level,omitempty" enum:"active,timeSensitive,passive" doc:"Bark notification level (active, timeSensitive, passive); empty sends the server default"`
-	Proxy       string `koanf:"proxy" yaml:"proxy,omitempty" json:"proxy,omitempty" doc:"Per-profile proxy override: empty follows alerts.general.proxy, 'direct' forces a direct connection, or a proxy URL of its own."`
+	// UpdateInPlace sends a stable per-review id so the GenAI update
+	// replaces the initial notification instead of stacking a second
+	// one. Pointer: unset means on. Needs Bark app >= 1.5.2 and
+	// bark-server >= 2.2.5; older versions ignore the id.
+	UpdateInPlace *bool  `koanf:"update_in_place" yaml:"update_in_place,omitempty" json:"update_in_place,omitempty" doc:"Update the same notification in place for the GenAI update (stable id); unset means on. Needs Bark app >= 1.5.2 and bark-server >= 2.2.5."`
+	AckAction     string `koanf:"ack_action" yaml:"ack_action,omitempty" json:"ack_action,omitempty" enum:"update,delete" doc:"When the alert is acknowledged on another channel: update this notification to an acknowledged state (default) or delete it (delete travels as a silent push and may arrive late)"`
+	Proxy         string `koanf:"proxy" yaml:"proxy,omitempty" json:"proxy,omitempty" doc:"Per-profile proxy override: empty follows alerts.general.proxy, 'direct' forces a direct connection, or a proxy URL of its own."`
 }
 
 type Discord struct {
@@ -358,7 +386,11 @@ type Gotify struct {
 	Token       string `koanf:"token" yaml:"token,omitempty" json:"token,omitempty" doc:"Gotify app token" default:""`
 	Insecure    bool   `koanf:"ignoressl" yaml:"ignoressl,omitempty" json:"ignoressl,omitempty" doc:"Ignore TLS/SSL errors" default:"false"`
 	Priority    int    `koanf:"priority" yaml:"priority,omitempty" json:"priority,omitempty" minimum:"0" maximum:"10" doc:"Gotify message priority" default:"0"`
-	Proxy       string `koanf:"proxy" yaml:"proxy,omitempty" json:"proxy,omitempty" doc:"Per-profile proxy override: empty follows alerts.general.proxy, 'direct' forces a direct connection, or a proxy URL of its own."`
+	// ActionsEnabled attaches client::action buttons. They render only
+	// in the Gotify web UI >= 3.2.0; the Android app does not show them.
+	ActionsEnabled *bool    `koanf:"actions_enabled" yaml:"actions_enabled,omitempty" json:"actions_enabled,omitempty" doc:"Attach action buttons (acknowledge / silence). Visible only in the Gotify web UI >= 3.2.0, not in the Android app; needs alerts.actions.callback_base_url reachable from the browser."`
+	ActionButtons  []string `koanf:"action_buttons" yaml:"action_buttons,omitempty" json:"action_buttons,omitempty" doc:"Which action buttons to attach (ack, snooze, silence, silence_morning, silence_all, restore; at most 3). Empty means ack + silence + silence_morning."`
+	Proxy          string   `koanf:"proxy" yaml:"proxy,omitempty" json:"proxy,omitempty" doc:"Per-profile proxy override: empty follows alerts.general.proxy, 'direct' forces a direct connection, or a proxy URL of its own."`
 }
 
 type Matrix struct {
@@ -384,11 +416,15 @@ type Mattermost struct {
 
 type Ntfy struct {
 	AlertCommon `koanf:",squash" yaml:",inline"`
-	Server      string              `koanf:"server" yaml:"server,omitempty" json:"server,omitempty" doc:"Ntfy Server address" default:""`
-	Topic       string              `koanf:"topic" yaml:"topic,omitempty" json:"topic,omitempty" doc:"Ntfy topic" default:""`
-	Insecure    bool                `koanf:"ignoressl" yaml:"ignoressl,omitempty" json:"ignoressl,omitempty" doc:"Ignore TLS/SSL errors" default:"false"`
-	Headers     []map[string]string `koanf:"headers" yaml:"headers,omitempty" json:"headers,omitempty" doc:"HTTP headers to include with Ntfy notifications"`
-	Proxy       string              `koanf:"proxy" yaml:"proxy,omitempty" json:"proxy,omitempty" doc:"Per-profile proxy override: empty follows alerts.general.proxy, 'direct' forces a direct connection, or a proxy URL of its own."`
+	Server      string `koanf:"server" yaml:"server,omitempty" json:"server,omitempty" doc:"Ntfy Server address" default:""`
+	Topic       string `koanf:"topic" yaml:"topic,omitempty" json:"topic,omitempty" doc:"Ntfy topic" default:""`
+	// ActionsEnabled attaches up to 3 http action buttons, executed by
+	// the phone against alerts.actions.callback_base_url.
+	ActionsEnabled *bool               `koanf:"actions_enabled" yaml:"actions_enabled,omitempty" json:"actions_enabled,omitempty" doc:"Attach action buttons (acknowledge / silence) executed by the phone; needs alerts.actions.callback_base_url reachable from the phone (same LAN, VPN, or public HTTPS reverse proxy)."`
+	ActionButtons  []string            `koanf:"action_buttons" yaml:"action_buttons,omitempty" json:"action_buttons,omitempty" doc:"Which action buttons to attach (ack, snooze, silence, silence_morning, silence_all, restore; at most 3). Empty means ack + silence + silence_morning."`
+	Insecure       bool                `koanf:"ignoressl" yaml:"ignoressl,omitempty" json:"ignoressl,omitempty" doc:"Ignore TLS/SSL errors" default:"false"`
+	Headers        []map[string]string `koanf:"headers" yaml:"headers,omitempty" json:"headers,omitempty" doc:"HTTP headers to include with Ntfy notifications"`
+	Proxy          string              `koanf:"proxy" yaml:"proxy,omitempty" json:"proxy,omitempty" doc:"Per-profile proxy override: empty follows alerts.general.proxy, 'direct' forces a direct connection, or a proxy URL of its own."`
 }
 
 type Pushover struct {
@@ -431,19 +467,20 @@ type SMTP struct {
 
 type Telegram struct {
 	AlertCommon              `koanf:",squash" yaml:",inline"`
-	ChatID                   int64  `koanf:"chatid" yaml:"chatid,omitempty" json:"chatid,omitempty" doc:"Telegram chat ID" default:"0"`
-	MessageThreadID          int    `koanf:"message_thread_id" yaml:"message_thread_id,omitempty" json:"message_thread_id,omitempty" doc:"Send message to thread by ID" default:"0"`
-	Token                    string `koanf:"token" yaml:"token,omitempty" json:"token,omitempty" doc:"Telegram bot token" default:""`
-	SendClip                 bool   `koanf:"send_clip" yaml:"send_clip,omitempty" json:"send_clip,omitempty" doc:"Send event video clip instead of snapshot image" default:"false"`
-	SendClipAfterSnapshot    bool   `koanf:"send_clip_after_snapshot" yaml:"send_clip_after_snapshot,omitempty" json:"send_clip_after_snapshot,omitempty" doc:"Send snapshot first, then replace it with the event video clip once available (within clip_max_size)" default:"false"`
-	ClipMaxSize              int    `koanf:"clip_max_size" yaml:"clip_max_size,omitempty" json:"clip_max_size,omitempty" doc:"Maximum clip size (MB) to upload when replacing the snapshot. Telegram's cloud Bot API caps uploads at 50 MB; a self-hosted local Bot API server allows up to 2000 MB" default:"50"`
-	ClipTranscode            bool   `koanf:"clip_transcode" yaml:"clip_transcode,omitempty" json:"clip_transcode,omitempty" doc:"Re-encode the clip with ffmpeg to a smaller H.264/AAC video before uploading it (requires ffmpeg)" default:"false"`
-	ClipTranscodeHeight      int    `koanf:"clip_transcode_height" yaml:"clip_transcode_height,omitempty" json:"clip_transcode_height,omitempty" doc:"Maximum height (pixels) of the transcoded clip. Smaller clips are not upscaled" default:"720"`
-	ClipTranscodeBitrate     int    `koanf:"clip_transcode_bitrate" yaml:"clip_transcode_bitrate,omitempty" json:"clip_transcode_bitrate,omitempty" doc:"Maximum video bitrate (kbit/s) of the transcoded clip" default:"1000"`
-	ClipTranscodeTimeout     int    `koanf:"clip_transcode_timeout" yaml:"clip_transcode_timeout,omitempty" json:"clip_transcode_timeout,omitempty" doc:"Seconds to wait for ffmpeg before giving up on the clip" default:"120"`
-	ClipTranscodeVAAPIDevice string `koanf:"clip_transcode_vaapi_device" yaml:"clip_transcode_vaapi_device,omitempty" json:"clip_transcode_vaapi_device,omitempty" doc:"VAAPI render device (e.g. /dev/dri/renderD128) to transcode on the GPU, falling back to software if it fails" default:""`
-	Proxy                    string `koanf:"proxy" yaml:"proxy,omitempty" json:"proxy,omitempty" doc:"Per-profile proxy override: empty follows alerts.general.proxy, 'direct' forces a direct connection, or a proxy URL of its own."`
-	ButtonsEnabled           bool   `koanf:"buttons_enabled" yaml:"buttons_enabled,omitempty" json:"buttons_enabled,omitempty" doc:"Attach inline silence buttons to notifications and receive button taps via getUpdates long polling. Enabling this takes over ALL updates for this bot token: the same bot cannot be used for updates anywhere else (Home Assistant, scripts, a webhook). Use a dedicated bot." default:"false"`
+	ChatID                   int64    `koanf:"chatid" yaml:"chatid,omitempty" json:"chatid,omitempty" doc:"Telegram chat ID" default:"0"`
+	MessageThreadID          int      `koanf:"message_thread_id" yaml:"message_thread_id,omitempty" json:"message_thread_id,omitempty" doc:"Send message to thread by ID" default:"0"`
+	Token                    string   `koanf:"token" yaml:"token,omitempty" json:"token,omitempty" doc:"Telegram bot token" default:""`
+	SendClip                 bool     `koanf:"send_clip" yaml:"send_clip,omitempty" json:"send_clip,omitempty" doc:"Send event video clip instead of snapshot image" default:"false"`
+	SendClipAfterSnapshot    bool     `koanf:"send_clip_after_snapshot" yaml:"send_clip_after_snapshot,omitempty" json:"send_clip_after_snapshot,omitempty" doc:"Send snapshot first, then replace it with the event video clip once available (within clip_max_size)" default:"false"`
+	ClipMaxSize              int      `koanf:"clip_max_size" yaml:"clip_max_size,omitempty" json:"clip_max_size,omitempty" doc:"Maximum clip size (MB) to upload when replacing the snapshot. Telegram's cloud Bot API caps uploads at 50 MB; a self-hosted local Bot API server allows up to 2000 MB" default:"50"`
+	ClipTranscode            bool     `koanf:"clip_transcode" yaml:"clip_transcode,omitempty" json:"clip_transcode,omitempty" doc:"Re-encode the clip with ffmpeg to a smaller H.264/AAC video before uploading it (requires ffmpeg)" default:"false"`
+	ClipTranscodeHeight      int      `koanf:"clip_transcode_height" yaml:"clip_transcode_height,omitempty" json:"clip_transcode_height,omitempty" doc:"Maximum height (pixels) of the transcoded clip. Smaller clips are not upscaled" default:"720"`
+	ClipTranscodeBitrate     int      `koanf:"clip_transcode_bitrate" yaml:"clip_transcode_bitrate,omitempty" json:"clip_transcode_bitrate,omitempty" doc:"Maximum video bitrate (kbit/s) of the transcoded clip" default:"1000"`
+	ClipTranscodeTimeout     int      `koanf:"clip_transcode_timeout" yaml:"clip_transcode_timeout,omitempty" json:"clip_transcode_timeout,omitempty" doc:"Seconds to wait for ffmpeg before giving up on the clip" default:"120"`
+	ClipTranscodeVAAPIDevice string   `koanf:"clip_transcode_vaapi_device" yaml:"clip_transcode_vaapi_device,omitempty" json:"clip_transcode_vaapi_device,omitempty" doc:"VAAPI render device (e.g. /dev/dri/renderD128) to transcode on the GPU, falling back to software if it fails" default:""`
+	Proxy                    string   `koanf:"proxy" yaml:"proxy,omitempty" json:"proxy,omitempty" doc:"Per-profile proxy override: empty follows alerts.general.proxy, 'direct' forces a direct connection, or a proxy URL of its own."`
+	ActionButtons            []string `koanf:"action_buttons" yaml:"action_buttons,omitempty" json:"action_buttons,omitempty" doc:"Which action buttons to attach when buttons_enabled is on (ack, snooze, silence, silence_morning, silence_all, restore; at most 4). Empty keeps the classic silence / silence-until-morning / silence-all set."`
+	ButtonsEnabled           bool     `koanf:"buttons_enabled" yaml:"buttons_enabled,omitempty" json:"buttons_enabled,omitempty" doc:"Attach inline silence buttons to notifications and receive button taps via getUpdates long polling. Enabling this takes over ALL updates for this bot token: the same bot cannot be used for updates anywhere else (Home Assistant, scripts, a webhook). Use a dedicated bot." default:"false"`
 }
 
 type Webhook struct {

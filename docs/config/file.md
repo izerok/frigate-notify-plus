@@ -417,6 +417,65 @@ alerts:
             index: -1
 ```
 
+### Actions (notification buttons)
+
+One action model behind every channel's buttons: **ack** (acknowledge
+this review — stops GenAI escalation, cancels a pending
+`send_after_genai` hold, syncs the Bark/ntfy copies, and is recorded
+in the delivery ledger), **snooze** (30 minutes), **silence** (1
+hour), **silence_morning** (until 07:00), **silence_all** (everything,
+1 hour) and **restore**. Silence actions land on the timed-mute
+layer, never on the control switches.
+
+- **callback_base_url** (Optional)
+    - Env: `FN_ALERTS__ACTIONS__CALLBACK_BASE_URL`
+    - The address phones use to reach this console for ntfy/Gotify
+      action buttons, e.g. `http://192.0.2.10:8000` or a public HTTPS
+      reverse-proxy address. ntfy/Gotify buttons are executed by the
+      phone/browser itself, so it must be reachable from there: same
+      LAN, a VPN (Tailscale/NetBird), or a public HTTPS reverse proxy.
+      On mobile data without a VPN, a LAN address will not work and
+      taps do nothing. Empty disables ntfy/Gotify buttons. Telegram
+      buttons do not need it (outbound long polling).
+    - Buttons carry a short-lived (72h) HMAC-signed token; the
+      callback endpoint `POST /api/v1/actions/callback` needs no
+      console password. The signing secret (`actions_secret`) is
+      **not** part of state backups, so buttons issued before a
+      restore stop working afterwards.
+
+Per profile: `alerts.ntfy[].actions_enabled` / `alerts.gotify[].actions_enabled`
+(default `false`) attach the buttons, and `action_buttons` on
+ntfy/gotify (at most 3) and telegram (at most 4) picks the set;
+empty means the provider default (ntfy/gotify: ack + silence +
+silence_morning; telegram: the classic silence set). Gotify buttons
+render only in the Gotify web UI >= 3.2.0 — the Android app does not
+show them (it does honour the new `click.url` review link). With
+ntfy buttons on, the old view action demotes to the click URL and
+the notification carries a `sequence_id`, so the GenAI update
+replaces it in place and an ack elsewhere clears it. A custom
+`X-Actions` header still wins over the built-in buttons.
+
+Bark has no buttons; instead `alerts.bark[].update_in_place`
+(default `true`) sends a stable per-review `id` so the GenAI update
+replaces the initial notification, and `alerts.bark[].ack_action`
+(`update` default, or `delete`) decides what an acknowledgement
+elsewhere does to the Bark copy. Deletion travels as a silent push
+and may arrive late. Needs Bark app >= 1.5.2 and bark-server
+>= 2.2.5; older versions ignore the id and stack as before.
+
+```yaml title="Config File Snippet"
+alerts:
+  actions:
+    callback_base_url: http://192.0.2.10:8000
+  ntfy:
+    - enabled: true
+      server: https://ntfy.sh
+      topic: my-alerts
+      actions_enabled: true
+      action_buttons: [ack, snooze, silence]
+```
+
+
 ### Quiet Hours
 
 Define a quiet period & supress alerts during this time.
@@ -1338,9 +1397,11 @@ contains `config.yml`, `switches.json` (switches, scenes, sensors,
 schedules), `mute.json`, `stats.json` and `templates/*.template`,
 with a `manifest.json` of SHA-256 checksums. It never contains the
 HomeKit pairing (`homekit/`), `history.jsonl`, `auth.json`, or
-transient state (`telegram_state.json`, `genai_wait.json`), so
-restoring cannot unpair your home, replay Telegram button taps, or
-change the console password. Restore validates the archive and the
+transient state (`telegram_state.json`, `genai_wait.json`), or the
+action-button signing secret (`actions_secret`/`ack.json`) — so
+restoring cannot unpair your home, replay Telegram button taps,
+change the console password, or resurrect notification buttons
+issued before the restore (they stop working afterwards). Restore validates the archive and the
 restored config first, snapshots the current state as `pre-restore`,
 then applies the files and reloads. **Archives contain the same
 plaintext secrets as `config.yml`** — they are written with `0600`

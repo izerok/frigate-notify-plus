@@ -473,7 +473,12 @@ func sendAlert(events []models.Event, opts sendOptions) {
 		// to its timeout fallback.
 		if len(heldKeys) > 0 {
 			if h := claimHeld(events[0].Extra.ReviewID); h != nil {
-				dispatchHeld(h, events, "released")
+				if IsAcked(events[0].Extra.ReviewID) {
+					// Ack wins over the held release.
+					recordAckedHeldDrop(h)
+				} else {
+					dispatchHeld(h, events, "released")
+				}
 			}
 		}
 

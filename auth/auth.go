@@ -293,7 +293,10 @@ func ClearSessionCookie(w http.ResponseWriter) {
 func openPath(path string) bool {
 	switch path {
 	case "/api/v1/healthz", "/api/v1/readyz",
-		"/api/v1/auth/status", "/api/v1/auth/login":
+		"/api/v1/auth/status", "/api/v1/auth/login",
+		// Action-button callback: the per-button HMAC token is the
+		// credential; phones cannot carry a console session.
+		"/api/v1/actions/callback":
 		return true
 	}
 	return false

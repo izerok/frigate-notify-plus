@@ -267,6 +267,11 @@ func dispatchHeld(h *heldAlert, genaiEvents []models.Event, phase string) {
 		return
 	}
 	lead := events[0]
+	if IsAcked(h.ReviewID) {
+		// Ack wins over the timeout fallback too.
+		recordAckedHeldDrop(h)
+		return
+	}
 	parentID := h.LedgerID
 	if parentID == "" {
 		parentID = latestEntryID(h.ReviewID, KindHeld)
