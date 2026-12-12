@@ -204,7 +204,7 @@ func main() {
 	// history survives container recreation; without a data directory the
 	// history stays in memory only. Wired before the scheduler and the API
 	// server start, so no entry can be recorded before persistence is on.
-	notifier.SetHistoryRetention(models.DerefInt(config.ConfigData.Alerts.General.HistoryRetention, notifier.DefaultHistoryRetention))
+	notifier.SetHistoryRetention(models.DerefInt(config.ConfigData.Alerts.General.LedgerRetention, notifier.DefaultHistoryRetention))
 	if config.DataDir != "" {
 		historyPath := filepath.Join(config.DataDir, "history.jsonl")
 		notifier.SetHistoryFile(historyPath)

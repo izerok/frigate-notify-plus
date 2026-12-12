@@ -8,8 +8,11 @@ import (
 	"github.com/rs/zerolog/log"
 )
 
-// checkAlertFilters will determine which notification provider is able to send this alert
-func checkAlertFilters(events []models.Event, filters models.AlertFilter, provider notifMeta) bool {
+// checkAlertFilters will determine which notification provider is able to
+// send this alert. On a drop it also returns the sub-reason (quiet,
+// camera, zone, label, sublabel, min_score) and its arguments, for the
+// ledger's provider_filter explanation.
+func checkAlertFilters(events []models.Event, filters models.AlertFilter, provider notifMeta) (bool, string, map[string]string) {
 	log.Trace().
 		Str("provider", provider.name).
 		Int("provider_id", provider.index).
@@ -52,7 +55,7 @@ func checkAlertFilters(events []models.Event, filters models.AlertFilter, provid
 				Str("provider", provider.name).
 				Int("provider_id", provider.index).
 				Msg("Notification droppped - Quiet hours")
-			return false
+			return false, "quiet", map[string]string{"quiet_start": filters.Quiet.Start, "quiet_end": filters.Quiet.End}
 		}
 	}
 	// Otherwise check if between start & end times
@@ -61,7 +64,7 @@ func checkAlertFilters(events []models.Event, filters models.AlertFilter, provid
 			Str("provider", provider.name).
 			Int("provider_id", provider.index).
 			Msg("Notification droppped - Quiet hours")
-		return false
+		return false, "quiet", map[string]string{"quiet_start": filters.Quiet.Start, "quiet_end": filters.Quiet.End}
 	}
 
 	// Check filtered cameras
@@ -84,7 +87,7 @@ func checkAlertFilters(events []models.Event, filters models.AlertFilter, provid
 				Str("provider", provider.name).
 				Int("provider_id", provider.index).
 				Msg("Notification droppped - Camera not on filter list")
-			return false
+			return false, "camera", nil
 		}
 	}
 
@@ -108,7 +111,7 @@ func checkAlertFilters(events []models.Event, filters models.AlertFilter, provid
 				Str("provider", provider.name).
 				Int("provider_id", provider.index).
 				Msg("Notification droppped - Zone not on filter list")
-			return false
+			return false, "zone", nil
 		}
 	}
 
@@ -132,7 +135,7 @@ func checkAlertFilters(events []models.Event, filters models.AlertFilter, provid
 				Str("provider", provider.name).
 				Int("provider_id", provider.index).
 				Msg("Notification droppped - Label not on filter list")
-			return false
+			return false, "label", nil
 		}
 	}
 
@@ -156,7 +159,7 @@ func checkAlertFilters(events []models.Event, filters models.AlertFilter, provid
 				Str("provider", provider.name).
 				Int("provider_id", provider.index).
 				Msg("Notification droppped - Sublabel not on filter list")
-			return false
+			return false, "sublabel", nil
 		}
 	}
 
@@ -186,7 +189,7 @@ func checkAlertFilters(events []models.Event, filters models.AlertFilter, provid
 					Str("label", label).
 					Float64("min_score", min).
 					Msg("Notification droppped - Label score below minimum")
-				return false
+				return false, "min_score", map[string]string{"label": label}
 			}
 		}
 	}
@@ -196,5 +199,5 @@ func checkAlertFilters(events []models.Event, filters models.AlertFilter, provid
 		Str("provider", provider.name).
 		Int("provider_id", provider.index).
 		Msg("Alert filters passed!")
-	return true
+	return true, "", nil
 }

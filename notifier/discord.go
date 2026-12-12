@@ -17,9 +17,8 @@ import (
 )
 
 // SendDiscordMessage pushes alert message to Discord via webhook
-func SendDiscordMessage(event models.Event, snapshot io.Reader, provider notifMeta) {
+func SendDiscordMessage(event models.Event, snapshot io.Reader, provider notifMeta) DeliveryResult {
 	profile := config.ConfigData.Alerts.Discord[provider.index]
-	status := &config.Internal.Status.Notifications.Discord[provider.index]
 
 	var err error
 	var message string
@@ -44,7 +43,7 @@ func SendDiscordMessage(event models.Event, snapshot io.Reader, provider notifMe
 			Int("provider_id", provider.index).
 			Err(err).
 			Msg("Unable to send alert")
-		status.NotifFailure(err.Error())
+		return deliveryFailure(err.Error())
 	}
 	defer client.Close(context.TODO())
 
@@ -93,12 +92,12 @@ func SendDiscordMessage(event models.Event, snapshot io.Reader, provider notifMe
 			Int("provider_id", provider.index).
 			Err(err).
 			Msg("Unable to send alert")
-		status.NotifFailure(err.Error())
+		return deliveryFailure(err.Error())
 	}
 	log.Info().
 		Str("event_id", event.ID).
 		Str("provider", "Discord").
 		Int("provider_id", provider.index).
 		Msg("Alert sent")
-	status.NotifSuccess()
+	return deliverySuccess()
 }

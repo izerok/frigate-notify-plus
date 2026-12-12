@@ -72,7 +72,9 @@ func TestHistoryFileRoundTrip(t *testing.T) {
 	}
 }
 
-func TestHistoryFileLoadCapsAt100(t *testing.T) {
+func TestHistoryFileLoadCapsAtRetention(t *testing.T) {
+	SetHistoryRetention(100)
+	defer SetHistoryRetention(DefaultHistoryRetention)
 	path := enableHistoryFile(t)
 	for i := 0; i < 105; i++ {
 		RecordHistory(models.Event{Camera: "cam", Label: "person", ID: fmt.Sprintf("evt-%d", i)}, []string{"webhook"}, false, false)
@@ -83,8 +85,8 @@ func TestHistoryFileLoadCapsAt100(t *testing.T) {
 	ClearHistory()
 	SetHistoryFile(path)
 	got := History()
-	if len(got) != DefaultHistoryRetention {
-		t.Fatalf("History() after reload len = %d, want %d", len(got), DefaultHistoryRetention)
+	if len(got) != 100 {
+		t.Fatalf("History() after reload len = %d, want 100", len(got))
 	}
 	if got[0].EventID != "evt-104" || got[len(got)-1].EventID != "evt-5" {
 		t.Fatalf("History() after reload spans %s..%s, want evt-104..evt-5", got[0].EventID, got[len(got)-1].EventID)
@@ -115,6 +117,8 @@ func TestHistoryFileSkipsCorruptLines(t *testing.T) {
 }
 
 func TestHistoryFileCompactsPastBound(t *testing.T) {
+	SetHistoryRetention(100)
+	defer SetHistoryRetention(DefaultHistoryRetention)
 	path := enableHistoryFile(t)
 	for i := 0; i < 1105; i++ {
 		RecordHistory(models.Event{Camera: "cam", Label: "person", ID: fmt.Sprintf("evt-%d", i)}, []string{"webhook"}, false, false)
@@ -129,8 +133,8 @@ func TestHistoryFileCompactsPastBound(t *testing.T) {
 		t.Fatalf("compaction temp file left behind: %v", err)
 	}
 	got := History()
-	if len(got) != DefaultHistoryRetention {
-		t.Fatalf("History() len = %d, want %d", len(got), DefaultHistoryRetention)
+	if len(got) != 100 {
+		t.Fatalf("History() len = %d, want 100", len(got))
 	}
 	if got[0].EventID != "evt-1104" {
 		t.Fatalf("newest entry = %s, want evt-1104", got[0].EventID)

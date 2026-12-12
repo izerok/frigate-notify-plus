@@ -84,9 +84,8 @@ func appendTelegramObservations(message string, observations []string, limit int
 }
 
 // SendTelegramMessage sends alert through Telegram to individual users
-func SendTelegramMessage(event models.Event, snapshot io.Reader, provider notifMeta) {
+func SendTelegramMessage(event models.Event, snapshot io.Reader, provider notifMeta) DeliveryResult {
 	profile := config.ConfigData.Alerts.Telegram[provider.index]
-	status := &config.Internal.Status.Notifications.Telegram[provider.index]
 
 	// Build notification
 	var message string
@@ -111,9 +110,7 @@ func SendTelegramMessage(event models.Event, snapshot io.Reader, provider notifM
 			Int("provider_id", provider.index).
 			Err(err).
 			Msg("Unable to send alert")
-		status.NotifFailure(err.Error())
-
-		return
+		return deliveryFailure(err.Error())
 	}
 
 	// Silent delivery applies only to events carrying GenAI data, at the
@@ -149,8 +146,7 @@ func SendTelegramMessage(event models.Event, snapshot io.Reader, provider notifM
 						Str("provider", "Telegram").
 						Int("provider_id", provider.index).
 						Msg("Alert updated (GenAI)")
-					status.NotifSuccess()
-					return
+					return deliverySuccess()
 				}
 			}
 		}
@@ -159,8 +155,7 @@ func SendTelegramMessage(event models.Event, snapshot io.Reader, provider notifM
 	// Snapshot-first flow: deliver the snapshot immediately, then upgrade the
 	// same message to the video clip once it is available & within size limit
 	if profile.SendClipAfterSnapshot {
-		sendTelegramSnapshotThenClip(bot, profile, status, event, snapshot, message, provider)
-		return
+		return sendTelegramSnapshotThenClip(bot, profile, event, snapshot, message, provider)
 	}
 	// Collect event clip if available & configured
 	var clip io.Reader
@@ -220,8 +215,7 @@ func SendTelegramMessage(event models.Event, snapshot io.Reader, provider notifM
 			Int("provider_id", provider.index).
 			Err(err).
 			Msg("Unable to send alert")
-		status.NotifFailure(err.Error())
-		return
+		return deliveryFailure(err.Error())
 	}
 
 	// Cache message ID for potential GenAI update edits
@@ -235,7 +229,7 @@ func SendTelegramMessage(event models.Event, snapshot io.Reader, provider notifM
 		Str("provider", "Telegram").
 		Int("provider_id", provider.index).
 		Msg("Alert sent")
-	status.NotifSuccess()
+	return deliverySuccess()
 }
 
 // sendTelegramSnapshotThenClip delivers the snapshot (or a plain text message if
@@ -243,7 +237,7 @@ func SendTelegramMessage(event models.Event, snapshot io.Reader, provider notifM
 // is within the configured size limit, replaces the snapshot in-place with the
 // video via editMessageMedia. The fast snapshot is always kept on any clip
 // failure, so the user never ends up with no notification.
-func sendTelegramSnapshotThenClip(bot *tgbotapi.BotAPI, profile models.Telegram, status *models.NotifierStatus, event models.Event, snapshot io.Reader, message string, provider notifMeta) {
+func sendTelegramSnapshotThenClip(bot *tgbotapi.BotAPI, profile models.Telegram, event models.Event, snapshot io.Reader, message string, provider notifMeta) DeliveryResult {
 	// Silent delivery applies only to events carrying GenAI data, at the
 	// threat level's configured silent flag.
 	silent := telegramSilent(event)
@@ -280,8 +274,7 @@ func sendTelegramSnapshotThenClip(bot *tgbotapi.BotAPI, profile models.Telegram,
 			Int("provider_id", provider.index).
 			Err(err).
 			Msg("Unable to send alert")
-		status.NotifFailure(err.Error())
-		return
+		return deliveryFailure(err.Error())
 	}
 	log.Info().
 		Str("event_id", event.ID).
@@ -289,7 +282,6 @@ func sendTelegramSnapshotThenClip(bot *tgbotapi.BotAPI, profile models.Telegram,
 		Str("provider", "Telegram").
 		Int("provider_id", provider.index).
 		Msg("Alert sent")
-	status.NotifSuccess()
 
 	// Cache the message ID so a later GenAI update can edit this message.
 	// editMessageMedia preserves the message ID, so this stays valid even after
@@ -300,7 +292,7 @@ func sendTelegramSnapshotThenClip(bot *tgbotapi.BotAPI, profile models.Telegram,
 
 	// Nothing to upgrade to if there is no clip for this event
 	if !event.HasClip {
-		return
+		return deliverySuccess()
 	}
 
 	// 2. Download the clip (may block while Frigate finishes processing it)
@@ -312,11 +304,11 @@ func sendTelegramSnapshotThenClip(bot *tgbotapi.BotAPI, profile models.Telegram,
 			Str("provider", "Telegram").
 			Int("provider_id", provider.index).
 			Msg("Clip unavailable, keeping snapshot")
-		return
+		return deliverySuccess()
 	}
 	if profile.ClipTranscode {
 		if clip = transcodeTelegramClip(clip, event, profile, provider); clip == nil {
-			return
+			return deliverySuccess()
 		}
 	}
 	clipBytes, err := io.ReadAll(clip)
@@ -328,7 +320,7 @@ func sendTelegramSnapshotThenClip(bot *tgbotapi.BotAPI, profile models.Telegram,
 			Int("provider_id", provider.index).
 			Err(err).
 			Msg("Could not read clip, keeping snapshot")
-		return
+		return deliverySuccess()
 	}
 
 	// 3. Enforce the upload size limit
@@ -342,7 +334,7 @@ func sendTelegramSnapshotThenClip(bot *tgbotapi.BotAPI, profile models.Telegram,
 			Int("clip_bytes", len(clipBytes)).
 			Int64("max_bytes", maxBytes).
 			Msg("Clip exceeds size limit, keeping snapshot")
-		return
+		return deliverySuccess()
 	}
 
 	// 4a. Without a snapshot there is no media message to edit, so send the clip
@@ -365,7 +357,7 @@ func sendTelegramSnapshotThenClip(bot *tgbotapi.BotAPI, profile models.Telegram,
 				Int("provider_id", provider.index).
 				Err(err).
 				Msg("Unable to send clip")
-			return
+			return deliverySuccess()
 		}
 		log.Info().
 			Str("event_id", event.ID).
@@ -373,7 +365,7 @@ func sendTelegramSnapshotThenClip(bot *tgbotapi.BotAPI, profile models.Telegram,
 			Str("provider", "Telegram").
 			Int("provider_id", provider.index).
 			Msg("Clip sent")
-		return
+		return deliverySuccess()
 	}
 
 	// 4b. Replace the snapshot photo with the video clip in-place
@@ -395,7 +387,7 @@ func sendTelegramSnapshotThenClip(bot *tgbotapi.BotAPI, profile models.Telegram,
 			Int("provider_id", provider.index).
 			Err(err).
 			Msg("Unable to replace snapshot with clip, keeping snapshot")
-		return
+		return deliverySuccess()
 	}
 	log.Info().
 		Str("event_id", event.ID).
@@ -404,4 +396,5 @@ func sendTelegramSnapshotThenClip(bot *tgbotapi.BotAPI, profile models.Telegram,
 		Int("provider_id", provider.index).
 		Int("clip_bytes", len(clipBytes)).
 		Msg("Snapshot replaced with clip")
+	return deliverySuccess()
 }

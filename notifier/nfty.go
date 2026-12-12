@@ -14,9 +14,8 @@ import (
 )
 
 // SendNtfyPush forwards alert messages to Ntfy server
-func SendNtfyPush(event models.Event, snapshot io.Reader, provider notifMeta) {
+func SendNtfyPush(event models.Event, snapshot io.Reader, provider notifMeta) DeliveryResult {
 	profile := config.ConfigData.Alerts.Ntfy[provider.index]
-	status := &config.Internal.Status.Notifications.Ntfy[provider.index]
 
 	// Build notification
 	var message string
@@ -82,8 +81,7 @@ func SendNtfyPush(event models.Event, snapshot io.Reader, provider notifMeta) {
 			Int("provider_id", provider.index).
 			Err(err).
 			Msg("Unable to send alert")
-		status.NotifFailure(err.Error())
-		return
+		return deliveryFailure(err.Error())
 	}
 
 	// Ntfy returns HTTP 200 even if there is an error, so we need to inspect returned body
@@ -94,7 +92,7 @@ func SendNtfyPush(event models.Event, snapshot io.Reader, provider notifMeta) {
 			Int("provider_id", provider.index).
 			Str("error", string(resp)).
 			Msg("Unable to send alert")
-		status.NotifFailure(string(resp))
+		return deliveryFailure(string(resp))
 
 	}
 
@@ -103,5 +101,5 @@ func SendNtfyPush(event models.Event, snapshot io.Reader, provider notifMeta) {
 		Int("provider_id", provider.index).
 		Str("provider", "Ntfy").
 		Msg("Alert sent")
-	status.NotifSuccess()
+	return deliverySuccess()
 }

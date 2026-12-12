@@ -250,7 +250,7 @@ func dispatchDisconnectAlert(src disconnectSource, recovered bool, downFor time.
 
 	if !controls.GlobalEnabled() {
 		log.Info().Str("source", src.key).Msg("Disconnect alert dropped - Global switch off")
-		RecordSystemAlert(event, nil, label+" · 全局通知已关闭")
+		recordSystemEntry(event, nil, label+" · 全局通知已关闭", ReasonGlobalSwitchOff)
 		return nil
 	}
 	senders := allAlertSenders()
@@ -269,20 +269,20 @@ func dispatchDisconnectAlert(src disconnectSource, recovered bool, downFor time.
 		senders = kept
 	}
 	if len(senders) == 0 {
-		RecordSystemAlert(event, nil, label+" · 没有可用渠道")
+		recordSystemEntry(event, nil, label+" · 没有可用渠道", ReasonNoEligibleProvider)
 		return nil
 	}
 	config.Internal.Status.LastNotification = time.Now()
 	names := senderNames(senders)
-	RecordSystemAlert(event, names, label)
-	deliveries := &sync.WaitGroup{}
-	deliveries.Add(len(senders))
-	for _, sender := range senders {
-		go func(s alertSender) {
-			defer deliveries.Done()
-			s.send(event, nil)
-		}(sender)
+	results := deliverToSenders(senders, event, nil)
+	entry := baseEntry(event)
+	if entry.Camera == "" {
+		entry.Camera = "全部相机"
 	}
+	entry.Kind = KindSystem
+	entry.Detail = strings.Join(names, ", ") + " · " + label
+	entry.Gates = []GateOutcome{{Gate: "delivery", Outcome: deliveryGateOutcome(results), Detail: deliveryDetail(results)}}
+	recordDispatch(entry, results)
 	log.Info().Str("source", src.key).Bool("recovered", recovered).Msg("Disconnect alert dispatched")
 	return names
 }

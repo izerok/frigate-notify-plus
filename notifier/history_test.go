@@ -6,13 +6,15 @@ import (
 	"github.com/izerok/frigate-notify-plus/models"
 )
 
-func TestRecordHistoryCapsAt100(t *testing.T) {
+func TestRecordHistoryCapsAtRetention(t *testing.T) {
 	ClearHistory()
+	SetHistoryRetention(100)
+	defer SetHistoryRetention(DefaultHistoryRetention)
 	for i := 0; i < 105; i++ {
 		RecordHistory(models.Event{Camera: "cam", Label: "person"}, []string{"webhook"}, false, false)
 	}
 	got := History()
-	if len(got) != DefaultHistoryRetention {
+	if len(got) != 100 {
 		t.Fatalf("History() len = %d, want %d", len(got), DefaultHistoryRetention)
 	}
 	// Newest first: the last recorded entry is at index 0.

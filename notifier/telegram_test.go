@@ -98,12 +98,12 @@ func TestSendTelegramSnapshotThenClip(t *testing.T) {
 	config.ConfigData.Alerts.General.MaxSnapRetry = 2
 
 	profile := models.Telegram{ChatID: 1, ClipMaxSize: 50}
-	status := &models.NotifierStatus{}
+	var result DeliveryResult
 	event := models.Event{ID: "evt1", HasSnapshot: true, HasClip: true}
 	snapshot := bytes.NewReader([]byte("FAKE-SNAPSHOT"))
 	provider := notifMeta{name: "telegram", index: 0}
 
-	sendTelegramSnapshotThenClip(bot, profile, status, event, snapshot, "<b>caption</b>", provider)
+	result = sendTelegramSnapshotThenClip(bot, profile, event, snapshot, "<b>caption</b>", provider)
 
 	mu.Lock()
 	defer mu.Unlock()
@@ -147,8 +147,8 @@ func TestSendTelegramSnapshotThenClip(t *testing.T) {
 	}
 
 	// Notification counted as a single success (snapshot delivered)
-	if status.Sent != 1 || status.Failed != 0 {
-		t.Errorf("expected status sent=1 failed=0, got sent=%d failed=%d", status.Sent, status.Failed)
+	if !result.OK {
+		t.Errorf("expected delivery success, got %+v", result)
 	}
 }
 
@@ -175,12 +175,12 @@ func TestSendTelegramSnapshotThenClipOversized(t *testing.T) {
 	config.ConfigData.Alerts.General.MaxSnapRetry = 2
 
 	profile := models.Telegram{ChatID: 1, ClipMaxSize: 1}
-	status := &models.NotifierStatus{}
+	var result DeliveryResult
 	event := models.Event{ID: "evt2", HasSnapshot: true, HasClip: true}
 	snapshot := bytes.NewReader([]byte("FAKE-SNAPSHOT"))
 	provider := notifMeta{name: "telegram", index: 0}
 
-	sendTelegramSnapshotThenClip(bot, profile, status, event, snapshot, "caption", provider)
+	result = sendTelegramSnapshotThenClip(bot, profile, event, snapshot, "caption", provider)
 
 	mu.Lock()
 	defer mu.Unlock()
@@ -190,8 +190,8 @@ func TestSendTelegramSnapshotThenClipOversized(t *testing.T) {
 			t.Error("oversized clip should not trigger editMessageMedia; snapshot should be kept")
 		}
 	}
-	if status.Sent != 1 {
-		t.Errorf("expected snapshot to still be sent (sent=1), got sent=%d", status.Sent)
+	if !result.OK {
+		t.Errorf("expected snapshot to still be sent, got %+v", result)
 	}
 }
 
@@ -217,14 +217,13 @@ func TestSendTelegramSnapshotThenClipCachesMessageID(t *testing.T) {
 	}
 
 	profile := models.Telegram{ChatID: 1}
-	status := &models.NotifierStatus{}
 	// No clip, so the flow returns right after caching the snapshot message
 	event := models.Event{ID: "evt-cache", HasSnapshot: true, HasClip: false}
 	event.Extra.ReviewID = "review-1"
 	snapshot := bytes.NewReader([]byte("FAKE-SNAPSHOT"))
 	provider := notifMeta{name: "telegram", index: 0}
 
-	sendTelegramSnapshotThenClip(bot, profile, status, event, snapshot, "caption", provider)
+	_ = sendTelegramSnapshotThenClip(bot, profile, event, snapshot, "caption", provider)
 
 	if got == nil {
 		t.Fatal("expected snapshot message ID to be cached for GenAI updates, but cache was not set")

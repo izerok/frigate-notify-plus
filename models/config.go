@@ -165,6 +165,7 @@ type General struct {
 	RecheckDelay            int              `koanf:"recheck_delay" yaml:"recheck_delay,omitempty" json:"recheck_delay,omitempty" default:"0" doc:"Delay before re-checking event details from Frigate"`
 	AudioOnly               string           `koanf:"audio_only" yaml:"audio_only,omitempty" json:"audio_only,omitempty" enum:"allow,drop" doc:"Allow/Drop events that only contain audio detections" default:"allow"`
 	HistoryRetention        *int             `koanf:"history_retention" yaml:"history_retention,omitempty" json:"history_retention,omitempty" doc:"Notification history entries kept in the console and history.jsonl (100-5000)" minimum:"100" maximum:"5000" default:"100"`
+	LedgerRetention         *int             `koanf:"ledger_retention" yaml:"ledger_retention,omitempty" json:"ledger_retention,omitempty" doc:"Delivery ledger entries kept in the console and history.jsonl, suppressions included (100-20000); unset falls back to history_retention, then 2000" minimum:"100" maximum:"20000" default:"2000"`
 	StatsDigest             StatsDigest      `koanf:"stats_digest" yaml:"stats_digest,omitempty" json:"stats_digest,omitempty" doc:"Daily/weekly notification statistics digest"`
 	DisconnectAlerts        DisconnectAlerts `koanf:"disconnect_alerts" yaml:"disconnect_alerts,omitempty" json:"disconnect_alerts,omitempty" doc:"Alerts when Frigate, MQTT or a camera disconnects (and recovers)"`
 	GenAI                   GenAIConfig      `koanf:"genai" yaml:"genai,omitempty" json:"genai,omitempty" doc:"GenAI feature settings"`

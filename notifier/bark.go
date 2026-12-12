@@ -51,9 +51,8 @@ func barkServer(profile models.Bark) string {
 // SendBark forwards an alert to a Bark server as an iOS push notification.
 // The title and body are rendered through the same templates as every other
 // provider, so GenAI fields flow through unchanged; Bark only delivers.
-func SendBark(event models.Event, provider notifMeta) {
+func SendBark(event models.Event, provider notifMeta) DeliveryResult {
 	profile := config.ConfigData.Alerts.Bark[provider.index]
-	status := &config.Internal.Status.Notifications.Bark[provider.index]
 
 	// Build notification
 	var message string
@@ -104,8 +103,7 @@ func SendBark(event models.Event, provider notifMeta) {
 			Int("provider_id", provider.index).
 			Err(err).
 			Msg("Unable to send alert")
-		status.NotifFailure(err.Error())
-		return
+		return deliveryFailure(err.Error())
 	}
 
 	// Bark answers HTTP 200 with {"code":200,...} on success. On an HTTP
@@ -122,8 +120,7 @@ func SendBark(event models.Event, provider notifMeta) {
 			Int("provider_id", provider.index).
 			Err(err).
 			Msg("Unable to send alert")
-		status.NotifFailure(err.Error())
-		return
+		return deliveryFailure(err.Error())
 	}
 	var result barkResponse
 	if err := json.Unmarshal(response, &result); err != nil {
@@ -133,8 +130,7 @@ func SendBark(event models.Event, provider notifMeta) {
 			Int("provider_id", provider.index).
 			Str("response", string(response)).
 			Msg("Unable to send alert: invalid Bark response")
-		status.NotifFailure(fmt.Sprintf("invalid Bark response: %s", string(response)))
-		return
+		return deliveryFailure(fmt.Sprintf("invalid Bark response: %s", string(response)))
 	}
 	if result.Code != 200 {
 		msg := result.Message
@@ -147,13 +143,12 @@ func SendBark(event models.Event, provider notifMeta) {
 			Int("provider_id", provider.index).
 			Str("error", msg).
 			Msg("Unable to send alert")
-		status.NotifFailure(msg)
-		return
+		return deliveryFailure(msg)
 	}
 	log.Info().
 		Str("event_id", event.ID).
 		Str("provider", "Bark").
 		Int("provider_id", provider.index).
 		Msg("Alert sent")
-	status.NotifSuccess()
+	return deliverySuccess()
 }

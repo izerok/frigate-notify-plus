@@ -50,7 +50,17 @@ func processReview(review models.Review) {
 	if !config.ConfigData.Alerts.General.NotifyDetections && review.Severity == "detection" {
 		log.Info().
 			Str("review_id", review.ID).
+			Str("reason_code", notifier.ReasonDetectionOnly).
 			Msg("Review dropped - Event is detection only, not alert")
+		var ev models.Event
+		ev.Camera = review.Camera
+		ev.Extra.ReviewID = review.ID
+		if len(review.Data.Objects) > 0 {
+			ev.Label = review.Data.Objects[0]
+		}
+		notifier.RecordSuppressed(ev, notifier.ReasonDetectionOnly,
+			map[string]string{"severity": review.Severity},
+			[]notifier.GateOutcome{{Gate: "severity", Outcome: notifier.GateDrop, Detail: notifier.ReasonDetectionOnly}})
 		return
 	}
 
@@ -68,7 +78,18 @@ func processReview(review models.Review) {
 		} else {
 			log.Info().
 				Str("review_id", review.ID).
+				Str("reason_code", notifier.ReasonAudioOnly).
 				Msg("Review dropped - Audio only event")
+			var ev models.Event
+			ev.Camera = review.Camera
+			ev.Extra.ReviewID = review.ID
+			ev.Extra.Audio = strings.Join(review.Data.Audio, ",")
+			if len(review.Data.Audio) > 0 {
+				ev.Label = review.Data.Audio[0]
+			}
+			notifier.RecordSuppressed(ev, notifier.ReasonAudioOnly,
+				map[string]string{"audio": ev.Extra.Audio},
+				[]notifier.GateOutcome{{Gate: "audio", Outcome: notifier.GateDrop, Detail: notifier.ReasonAudioOnly}})
 			return
 		}
 	}
@@ -107,7 +128,9 @@ func processReview(review models.Review) {
 
 		// Check that event passes configured filters
 		detection.CurrentZones = detection.Zones
-		if !checkEventFilters(detection, false) {
+		if ok, sup := checkEventFilters(detection, false); !ok {
+			detection.Extra.ReviewID = review.ID
+			sup.record(detection)
 			reviewFiltered = true
 			break
 		}
@@ -138,9 +161,30 @@ func processReview(review models.Review) {
 	// review from alerting. Zones are only marked here, once the review is known
 	// to pass the filters.
 	var newDetections []models.Event
+	type notifiedDrop struct {
+		detection models.Event
+		reason    string
+	}
+	var drops []notifiedDrop
 	for _, detection := range detections {
-		if !alreadyNotified(detection) {
+		if notified, reason := alreadyNotified(detection); !notified {
 			newDetections = append(newDetections, detection)
+		} else {
+			drops = append(drops, notifiedDrop{detection, reason})
+		}
+	}
+	if len(newDetections) == 0 {
+		// The whole review is suppressed this way; record it (repeats
+		// coalesce). A repeat object beside a fresh one is not a lost
+		// alert and is not recorded.
+		for _, d := range drops {
+			d.detection.Extra.ReviewID = review.ID
+			notifier.RecordSuppressed(d.detection, d.reason,
+				map[string]string{"zones": strings.Join(d.detection.CurrentZones, ",")},
+				[]notifier.GateOutcome{
+					{Gate: "event_filter", Outcome: notifier.GatePass},
+					{Gate: "already_notified", Outcome: notifier.GateDrop, Detail: d.reason},
+				})
 		}
 	}
 	if len(newDetections) == 0 {

@@ -102,15 +102,15 @@ func TestSendWebhookThroughProxy(t *testing.T) {
 
 	// With a global proxy configured, the delivery transits the proxy.
 	proxyx.Configure(proxy.url(), nil, "")
-	SendWebhook(models.Event{}, notifMeta{name: "webhook", index: 0})
+	result := SendWebhook(models.Event{}, notifMeta{name: "webhook", index: 0})
 	if got := proxy.requests(); got != 1 {
 		t.Fatalf("proxy forwarded %d requests, want 1", got)
 	}
 	if targetPosts != 1 {
 		t.Fatalf("target received %d posts, want 1", targetPosts)
 	}
-	if config.Internal.Status.Notifications.Webhook[0].Sent != 1 {
-		t.Fatal("expected the proxied webhook send to succeed")
+	if !result.OK {
+		t.Fatalf("expected the proxied webhook send to succeed, got %+v", result)
 	}
 
 	// With the target host on the bypass list, the proxy is skipped.

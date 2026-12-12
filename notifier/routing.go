@@ -121,9 +121,27 @@ func ruleMatches(rule models.RoutingRule, events []models.Event) bool {
 // receives the alert). A target with index -1 matches every profile of that
 // provider.
 func applyRouting(senders []alertSender, events []models.Event) []alertSender {
+	kept, _ := applyRoutingExplain(senders, events)
+	return kept
+}
+
+// applyRoutingExplain is applyRouting plus the ledger explanation: the
+// event's threat level and whether it is known, the rules that matched,
+// and the target profiles the narrowing produced.
+func applyRoutingExplain(senders []alertSender, events []models.Event) ([]alertSender, *RoutingExplain) {
+	explain := &RoutingExplain{}
+	for _, event := range events {
+		if level := threatLevel(event); level > explain.Threat {
+			explain.Threat = level
+		}
+		if hasGenAI(event) {
+			explain.ThreatKnown = true
+		}
+	}
 	rules := config.ConfigData.Alerts.Routing.Rules
 	if len(rules) == 0 {
-		return senders
+		explain.Targets = senderKeyList(senders)
+		return senders, explain
 	}
 	targets := make(map[notifMeta]bool)
 	matched := false
@@ -132,12 +150,14 @@ func applyRouting(senders []alertSender, events []models.Event) []alertSender {
 			continue
 		}
 		matched = true
+		explain.MatchedRules = append(explain.MatchedRules, rule.Name)
 		for _, target := range rule.Targets {
 			targets[notifMeta{name: target.Provider, index: models.DerefInt(target.Index, -1)}] = true
 		}
 	}
 	if !matched {
-		return senders
+		explain.Targets = senderKeyList(senders)
+		return senders, explain
 	}
 	var kept []alertSender
 	for _, sender := range senders {
@@ -146,5 +166,6 @@ func applyRouting(senders []alertSender, events []models.Event) []alertSender {
 			kept = append(kept, sender)
 		}
 	}
-	return kept
+	explain.Targets = senderKeyList(kept)
+	return kept, explain
 }

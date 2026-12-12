@@ -95,7 +95,9 @@ class Handler(BaseHTTPRequestHandler):
         elif path.startswith("/api/events/") and path.endswith("/snapshot.jpg"):
             self._send(200, "image/jpeg", JPEG_1X1)
         elif path.startswith("/api/events/"):
-            body = json.dumps(EVENT).encode()
+            event = dict(EVENT)
+            event["id"] = path[len("/api/events/"):]
+            body = json.dumps(event).encode()
             self._send(200, "application/json", body)
         else:
             self._send(404, "text/plain", b"not found")

@@ -21,9 +21,8 @@ type SignalPayload struct {
 }
 
 // SendSignalMessage pushes alert message to Signal via webhook
-func SendSignalMessage(event models.Event, snapshot io.Reader, provider notifMeta) {
+func SendSignalMessage(event models.Event, snapshot io.Reader, provider notifMeta) DeliveryResult {
 	profile := config.ConfigData.Alerts.Signal[provider.index]
-	status := &config.Internal.Status.Notifications.Signal[provider.index]
 
 	var err error
 	var message string
@@ -66,8 +65,7 @@ func SendSignalMessage(event models.Event, snapshot io.Reader, provider notifMet
 			Err(err).
 			Int("provider_id", provider.index).
 			Msg("Unable to send alert")
-		status.NotifFailure(err.Error())
-		return
+		return deliveryFailure(err.Error())
 	}
 
 	url := profile.Server + "/v2/send"
@@ -80,13 +78,12 @@ func SendSignalMessage(event models.Event, snapshot io.Reader, provider notifMet
 			Int("provider_id", provider.index).
 			Err(err).
 			Msg("Unable to send alert")
-		status.NotifFailure(err.Error())
-		return
+		return deliveryFailure(err.Error())
 	}
 	log.Info().
 		Str("event_id", event.ID).
 		Str("provider", "Signal").
 		Int("provider_id", provider.index).
 		Msg("Alert sent")
-	status.NotifSuccess()
+	return deliverySuccess()
 }

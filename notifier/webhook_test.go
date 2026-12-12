@@ -99,17 +99,17 @@ func TestSendWebhookDefaultPayload(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got, status := setupWebhook(t, models.Webhook{}, http.StatusOK)
+			got, _ := setupWebhook(t, models.Webhook{}, http.StatusOK)
 			event := base()
 			tc.mutate(&event)
 
-			SendWebhook(event, notifMeta{name: "webhook", index: 0})
+			result := SendWebhook(event, notifMeta{name: "webhook", index: 0})
 
 			if got.method != http.MethodPost {
 				t.Errorf("method = %q, want POST", got.method)
 			}
-			if status.Sent != 1 || status.Failed != 0 {
-				t.Errorf("status sent=%d failed=%d, want 1/0", status.Sent, status.Failed)
+			if !result.OK {
+				t.Errorf("delivery result = %+v, want success", result)
 			}
 
 			var payload struct {
@@ -181,11 +181,11 @@ func TestSendWebhookCustomTemplateGET(t *testing.T) {
 		Template: map[string]string{"threat": "{{ .Extra.GenAIThreatLevel }}"},
 		Params:   []map[string]string{{"id": "{{ .ID }}"}},
 	}
-	got, status := setupWebhook(t, profile, http.StatusOK)
+	got, _ := setupWebhook(t, profile, http.StatusOK)
 	event := models.Event{ID: "evt1"}
 	event.Extra.GenAIThreatLevel = "Critical"
 
-	SendWebhook(event, notifMeta{name: "webhook", index: 0})
+	result := SendWebhook(event, notifMeta{name: "webhook", index: 0})
 
 	if got.method != http.MethodGet {
 		t.Errorf("method = %q, want GET", got.method)
@@ -193,22 +193,22 @@ func TestSendWebhookCustomTemplateGET(t *testing.T) {
 	if got.query != "id=evt1" {
 		t.Errorf("query = %q, want id=evt1", got.query)
 	}
-	if status.Sent != 1 {
-		t.Errorf("status sent = %d, want 1", status.Sent)
+	if !result.OK {
+		t.Errorf("delivery result = %+v, want success", result)
 	}
 }
 
 // TestSendWebhookFailure records a failed delivery when the receiver answers
 // with a non-2xx status.
 func TestSendWebhookFailure(t *testing.T) {
-	_, status := setupWebhook(t, models.Webhook{}, http.StatusInternalServerError)
+	setupWebhook(t, models.Webhook{}, http.StatusInternalServerError)
 
-	SendWebhook(models.Event{ID: "evt1"}, notifMeta{name: "webhook", index: 0})
+	result := SendWebhook(models.Event{ID: "evt1"}, notifMeta{name: "webhook", index: 0})
 
-	if status.Sent != 0 || status.Failed != 1 {
-		t.Errorf("status sent=%d failed=%d, want 0/1", status.Sent, status.Failed)
+	if result.OK {
+		t.Errorf("delivery result = %+v, want failure", result)
 	}
-	if status.LastError == "" {
+	if result.Error == "" {
 		t.Error("expected last_error to be recorded")
 	}
 }

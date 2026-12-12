@@ -15,14 +15,16 @@ import (
 	"github.com/izerok/frigate-notify-plus/models"
 )
 
-// DefaultHistoryRetention is the history size kept when the config does not
-// set alerts.general.history_retention (the pre-v0.2.0 fixed cap).
-const DefaultHistoryRetention = 100
+// DefaultHistoryRetention is the ledger size kept when the config sets
+// neither alerts.general.ledger_retention nor the legacy
+// alerts.general.history_retention. The ledger records suppressions as
+// well as sends, so the default is larger than the pre-ledger 100.
+const DefaultHistoryRetention = 2000
 
 // History retention bounds enforced by config validation.
 const (
 	MinHistoryRetention = 100
-	MaxHistoryRetention = 5000
+	MaxHistoryRetention = 20000
 )
 
 // maxHistoryFileLines bounds the on-disk history file between compactions:
@@ -33,6 +35,7 @@ const historyCompactionSlack = 1000
 // History result categories, as filtered on the console history page.
 const (
 	ResultSent     = "sent"
+	ResultPartial  = "partial"
 	ResultFailed   = "failed"
 	ResultMuted    = "muted"
 	ResultFiltered = "filtered"
@@ -62,6 +65,28 @@ type HistoryEntry struct {
 	// Entries recorded before v0.2.0 lack it; ResultOf derives it then.
 	Result string `json:"result,omitempty"`
 	Detail string `json:"detail,omitempty"`
+
+	// Ledger fields (v0.3.0 WS-A), all additive: pre-ledger lines lack
+	// them and load unchanged, with kind/decision derived on read.
+	ID         string            `json:"id,omitempty"`
+	Kind       string            `json:"kind,omitempty"`
+	Decision   string            `json:"decision,omitempty"`
+	ReasonCode string            `json:"reason_code,omitempty"`
+	ReasonArgs map[string]string `json:"reason_args,omitempty"`
+	Gates      []GateOutcome     `json:"gates,omitempty"`
+	Deliveries []Delivery        `json:"deliveries,omitempty"`
+	Routing    *RoutingExplain   `json:"routing,omitempty"`
+	// Ack state, written by the action layer (WS-B) onto the original
+	// entry; reserved here so the shape is stable.
+	Acked    bool      `json:"acked,omitempty"`
+	AckedAt  time.Time `json:"acked_at,omitempty"`
+	AckedVia string    `json:"acked_via,omitempty"`
+	// Coalesced counts repeat suppressions of the same review for the
+	// same reason folded into this entry (the entry itself is the first).
+	Coalesced int `json:"coalesced,omitempty"`
+	// ParentID links held/escalation/GenAI-update entries to the entry
+	// they follow from.
+	ParentID string `json:"parent_id,omitempty"`
 }
 
 var (
@@ -133,6 +158,23 @@ func loadHistoryFileLocked() {
 	}
 	if err := scanner.Err(); err != nil {
 		log.Warn().Err(err).Msgf("Error reading history file %q, keeping what was loaded", historyFile)
+	}
+	// A coalesced suppression appends an updated line carrying the same
+	// entry id; keep only the last occurrence of each id.
+	seenID := map[string]bool{}
+	deduped := make([]HistoryEntry, 0, len(entries))
+	for i := len(entries) - 1; i >= 0; i-- {
+		if entries[i].ID != "" {
+			if seenID[entries[i].ID] {
+				continue
+			}
+			seenID[entries[i].ID] = true
+		}
+		deduped = append(deduped, entries[i])
+	}
+	entries = deduped
+	for i, j := 0, len(entries)-1; i < j; i, j = i+1, j-1 {
+		entries[i], entries[j] = entries[j], entries[i]
 	}
 	if len(entries) > historyRetention {
 		entries = entries[len(entries)-historyRetention:]
@@ -217,11 +259,57 @@ func compactHistoryFileLocked() {
 
 // prependHistory adds one entry at the front, newest first, trimming to the
 // ring-buffer cap, and appends it to the history file when persistence is on.
-func prependHistory(entry HistoryEntry) {
+// It returns the entry id. A suppressed entry whose review (or event) and
+// reason match an earlier retained suppression — with no sent/held entry
+// for the same review in between — coalesces into that entry instead:
+// its count grows, its time refreshes, and an updated line with the same
+// id is appended (the loader keeps the last line per id). Review updates
+// re-fire the same filter many times; without this the ledger would be
+// mostly repeats of one drop.
+func prependHistory(entry HistoryEntry) string {
 	historyMu.Lock()
 	defer historyMu.Unlock()
+	if entry.Time.IsZero() {
+		entry.Time = time.Now()
+	}
+	if entry.ID == "" {
+		entry.ID = newLedgerID(entry.Time)
+	}
 	if entry.Result == "" {
 		entry.Result = ResultOf(entry)
+	}
+	if DecisionOf(entry) == DecisionSuppressed && entry.ReasonCode != "" {
+		key := entry.ReviewID
+		if key == "" {
+			key = entry.EventID
+		}
+		if key != "" {
+			for i, e := range historyEntries {
+				eKey := e.ReviewID
+				if eKey == "" {
+					eKey = e.EventID
+				}
+				if eKey != key {
+					continue
+				}
+				if DecisionOf(e) == DecisionSuppressed && e.ReasonCode == entry.ReasonCode && e.Camera == entry.Camera {
+					e.Coalesced++
+					e.Time = entry.Time
+					if len(entry.Gates) > 0 {
+						e.Gates = entry.Gates
+					}
+					if entry.ReasonArgs != nil {
+						e.ReasonArgs = entry.ReasonArgs
+					}
+					historyEntries = append(historyEntries[:i], historyEntries[i+1:]...)
+					historyEntries = append([]HistoryEntry{e}, historyEntries...)
+					appendHistoryLocked(e)
+					recordStats(entry)
+					return e.ID
+				}
+				break // a different decision for this review ends the run
+			}
+		}
 	}
 	historyEntries = append([]HistoryEntry{entry}, historyEntries...)
 	if len(historyEntries) > historyRetention {
@@ -229,6 +317,7 @@ func prependHistory(entry HistoryEntry) {
 	}
 	appendHistoryLocked(entry)
 	recordStats(entry)
+	return entry.ID
 }
 
 // labelsOf collects the label/sublabel chips for an entry.
@@ -243,12 +332,10 @@ func labelsOf(event models.Event) []string {
 	return labels
 }
 
-// RecordHistory prepends one entry for a dispatched alert. GenAI updates are
-// recorded as their own entry so the history shows the initial alert and the
-// updated text as two rows. With a data directory set, the entry is also
-// appended to $DATA_DIR/history.jsonl and survives restarts; without one,
-// history lives only in memory and clears on restart, as before.
-func RecordHistory(event models.Event, providers []string, isGenAIUpdate bool, isTest bool) {
+// RecordHistory records one dispatched alert whose per-channel results
+// are not known to the caller (legacy callers and tests); the send path
+// records through recordDispatch with real deliveries.
+func RecordHistory(event models.Event, providers []string, isGenAIUpdate bool, isTest bool) string {
 	detail := strings.Join(providers, ", ")
 	if isGenAIUpdate {
 		detail += " · GenAI update"
@@ -256,24 +343,65 @@ func RecordHistory(event models.Event, providers []string, isGenAIUpdate bool, i
 	if isTest {
 		detail += " · test"
 	}
-	entry := HistoryEntry{
-		Time:          time.Now(),
-		EventID:       event.ID,
-		ReviewID:      event.Extra.ReviewID,
-		Camera:        event.Camera,
-		Labels:        labelsOf(event),
-		GenAITitle:    event.Extra.GenAITitle,
-		GenAISummary:  event.Extra.GenAISummary,
-		GenAIThreat:   event.Extra.GenAIThreatLevel,
-		Description:   event.Extra.Description,
-		Providers:     providers,
-		IsGenAIUpdate: isGenAIUpdate,
-		IsTest:        isTest,
-		OK:            len(providers) > 0,
-		Result:        resultForProviders(providers),
-		Detail:        detail,
+	entry := baseEntry(event)
+	entry.Providers = providers
+	entry.IsGenAIUpdate = isGenAIUpdate
+	entry.IsTest = isTest
+	entry.OK = len(providers) > 0
+	entry.Kind = KindAlert
+	if isGenAIUpdate {
+		entry.Kind = KindGenAIUpdate
 	}
-	prependHistory(entry)
+	if isTest {
+		entry.Kind = KindTest
+	}
+	if entry.OK {
+		entry.Decision = DecisionSent
+	} else {
+		entry.Decision = DecisionFailed
+		entry.ReasonCode = ReasonNoEligibleProvider
+	}
+	entry.Result = resultForDecision(entry.Decision, entry.ReasonCode)
+	entry.Detail = detail
+	return prependHistory(entry)
+}
+
+// recordDispatch records a dispatch after delivery finished, with the
+// gate chain, routing explanation and per-profile results attached.
+func recordDispatch(entry HistoryEntry, deliveries []Delivery) string {
+	entry.Deliveries = deliveries
+	var providers []string
+	seen := map[string]bool{}
+	for _, d := range deliveries {
+		if d.Status == DeliverySkipped || seen[d.Provider] {
+			continue
+		}
+		seen[d.Provider] = true
+		providers = append(providers, d.Provider)
+	}
+	entry.Providers = providers
+	entry.Decision = decisionForDeliveries(deliveries)
+	entry.OK = entry.Decision == DecisionSent || entry.Decision == DecisionPartial
+	if entry.Decision == DecisionPartial || entry.Decision == DecisionFailed {
+		entry.ReasonCode = ReasonProviderFailed
+	}
+	entry.Result = resultForDecision(entry.Decision, entry.ReasonCode)
+	if entry.Detail == "" {
+		entry.Detail = strings.Join(providers, ", ")
+	}
+	return prependHistory(entry)
+}
+
+// recordSuppressedEntry records a gate drop inside the send path, with
+// the gate chain accumulated up to the dropping gate.
+func recordSuppressedEntry(entry HistoryEntry, reason string, args map[string]string, detail string) string {
+	entry.Decision = DecisionSuppressed
+	entry.ReasonCode = reason
+	entry.ReasonArgs = args
+	entry.OK = false
+	entry.Result = resultForDecision(DecisionSuppressed, reason)
+	entry.Detail = detail
+	return prependHistory(entry)
 }
 
 // RecordHeldHistory records one phase of a send_after_genai hold:
@@ -282,30 +410,28 @@ func RecordHistory(event models.Event, providers []string, isGenAIUpdate bool, i
 // GenAI metadata arrived and the single enriched notification went out,
 // "timeout" when the wait bound expired and it went out without GenAI
 // content, and "dropped" when a switch/mute re-check at send time
-// suppressed it (result carries the reason category).
-func RecordHeldHistory(event models.Event, providers []string, phase string) {
+// suppressed it. The dispatch path uses the richer recordHeldDispatch /
+// recordHeldDrop; this form stays for callers without delivery results.
+func RecordHeldHistory(event models.Event, providers []string, phase string) string {
+	entry := heldEntry(event, providers, phase)
+	return prependHistory(entry)
+}
+
+func heldEntry(event models.Event, providers []string, phase string) HistoryEntry {
 	detail := strings.Join(providers, ", ")
 	if detail != "" {
 		detail += " · "
 	}
-	entry := HistoryEntry{
-		Time:          time.Now(),
-		EventID:       event.ID,
-		ReviewID:      event.Extra.ReviewID,
-		Camera:        event.Camera,
-		Labels:        labelsOf(event),
-		GenAITitle:    event.Extra.GenAITitle,
-		GenAISummary:  event.Extra.GenAISummary,
-		GenAIThreat:   event.Extra.GenAIThreatLevel,
-		Description:   event.Extra.Description,
-		Providers:     providers,
-		IsGenAIUpdate: phase == "released",
-		OK:            len(providers) > 0,
-		Result:        resultForProviders(providers),
-	}
+	entry := baseEntry(event)
+	entry.Providers = providers
+	entry.IsGenAIUpdate = phase == "released"
+	entry.OK = len(providers) > 0
+	entry.Kind = KindHeld
+	entry.Decision = DecisionSent
 	switch phase {
 	case "held":
 		entry.Held = true
+		entry.Decision = DecisionHeld
 		entry.Detail = detail + "等待 GenAI 生成后发送"
 	case "released":
 		entry.Detail = detail + "GenAI 生成后发送"
@@ -313,169 +439,145 @@ func RecordHeldHistory(event models.Event, providers []string, phase string) {
 		entry.Detail = detail + "GenAI 等待超时，已直接发送"
 	case "dropped":
 		entry.OK = false
-		entry.Result = ResultFiltered
+		entry.Decision = DecisionSuppressed
+		entry.ReasonCode = ReasonChannelSwitchOff
 		entry.Detail = detail + "GenAI 等待后未发送（开关/静音/渠道已关闭）"
 	}
-	prependHistory(entry)
+	entry.Result = resultForDecision(entry.Decision, entry.ReasonCode)
+	return entry
 }
 
-// RecordMutedDrop prepends one entry for an alert dropped because its
-// camera is muted. The entry is a failure (OK=false) whose detail names the
-// time the mute lifts; no providers are listed.
-func RecordMutedDrop(event models.Event, until time.Time) {
-	entry := HistoryEntry{
-		Time:          time.Now(),
-		EventID:       event.ID,
-		ReviewID:      event.Extra.ReviewID,
-		Camera:        event.Camera,
-		Labels:        labelsOf(event),
-		GenAITitle:    event.Extra.GenAITitle,
-		GenAISummary:  event.Extra.GenAISummary,
-		GenAIThreat:   event.Extra.GenAIThreatLevel,
-		Description:   event.Extra.Description,
-		Providers:     nil,
-		IsGenAIUpdate: event.Extra.IsGenAIUpdate,
-		IsTest:        false,
-		OK:            false,
-		Result:        ResultMuted,
-		Detail:        "已静音至 " + until.Format("15:04"),
+// RecordMutedDrop records an alert dropped by a timed mute.
+func RecordMutedDrop(event models.Event, until time.Time) string {
+	return RecordMutedDropReason(event, until, ReasonMutedCamera)
+}
+
+// RecordMutedDropReason is RecordMutedDrop with the mute layer named.
+func RecordMutedDropReason(event models.Event, until time.Time, reason string) string {
+	entry := baseEntry(event)
+	entry.Kind = KindAlert
+	if entry.IsGenAIUpdate {
+		entry.Kind = KindGenAIUpdate
 	}
-	prependHistory(entry)
+	return recordSuppressedEntry(entry, reason,
+		map[string]string{"muted_until": until.Format(time.RFC3339)},
+		"已静音至 "+until.Format("15:04"))
 }
 
-// RecordSwitchOffDrop prepends one entry for an alert dropped because a
-// control switch (global or per-camera) is OFF. Like a mute drop it does
-// not consume cooldown or stamp LastNotification; no providers are listed.
-func RecordSwitchOffDrop(event models.Event, detail string) {
-	entry := HistoryEntry{
-		Time:          time.Now(),
-		EventID:       event.ID,
-		ReviewID:      event.Extra.ReviewID,
-		Camera:        event.Camera,
-		Labels:        labelsOf(event),
-		GenAITitle:    event.Extra.GenAITitle,
-		GenAISummary:  event.Extra.GenAISummary,
-		GenAIThreat:   event.Extra.GenAIThreatLevel,
-		Description:   event.Extra.Description,
-		Providers:     nil,
-		IsGenAIUpdate: event.Extra.IsGenAIUpdate,
-		IsTest:        false,
-		OK:            false,
-		Result:        ResultFiltered,
-		Detail:        detail,
+// RecordSwitchOffDrop records an alert dropped by a control switch.
+func RecordSwitchOffDrop(event models.Event, detail string) string {
+	return RecordSwitchOffDropReason(event, detail, ReasonGlobalSwitchOff)
+}
+
+// RecordSwitchOffDropReason is RecordSwitchOffDrop with the switch named.
+func RecordSwitchOffDropReason(event models.Event, detail string, reason string) string {
+	entry := baseEntry(event)
+	entry.Kind = KindAlert
+	if entry.IsGenAIUpdate {
+		entry.Kind = KindGenAIUpdate
 	}
-	prependHistory(entry)
+	return recordSuppressedEntry(entry, reason, nil, detail)
 }
 
-// RecordCapDrop prepends one entry for an alert dropped by the hourly
-// notification cap. The entry is a failure (OK=false); no providers are listed.
-func RecordCapDrop(event models.Event) {
-	entry := HistoryEntry{
-		Time:          time.Now(),
-		EventID:       event.ID,
-		ReviewID:      event.Extra.ReviewID,
-		Camera:        event.Camera,
-		Labels:        labelsOf(event),
-		GenAITitle:    event.Extra.GenAITitle,
-		GenAISummary:  event.Extra.GenAISummary,
-		GenAIThreat:   event.Extra.GenAIThreatLevel,
-		Description:   event.Extra.Description,
-		Providers:     nil,
-		IsGenAIUpdate: event.Extra.IsGenAIUpdate,
-		IsTest:        false,
-		OK:            false,
-		Result:        ResultFiltered,
-		Detail:        "已达每小时上限",
+// RecordCapDrop records an alert dropped by the hourly cap.
+func RecordCapDrop(event models.Event) string {
+	entry := baseEntry(event)
+	entry.Kind = KindAlert
+	if entry.IsGenAIUpdate {
+		entry.Kind = KindGenAIUpdate
 	}
-	prependHistory(entry)
+	return recordSuppressedEntry(entry, ReasonHourlyCap, nil, "已达每小时上限")
 }
 
-// RecordEscalationHistory prepends one entry for a GenAI escalation alert: a
-// fresh message sent to escalation targets when a GenAI update reaches a
-// rule's MinThreat. With no providers the entry is a failure (OK=false),
-// e.g. when the escalation was dropped by the hourly cap.
-func RecordEscalationHistory(event models.Event, providers []string) {
+// RecordEscalationHistory records a GenAI escalation dispatch without
+// per-channel results (legacy callers); the send path records through
+// recordDispatch.
+func RecordEscalationHistory(event models.Event, providers []string) string {
 	detail := strings.Join(providers, ", ")
 	if detail != "" {
 		detail += " · "
 	}
 	detail += "GenAI 升级提醒"
-	entry := HistoryEntry{
-		Time:          time.Now(),
-		EventID:       event.ID,
-		ReviewID:      event.Extra.ReviewID,
-		Camera:        event.Camera,
-		Labels:        labelsOf(event),
-		GenAITitle:    event.Extra.GenAITitle,
-		GenAISummary:  event.Extra.GenAISummary,
-		GenAIThreat:   event.Extra.GenAIThreatLevel,
-		Description:   event.Extra.Description,
-		Providers:     providers,
-		IsGenAIUpdate: false,
-		IsTest:        false,
-		OK:            len(providers) > 0,
-		Result:        resultForProviders(providers),
-		Detail:        detail,
+	entry := baseEntry(event)
+	entry.Providers = providers
+	entry.IsGenAIUpdate = false
+	entry.OK = len(providers) > 0
+	entry.Kind = KindEscalation
+	if entry.OK {
+		entry.Decision = DecisionSent
+	} else {
+		entry.Decision = DecisionSuppressed
+		entry.ReasonCode = ReasonHourlyCap
 	}
-	prependHistory(entry)
+	entry.Result = resultForDecision(entry.Decision, entry.ReasonCode)
+	entry.Detail = detail
+	return prependHistory(entry)
 }
 
-// RecordScheduledSummary prepends one entry for a GenAI summary (scheduled
-// or idle-triggered). The summary covers all cameras, so Camera reads
-// "全部相机". The label names the kind, e.g. "定时总结 今天" or "活动总结".
-// With no providers the entry is a failure (OK=false), e.g. when the summary
-// was dropped by the hourly cap (the caller appends the reason to label).
-func RecordScheduledSummary(event models.Event, providers []string, label string) {
+// RecordScheduledSummary records a GenAI summary outcome without
+// per-channel results; dispatchSummary records through recordDispatch
+// when it actually sends.
+func RecordScheduledSummary(event models.Event, providers []string, label string) string {
+	return recordSummaryEntry(event, providers, label, "", nil)
+}
+
+func recordSummaryEntry(event models.Event, providers []string, label, reason string, args map[string]string) string {
 	detail := strings.Join(providers, ", ")
 	if detail != "" {
 		detail += " · "
 	}
 	detail += label
-	entry := HistoryEntry{
-		Time:          time.Now(),
-		EventID:       event.ID,
-		ReviewID:      event.Extra.ReviewID,
-		Camera:        "全部相机",
-		Labels:        labelsOf(event),
-		GenAITitle:    event.Extra.GenAITitle,
-		GenAISummary:  event.Extra.GenAISummary,
-		GenAIThreat:   event.Extra.GenAIThreatLevel,
-		Description:   event.Extra.Description,
-		Providers:     providers,
-		IsGenAIUpdate: false,
-		IsTest:        false,
-		OK:            len(providers) > 0,
-		Result:        resultForProviders(providers),
-		Detail:        detail,
+	entry := baseEntry(event)
+	entry.Camera = "全部相机"
+	entry.Providers = providers
+	entry.OK = len(providers) > 0
+	entry.Kind = KindSummary
+	if entry.OK {
+		entry.Decision = DecisionSent
+	} else {
+		entry.Decision = DecisionSuppressed
+		entry.ReasonCode = reason
+		if entry.ReasonCode == "" {
+			entry.ReasonCode = ReasonNoEligibleProvider
+		}
 	}
-	prependHistory(entry)
+	entry.ReasonArgs = args
+	entry.Result = resultForDecision(entry.Decision, entry.ReasonCode)
+	entry.Detail = detail
+	return prependHistory(entry)
 }
 
-// RecordSystemAlert prepends one entry for a disconnect/recovery system
-// alert. Camera is the affected camera when the alert is about one, else
-// "全部相机". With no providers the entry is a failure (OK=false), e.g.
-// when the global switch dropped it (reason appended to label).
-func RecordSystemAlert(event models.Event, providers []string, label string) {
+// RecordSystemAlert records a disconnect/recovery system alert outcome
+// without per-channel results.
+func RecordSystemAlert(event models.Event, providers []string, label string) string {
+	return recordSystemEntry(event, providers, label, "")
+}
+
+func recordSystemEntry(event models.Event, providers []string, label, reason string) string {
 	detail := strings.Join(providers, ", ")
 	if detail != "" {
 		detail += " · "
 	}
 	detail += label
-	camera := event.Camera
-	if camera == "" {
-		camera = "全部相机"
+	entry := baseEntry(event)
+	if entry.Camera == "" {
+		entry.Camera = "全部相机"
 	}
-	entry := HistoryEntry{
-		Time:         time.Now(),
-		Camera:       camera,
-		GenAITitle:   event.Extra.GenAITitle,
-		GenAISummary: event.Extra.GenAISummary,
-		Providers:    providers,
-		OK:           len(providers) > 0,
-		Result:       resultForProviders(providers),
-		Detail:       detail,
+	entry.Providers = providers
+	entry.OK = len(providers) > 0
+	entry.Kind = KindSystem
+	if entry.OK {
+		entry.Decision = DecisionSent
+	} else {
+		entry.Decision = DecisionSuppressed
+		entry.ReasonCode = reason
+		if entry.ReasonCode == "" {
+			entry.ReasonCode = ReasonNoEligibleProvider
+		}
 	}
-	prependHistory(entry)
+	entry.Result = resultForDecision(entry.Decision, entry.ReasonCode)
+	entry.Detail = detail
+	return prependHistory(entry)
 }
 
 // History returns a copy of the recorded entries, newest first.
@@ -492,15 +594,6 @@ func ClearHistory() {
 	historyMu.Lock()
 	defer historyMu.Unlock()
 	historyEntries = nil
-}
-
-// resultForProviders is the result category of a dispatched entry: sent when
-// at least one provider was targeted, failed when none was.
-func resultForProviders(providers []string) string {
-	if len(providers) > 0 {
-		return ResultSent
-	}
-	return ResultFailed
 }
 
 // ResultOf returns the entry's result category, deriving it for entries
@@ -562,14 +655,17 @@ func HistoryRetention() int {
 // From/To bound entry time inclusively (zero = unbounded). Limit <= 0 means
 // all matches; Offset skips that many newest matches first.
 type HistoryQuery struct {
-	Camera  string
-	Result  string
-	Channel string
-	Search  string
-	From    time.Time
-	To      time.Time
-	Limit   int
-	Offset  int
+	Camera   string
+	Result   string
+	Channel  string
+	Search   string
+	Reason   string
+	Kind     string
+	Decision string
+	From     time.Time
+	To       time.Time
+	Limit    int
+	Offset   int
 }
 
 // HistoryPage is one filtered page plus the facet values the console filter
@@ -579,6 +675,7 @@ type HistoryPage struct {
 	Total     int
 	Cameras   []string
 	Providers []string
+	Reasons   []string
 	Retention int
 }
 
@@ -598,8 +695,25 @@ func (q HistoryQuery) matches(e HistoryEntry) bool {
 			}
 		}
 		if !found {
+			for _, d := range e.Deliveries {
+				if d.Provider == q.Channel && d.Status != DeliverySkipped {
+					found = true
+					break
+				}
+			}
+		}
+		if !found {
 			return false
 		}
+	}
+	if q.Reason != "" && e.ReasonCode != q.Reason {
+		return false
+	}
+	if q.Kind != "" && KindOf(e) != q.Kind {
+		return false
+	}
+	if q.Decision != "" && DecisionOf(e) != q.Decision {
+		return false
 	}
 	if !q.From.IsZero() && e.Time.Before(q.From) {
 		return false
@@ -610,6 +724,7 @@ func (q HistoryQuery) matches(e HistoryEntry) bool {
 	if q.Search != "" {
 		hay := strings.ToLower(strings.Join([]string{
 			e.GenAITitle, e.GenAISummary, e.Description, e.Detail, e.Camera,
+			e.ReasonCode, KindOf(e), DecisionOf(e),
 			strings.Join(e.Labels, " "), strings.Join(e.Providers, " "),
 		}, " "))
 		if !strings.Contains(hay, strings.ToLower(q.Search)) {
@@ -628,6 +743,7 @@ func QueryHistory(q HistoryQuery) HistoryPage {
 	page := HistoryPage{Retention: historyRetention}
 	camSeen := map[string]bool{}
 	provSeen := map[string]bool{}
+	reasonSeen := map[string]bool{}
 	var matched []HistoryEntry
 	for _, e := range historyEntries {
 		if e.Camera != "" && !camSeen[e.Camera] {
@@ -640,6 +756,10 @@ func QueryHistory(q HistoryQuery) HistoryPage {
 				page.Providers = append(page.Providers, p)
 			}
 		}
+		if e.ReasonCode != "" && !reasonSeen[e.ReasonCode] {
+			reasonSeen[e.ReasonCode] = true
+			page.Reasons = append(page.Reasons, e.ReasonCode)
+		}
 		if q.matches(e) {
 			e.Result = ResultOf(e)
 			matched = append(matched, e)
@@ -647,6 +767,7 @@ func QueryHistory(q HistoryQuery) HistoryPage {
 	}
 	sort.Strings(page.Cameras)
 	sort.Strings(page.Providers)
+	sort.Strings(page.Reasons)
 	page.Total = len(matched)
 	if q.Offset > 0 {
 		if q.Offset >= len(matched) {
@@ -667,6 +788,9 @@ func QueryHistory(q HistoryQuery) HistoryPage {
 	}
 	if page.Providers == nil {
 		page.Providers = []string{}
+	}
+	if page.Reasons == nil {
+		page.Reasons = []string{}
 	}
 	return page
 }

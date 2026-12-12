@@ -30,6 +30,7 @@ type statsBucket struct {
 	ByResult  map[string]int `json:"by_result,omitempty"`
 	ByCamera  map[string]int `json:"by_camera,omitempty"`
 	ByChannel map[string]int `json:"by_channel,omitempty"`
+	ByReason  map[string]int `json:"by_reason,omitempty"`
 }
 
 var (
@@ -102,6 +103,12 @@ func recordStats(entry HistoryEntry) {
 		b.ByResult = map[string]int{}
 	}
 	b.ByResult[ResultOf(entry)]++
+	if entry.ReasonCode != "" {
+		if b.ByReason == nil {
+			b.ByReason = map[string]int{}
+		}
+		b.ByReason[entry.ReasonCode]++
+	}
 	if entry.Camera != "" {
 		if b.ByCamera == nil {
 			b.ByCamera = map[string]int{}

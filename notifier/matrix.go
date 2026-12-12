@@ -18,9 +18,8 @@ import (
 )
 
 // SendMatrix pushes alert message to Matrix chat via webhook
-func SendMatrix(event models.Event, snapshot io.Reader, provider notifMeta) {
+func SendMatrix(event models.Event, snapshot io.Reader, provider notifMeta) DeliveryResult {
 	profile := config.ConfigData.Alerts.Matrix[provider.index]
-	status := &config.Internal.Status.Notifications.Matrix[provider.index]
 
 	var err error
 	var message string
@@ -40,8 +39,7 @@ func SendMatrix(event models.Event, snapshot io.Reader, provider notifMeta) {
 			Err(err).
 			Int("provider_id", provider.index).
 			Msg("Unable to send alert")
-		status.NotifFailure(err.Error())
-		return
+		return deliveryFailure(err.Error())
 	}
 
 	// Route the client's requests through the profile's proxy (if any)
@@ -66,8 +64,7 @@ func SendMatrix(event models.Event, snapshot io.Reader, provider notifMeta) {
 			Err(err).
 			Int("provider_id", provider.index).
 			Msg("Unable to send alert")
-		status.NotifFailure(err.Error())
-		return
+		return deliveryFailure(err.Error())
 	}
 	ch.LoginAs = &mautrix.ReqLogin{
 		Type:       mautrix.AuthTypePassword,
@@ -86,8 +83,7 @@ func SendMatrix(event models.Event, snapshot io.Reader, provider notifMeta) {
 			Int("provider_id", provider.index).
 			Err(err).
 			Msg("Unable to send alert")
-		status.NotifFailure(err.Error())
-		return
+		return deliveryFailure(err.Error())
 	}
 
 	// Send snapshot image if available
@@ -108,8 +104,7 @@ func SendMatrix(event models.Event, snapshot io.Reader, provider notifMeta) {
 				Int("provider_id", provider.index).
 				Err(err).
 				Msg("Unable to send alert")
-			status.NotifFailure(err.Error())
-			return
+			return deliveryFailure(err.Error())
 		}
 	}
 
@@ -126,8 +121,7 @@ func SendMatrix(event models.Event, snapshot io.Reader, provider notifMeta) {
 			Int("provider_id", provider.index).
 			Err(err).
 			Msg("Unable to send alert")
-		status.NotifFailure(err.Error())
-		return
+		return deliveryFailure(err.Error())
 	}
 
 	log.Info().
@@ -135,5 +129,5 @@ func SendMatrix(event models.Event, snapshot io.Reader, provider notifMeta) {
 		Str("provider", "Matrix").
 		Int("provider_id", provider.index).
 		Msg("Alert sent")
-	status.NotifSuccess()
+	return deliverySuccess()
 }
