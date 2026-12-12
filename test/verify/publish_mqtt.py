@@ -74,6 +74,18 @@ elif which in ("new2", "new3", "new4", "new5"):
     review["data"] = dict(REVIEW["data"])
     review["data"]["detections"] = [f"evt-verify-{n}"]
     client.publish("frigate/reviews", json.dumps({"type": "new", "after": review}))
+elif which == "feedback":
+    # Twelve fresh front_door/person reviews for the feedback phase:
+    # enough sent volume for a proposal (sent >= 10) once 9 are marked
+    # false_alarm through the console API.
+    for i in range(12):
+        review = dict(REVIEW)
+        review["id"] = f"rev-fb-{i}"
+        review["data"] = dict(REVIEW["data"])
+        review["data"]["detections"] = [f"evt-fb-{i}"]
+        review["data"]["zones"] = ["porch"]
+        client.publish("frigate/reviews", json.dumps({"type": "new", "after": review}))
+        time.sleep(0.3)
 elif which == "new":
     client.publish("frigate/reviews", json.dumps({"type": "new", "after": REVIEW}))
 elif which == "genai":
@@ -82,6 +94,27 @@ elif which == "genai2":
     # GenAI update with threat level 2 (Critical) for the same review:
     # the vehicle for the phase 5 escalation check.
     client.publish("frigate/reviews", json.dumps({"type": "genai", "after": GENAI2}))
+elif which.startswith("profile-state-"):
+    # Retained Frigate profile state (WS-D1), as Frigate publishes it.
+    client.publish("frigate/profile/state", which[len("profile-state-"):],
+                   qos=1, retain=True)
+elif which in ("classification-open", "classification-closed"):
+    client.publish("frigate/front_door/classification/gate",
+                   which.rsplit("-", 1)[1])
+elif which in ("audio-smoke-on", "audio-smoke-off", "audio-speech-on"):
+    _, typ, state = which.split("-")
+    client.publish(f"frigate/front_door/audio/{typ}_alarm" if typ == "smoke"
+                   else f"frigate/front_door/audio/{typ}", state.upper())
+elif which == "signal-review":
+    review = dict(REVIEW)
+    review["id"] = "rev-sig-1"
+    review["data"] = dict(REVIEW["data"])
+    review["data"]["detections"] = ["evt-sig-1"]
+    client.publish("frigate/reviews", json.dumps({"type": "new", "after": review}))
+elif which == "tracked-face":
+    client.publish("frigate/tracked_object_update", json.dumps({
+        "id": "evt-sig-1", "camera": "front_door", "label": "person",
+        "type": "face", "name": "alice", "score": 0.93}))
 else:
     raise SystemExit(f"unknown message: {which}")
 time.sleep(1)

@@ -29,6 +29,10 @@ English | [简体中文](README.zh-CN.md)
 | Routing can't say “low threat, quiet channel only” | Threat bands (`min_threat`/`max_threat`, unknown threat never matches a capped rule), rule on/off, strict `no_match: none`, and Frigate semantic triggers routed by name/score |
 | Restoring a backup is a leap of faith | Restore rehearsal first (integrity, offline config validation, diff, blockers — nothing touched), plus a redacted export for sharing that cannot be restored |
 | No idea a new version exists | Console update banner (checks GitHub releases every 6h, never self-updates, can be turned off) and optional Prometheus `/metrics` (off by default) |
+| The daily summary only retells events | Digest 2.0: scheduled GenAI summaries merge the delivery-ledger narrative (sent/suppressed and why, acks, channel failures), fall back chat → summarize → stats → event list with the source labelled, and can be previewed before they send |
+| Noisy camera, no evidence to tune with | Mark alerts useful/false-alarm (Telegram/ntfy/Gotify buttons or the console), get a noise report with marking coverage, and deterministic rule proposals — **never applied silently**: you approve each one, with backup and rollback |
+| “Why so many alerts last night?” | Ask the notifications: structured ledger queries with facts and evidence entries, plus an optional manually triggered GenAI answer grounded in those entries and labelled as such |
+| Frigate profiles need Home Assistant to schedule | Profile card in the console (active state, switch/deactivate over MQTT, no Frigate admin session), scenes can bind a profile so scene schedules double as profile schedules; state-classification and audio (smoke alarm, glass break…) rules notify as signals, and face/plate/object classification writes back onto the ledger entry |
 
 ## Install
 
@@ -38,8 +42,8 @@ You need Frigate 0.18.x reachable on your LAN and Docker. GenAI features need a 
 docker run -d --name frigate-notify-plus --network host \
   -v /srv/frigate-notify-plus:/data \
   -e TZ=Asia/Shanghai \
-  ghcr.io/izerok/frigate-notify-plus:v0.3.0
-# Docker Hub: zerozzcc/frigate-notify-plus:v0.3.0
+  ghcr.io/izerok/frigate-notify-plus:v0.4.0
+# Docker Hub: zerozzcc/frigate-notify-plus:v0.4.0
 ```
 
 Open `http://<host>:8000` and follow the three-step first-run guide. All state lives in the mounted `/data`; upgrading is an image-tag swap. Compose and offline tarball: see the [install docs](docs/install.md).

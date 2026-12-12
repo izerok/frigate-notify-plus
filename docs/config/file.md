@@ -272,6 +272,9 @@ All alert providers (Discord, Gotify, etc) also support optional filters & the a
 - **update_check_enabled** (Optional - Default: `true`)
     - Env: `FN_ALERTS__GENERAL__UPDATE_CHECK_ENABLED`
     - The console checks the public GitHub releases feed for a newer version (at most every 6 hours, cached server-side) and shows a banner with a release-notes link; it never self-updates, sends no user data, and failures are silent. Set to `false` for zero outbound update checks. Also on the console's Backup & security page （版本与指标 / Version & metrics); `GET /api/v1/version/check` reports `{current, enabled, latest, update_available, release_url, checked_at}`
+- **ask_genai_enabled** (Optional - Default: `true`)
+    - Env: `FN_ALERTS__GENERAL__ASK_GENAI_ENABLED`
+    - The ledger page's "Ask the notifications" box （问通知） always offers a structured query over the retained delivery ledger (time window / camera / result / reason / keyword filters, aggregate facts, evidence entries). With this on, a manually clicked "Answer with GenAI" additionally sends the question, the aggregate facts and at most 200 entry lines (titles, summaries, camera names) to the GenAI provider configured in Frigate — possibly a cloud service — and labels the answer as GenAI-generated with its evidence expandable. It never asks on a schedule or on its own, and a GenAI failure still returns the structured result with the reason. Set to `false` to hide the GenAI button and refuse GenAI asks (`POST /api/v1/ask` with `use_genai` then returns `genai_error: "disabled"`); structured queries are unaffected. Also on the console's General alerts page （问通知 / Ask the notifications)
 - **metrics_enabled** (Optional - Default: `false`)
     - Env: `FN_ALERTS__GENERAL__METRICS_ENABLED`
     - Exposes Prometheus text metrics at `GET /metrics`: `fn_notifications_total{decision,reason}`, `fn_suppressed_total{reason}`, `fn_deliveries_total{provider,status}`, `fn_frigate_up`, `fn_mqtt_up`, `fn_build_info{version}` — no camera label. Off means `/metrics` is a plain 404. Counters are in-process (reset on restart) and fed by the same ledger funnel, so they agree with the delivery ledger. When a console password is set, `/metrics` requires it like the API
@@ -457,8 +460,11 @@ this review — stops GenAI escalation, cancels a pending
 `send_after_genai` hold, syncs the Bark/ntfy copies, and is recorded
 in the delivery ledger), **snooze** (30 minutes), **silence** (1
 hour), **silence_morning** (until 07:00), **silence_all** (everything,
-1 hour) and **restore**. Silence actions land on the timed-mute
-layer, never on the control switches.
+1 hour), **restore**, and the feedback verdicts **useful** /
+**false_alarm** (quality judgements for the noise report, independent
+of ack; see [Feedback](#feedback-noise-report-and-proposals)).
+Silence actions land on the timed-mute layer, never on the control
+switches.
 
 - **callback_base_url** (Optional)
     - Env: `FN_ALERTS__ACTIONS__CALLBACK_BASE_URL`
@@ -508,6 +514,139 @@ alerts:
       action_buttons: [ack, snooze, silence]
 ```
 
+
+### Feedback (noise report and proposals)
+
+Mark notifications **useful** or **false_alarm** (Telegram
+`fn1:u:` / `fn1:f:` buttons, ntfy/Gotify signed callback buttons, or
+the console ledger row) and the console's Feedback & noise page
+aggregates them by camera x label, camera x zone and hour of day —
+always with the marking coverage next to the false-alarm rate, so a
+rate from three marks cannot read as a conclusion. A deterministic
+proposal engine (no ML) suggests rule changes in five families:
+quiet-channel routing for a noisy camera x label, a `max_threat=0`
+variant when threat stayed Normal/unknown, single-zone false-alarm
+concentration, raising a camera cooldown, and useful-but-suppressed
+reviews. **Proposals are never applied automatically**: approving one
+recomputes and revalidates it server-side, backs up state, reloads,
+verifies, and rolls back wholesale on failure. Fixes the config model
+cannot express (routing zones are an allow-list; there is no
+"everywhere except") degrade to report text with no patch. Dismissing
+hides a proposal for 30 days.
+
+The useful/false-alarm buttons appear only where a profile explicitly
+selects them in `action_buttons` — default button sets are unchanged.
+Marks append to `feedback.jsonl` with a dimension snapshot (camera,
+labels, zones, threat) and are kept 180 days; `feedback.jsonl` and
+`proposals.json` are event/audit logs and are **not** part of state
+backups, so a dismissed proposal may reappear after a restore.
+
+- **enabled** (Optional, default `true`)
+    - Env: `FN_ALERTS__FEEDBACK__ENABLED`
+    - Record marks and build the report. Off stops recording and
+      hides proposals; existing marks stay on disk.
+- **min_samples** (Optional, default `5`, 1-100)
+    - Env: `FN_ALERTS__FEEDBACK__MIN_SAMPLES`
+    - Minimum marked notifications before a proposal may fire.
+- **window_days** (Optional, default `14`, 7-90)
+    - Env: `FN_ALERTS__FEEDBACK__WINDOW_DAYS`
+    - Trailing window for the noise report and proposals.
+
+```yaml title="Config File Snippet"
+alerts:
+  feedback:
+    enabled: true
+    min_samples: 5
+    window_days: 14
+  telegram:
+    - enabled: true
+      buttons_enabled: true
+      action_buttons: [ack, useful, false_alarm, silence]
+```
+
+### Signals & Frigate profiles (v0.4.0)
+
+Two Frigate signal families and Frigate's own profile switching,
+all over the existing MQTT connection. **Defaults change nothing**:
+no signal rules means no signal notifications, and the profile card
+only displays state until you click a switch.
+
+**Frigate profiles** (Frigate 0.18+): a profile is a named camera
+configuration overlay, at most one active, switched at runtime
+without a restart. The console's controls page shows the active
+profile (from the retained `{prefix}/profile/state` topic) and the
+available list (Frigate `GET /api/profiles`; when that call fails
+the card degrades to typing a name). Switching publishes the name —
+or `none` to deactivate — to `{prefix}/profile/set`, so no Frigate
+admin HTTP session is needed. **Switching clears all Frigate
+runtime toggle overrides** (temporary detect/record/etc. switches
+reset). A scene can bind a profile (`frigate_profile` in the scene
+form; empty leaves it untouched, `none` deactivates): activation
+switches it, the scene reads active only once the profile echo
+matches, and scene schedules thereby double as the profile
+scheduler Frigate deliberately does not ship. Profile changes after
+the first sighting land in the ledger as `kind=system` with their
+source (this console/scene vs external). On Frigate < 0.18 the card
+is disabled with an explanation.
+
+- **profiles.enabled** (Optional, default `true`)
+    - Env: `FN_ALERTS__PROFILES__ENABLED`
+    - Display the active profile and allow switching. Off hides
+      control; nothing ever switches by itself either way.
+
+**State-classification rules** notify when a Frigate
+state-classification model changes state
+(`{prefix}/<camera>/classification/<model>`, plain text, published
+on change only). The topic is not retained, so before the first
+change the console honestly shows the state as unknown. Unconfigured
+models are tracked in memory for display only — no ledger entry, no
+notification.
+
+**Audio rules** notify on the ON edge of
+`{prefix}/<camera>/audio/<type>` (e.g. `smoke_alarm`,
+`glass_break`, `scream`; needs Frigate audio detection with an
+audio-role stream). The `dBFS`/`rms` numeric streams, the `all`
+aggregate and `transcription` are not event types. Audio
+transcription text is **never pushed**; a GenAI schedule can opt in
+with `include_transcription: true` (default off) to merge captured
+lines into its digest prompt — lines are only captured while some
+schedule opts in.
+
+Matched rules go through the instant-notification funnel (global,
+camera and instant switches, global/camera mute, hourly cap) and
+land in the ledger as `kind=signal`; a repeat inside the rule
+cooldown is recorded suppressed (`signal_cooldown`).
+
+**Object classification / face / plate write-back**: when Frigate
+recognises a tracked object after the alert
+(`tracked_object_update` types `classification`, `face`, `lpr`),
+the result is written back onto the event's ledger entry
+(`signals[]`, shown in the entry detail). When the recognised value
+matches a routing rule's `sublabels`, one follow-up alert goes to
+that rule's targets (at most once per event and rule) — the initial
+alert usually fires before recognition, so a "family only" rule
+could never match it. Unmatched updates only write back.
+
+```yaml title="Config File Snippet"
+alerts:
+  profiles:
+    enabled: true
+  signals:
+    classification:
+      - camera: front_door      # empty = all cameras
+        model: gate             # classification model name
+        states: [open]          # empty = any change
+        cooldown_seconds: 0
+        targets:
+          - provider: telegram
+            index: 0            # -1 = all profiles; empty targets = all channels
+    audio:
+      - types: [smoke_alarm, glass_break]
+        cooldown_seconds: 300   # default
+        targets:
+          - provider: telegram
+            index: -1
+```
 
 ### Quiet Hours
 

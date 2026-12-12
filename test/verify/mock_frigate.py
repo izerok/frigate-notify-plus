@@ -4,9 +4,11 @@
 Serves:
   GET /api/version                 -> "0.18.2"
   GET /api/config                  -> Frigate config (mqtt + cameras/zones)
+  GET /api/profiles                -> profile list + active (WS-D)
   GET /api/events                  -> event list (sub_label values)
   GET /api/events/<id>             -> detection JSON
   GET /api/events/<id>/snapshot.jpg -> 1x1 JPEG bytes
+  POST /api/chat/completion -> canned answer for ask prompts only
 Anything else -> 404.
 """
 import base64
@@ -73,6 +75,22 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
     def do_POST(self):
+        # Frigate GenAI chat: POST /api/chat/completion. Only the
+        # ask-the-notifications prompt (grounding marker) succeeds;
+        # digest chat keeps 404ing so phase 25 still exercises the
+        # summarize fallback rung.
+        if self.path.split("?")[0] == "/api/chat/completion":
+            length = int(self.headers.get("Content-Length") or 0)
+            body = self.rfile.read(length).decode("utf-8", "replace")
+            if "只依据下面给出的数据回答" in body or "answer only from the data below" in body:
+                self._send(200, "application/json", json.dumps({
+                    "message": {"role": "assistant",
+                                "content": "MOCK-ASK-ANSWER：已依据账本条目回答。"},
+                    "finish_reason": "stop",
+                }).encode())
+            else:
+                self._send(404, "text/plain", b"not found")
+            return
         # Frigate GenAI review summary: POST
         # /api/review/summarize/start/<unix>/end/<unix> -> {"success": true, "summary": ...}
         path = self.path.split("?")[0]
@@ -88,6 +106,9 @@ class Handler(BaseHTTPRequestHandler):
         path = self.path.split("?")[0]
         if path == "/api/version":
             self._send(200, "text/plain", b"0.18.2")
+        elif path == "/api/profiles":
+            self._send(200, "application/json", json.dumps(
+                {"profiles": ["away", "night"], "active": "none"}).encode())
         elif path == "/api/config":
             self._send(200, "application/json", json.dumps(CONFIG).encode())
         elif path == "/api/events":

@@ -1563,4 +1563,383 @@ for needle in 'previewDigest' 'sched.includeLedger' 'sched.fallback' 'sched.dige
 done
 echo "genai digest 2.0 phase ok"
 
+
+echo "== feedback loop phase (26): v0.4.0 WS-B =="
+# Feedback defaults materialize on the served config; routing/cooldown/
+# quiet are reset so the twelve fresh reviews all send. Marking nine of
+# them false_alarm through the console API must produce a noise report
+# with coverage and one approvable proposal; approving it writes the
+# routing rule, takes a backup (without feedback state inside), and
+# the proposal disappears. Re-approving the stale id is a 409.
+curl -fsS $API/api/v1/config > /tmp/config-got.json
+python3 - <<'PYEOF'
+import json
+c = json.load(open('/tmp/config-got.json'))["config"]
+fb = c["alerts"].get("feedback") or {}
+assert fb.get("enabled") is True and fb.get("min_samples") == 5 and fb.get("window_days") == 14, fb
+c["alerts"].setdefault("routing", {})["rules"] = []
+c["alerts"]["routing"]["escalation"] = []
+c["alerts"]["routing"]["no_match"] = "all"
+c["alerts"]["general"]["cooldown"] = 0
+c["alerts"]["general"]["camera_cooldown"] = {}
+c["alerts"]["quiet"] = {"start": "00:00", "end": "00:00"}  # empty fails the schema pattern; equal times disable quiet
+json.dump({"config": c}, open('/tmp/config-put.json', 'w'))
+print("feedback defaults ok", fb)
+PYEOF
+curl -sS -X PUT -H 'Content-Type: application/json' --data @/tmp/config-put.json $API/api/v1/config > /tmp/feedback-put.json
+grep -q '"status":"ok"' /tmp/feedback-put.json || { echo "FAIL: feedback phase config PUT"; cat /tmp/feedback-put.json; exit 1; }
+sleep 3
+curl -s -X DELETE "$API/api/v1/mute?camera=front_door" > /dev/null || true
+n_before=$(wc -l < /tmp/webhook-posts.jsonl)
+python3 test/verify/publish_mqtt.py feedback
+wait_hook /tmp/webhook-posts.jsonl $((n_before + 12)) 60 || { echo "FAIL: feedback reviews did not all send"; exit 1; }
+# Ledger entries land after every channel settles, which can lag the
+# webhook post; wait until the noise report sees the twelve sent
+# reviews before marking, so marks snapshot real dimensions.
+fb_ready=0
+for i in $(seq 1 24); do
+  if curl -fsS "$API/api/v1/feedback/noise?window=14d" | python3 -c "
+import json,sys
+d = json.load(sys.stdin)
+g = [x for x in d['by_camera_label'] if x['camera'] == 'front_door' and x.get('label') == 'person']
+sys.exit(0 if g and g[0]['sent'] >= 12 else 1)
+"; then fb_ready=1; break; fi
+  sleep 5
+done
+[ "$fb_ready" = "1" ] || { echo "FAIL: feedback reviews never reached the ledger"; curl -fsS "$API/api/v1/feedback/noise?window=14d"; exit 1; }
+for i in 0 1 2 3 4 5 6 7 8; do
+  curl -fsS -X POST -H 'Content-Type: application/json' \
+    -d "{\"review_id\":\"rev-fb-$i\",\"verdict\":\"false_alarm\"}" \
+    $API/api/v1/feedback | grep -q '"verdict":"false_alarm"' || { echo "FAIL: mark rev-fb-$i"; exit 1; }
+done
+echo "console marking ok"
+curl -fsS "$API/api/v1/feedback/noise?window=14d" > /tmp/feedback-noise.json
+python3 - <<'PYEOF'
+import json
+d = json.load(open('/tmp/feedback-noise.json'))
+assert d["enabled"] is True and d["sent"] >= 12 and d["marked"] >= 9, d
+assert 0 < d["coverage"] <= 1, d
+groups = [g for g in d["by_camera_label"] if g["camera"] == "front_door" and g.get("label") == "person"]
+assert groups and groups[0]["false_alarm"] >= 9 and groups[0]["false_rate"] >= 0.7, groups
+print("noise report ok: sent", d["sent"], "marked", d["marked"], "coverage", round(d["coverage"], 2))
+PYEOF
+curl -fsS $API/api/v1/feedback/proposals > /tmp/feedback-proposals.json
+python3 - <<'PYEOF'
+import json
+d = json.load(open('/tmp/feedback-proposals.json'))
+cands = [p for p in d["proposals"] if p["camera"] == "front_door" and p.get("patch")]
+assert cands, d
+p = cands[0]
+assert p["kind"] in ("quiet_channel", "max_threat"), p
+assert p["evidence"]["false_alarm"] >= 9 and p["patch"]["rule"]["cameras"] == ["front_door"], p
+open('/tmp/feedback-proposal-id.txt', 'w').write(p["id"])
+print("proposal ok:", p["kind"], p["id"], "->", p["patch"]["rule"]["targets"])
+PYEOF
+PID=$(cat /tmp/feedback-proposal-id.txt)
+curl -fsS -X POST $API/api/v1/feedback/proposals/$PID/approve > /tmp/feedback-approve.json
+python3 - <<'PYEOF'
+import json
+d = json.load(open('/tmp/feedback-approve.json'))
+assert d["status"] == "ok" and d["backup"], d
+open('/tmp/feedback-backup.txt', 'w').write(d["backup"])
+print("approve ok, backup", d["backup"])
+PYEOF
+sleep 2
+curl -fsS $API/api/v1/config | python3 -c "
+import json,sys
+rules = json.load(sys.stdin)['config']['alerts']['routing']['rules']
+mine = [r for r in rules if r.get('cameras') == ['front_door'] and r.get('labels') == ['person']]
+assert mine, rules
+print('approved routing rule live ok:', mine[0])
+"
+if [ -n "${DATA_DIR:-}" ]; then
+  BNAME=$(cat /tmp/feedback-backup.txt)
+  test -f "$DATA_DIR/backups/$BNAME" || { echo "FAIL: approve backup $BNAME missing"; ls "$DATA_DIR/backups" || true; exit 1; }
+  test -f "$DATA_DIR/feedback.jsonl" || { echo "FAIL: feedback.jsonl missing from data dir"; exit 1; }
+  # The zip is container-owned 0600; read it back through the API.
+  curl -fsS "$API/api/v1/backups/download?name=$BNAME" -o /tmp/feedback-backup.zip
+  python3 - /tmp/feedback-backup.zip <<'PYEOF'
+import sys, zipfile
+names = zipfile.ZipFile(sys.argv[1]).namelist()
+assert "config.yml" in names, names
+for banned in ("feedback.jsonl", "proposals.json", "history.jsonl", "ack.json"):
+    assert banned not in names, (banned, names)
+print("approve backup contents ok:", names)
+PYEOF
+fi
+curl -fsS $API/api/v1/feedback/proposals | python3 -c "
+import json,sys
+pid = open('/tmp/feedback-proposal-id.txt').read().strip()
+ids = [p['id'] for p in json.load(sys.stdin)['proposals']]
+assert pid not in ids, ids
+print('proposal gone after approve ok')
+"
+code=$(curl -s -o /dev/null -w '%{http_code}' -X POST $API/api/v1/feedback/proposals/$PID/approve)
+[ "$code" = "409" ] || { echo "FAIL: stale approve returned $code, want 409"; exit 1; }
+echo "stale approve refused ok"
+for needle in 'loadFeedbackPage' 'fb.coverage' 'page-feedback' 'markFeedback' 'approveProposal' 'alerts.feedback.enabled' 'sbFeedbackBadge'; do
+  grep -qF "$needle" /tmp/ui.html || { echo "FAIL: served UI lacks $needle"; exit 1; }
+done
+echo "feedback loop phase ok"
+
+echo "== ask the notifications phase (27): v0.4.0 WS-C =="
+# Structured query over the ledger the feedback phase just filled:
+# facts + evidence, no GenAI involved. Then the manually triggered
+# GenAI answer against the mock chat, then ask_genai_enabled=false
+# degrading to structured + genai_error=disabled.
+curl -fsS $API/api/v1/config | python3 -c "
+import json,sys
+g = json.load(sys.stdin)['config']['alerts']['general']
+assert g.get('ask_genai_enabled') is True, g
+print('ask_genai_enabled default ok')
+"
+curl -fsS -X POST -H 'Content-Type: application/json' \
+  -d '{"question":"front_door 发了多少？","filters":{"camera":"front_door"}}' \
+  $API/api/v1/ask > /tmp/ask-structured.json
+python3 - <<'PYEOF'
+import json
+d = json.load(open('/tmp/ask-structured.json'))
+assert d["source"] == "structured" and not d.get("answer") and not d.get("genai_error"), d
+assert d["entry_count"] >= 12 and len(d["entries"]) >= 12, d["entry_count"]
+assert d["facts"]["sent"] >= 12 and d["facts"]["by_camera"].get("front_door", 0) >= 12, d["facts"]
+assert d["facts"]["feedback_false_alarm"] >= 9, d["facts"]
+assert d["genai_available"] is True, d
+print("ask structured ok: entries", d["entry_count"], "sent", d["facts"]["sent"])
+PYEOF
+curl -fsS -X POST -H 'Content-Type: application/json' \
+  -d '{"question":"昨晚 front_door 为什么有几条没发？","filters":{"camera":"front_door"},"use_genai":true,"lang":"zh"}' \
+  $API/api/v1/ask > /tmp/ask-genai.json
+python3 - <<'PYEOF'
+import json
+d = json.load(open('/tmp/ask-genai.json'))
+assert d["source"] == "genai" and "MOCK-ASK-ANSWER" in d["answer"], d
+assert d["entry_count"] >= 12 and d["facts"]["sent"] >= 12, d
+print("ask genai ok:", d["answer"])
+PYEOF
+code=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' \
+  -d '{"filters":{"decision":"bogus"}}' $API/api/v1/ask)
+[ "$code" = "422" ] || { echo "FAIL: bogus ask decision returned $code"; exit 1; }
+echo "ask validation ok"
+curl -fsS $API/api/v1/config > /tmp/config-got.json
+python3 - <<'PYEOF'
+import json
+c = json.load(open('/tmp/config-got.json'))["config"]
+c["alerts"]["general"]["ask_genai_enabled"] = False
+json.dump({"config": c}, open('/tmp/config-put.json', 'w'))
+PYEOF
+curl -fsS -X PUT -H 'Content-Type: application/json' --data @/tmp/config-put.json $API/api/v1/config | grep -q '"status":"ok"'
+sleep 3
+curl -fsS -X POST -H 'Content-Type: application/json' \
+  -d '{"question":"昨晚 front_door？","filters":{"camera":"front_door"},"use_genai":true}' \
+  $API/api/v1/ask | python3 -c "
+import json,sys
+d = json.load(sys.stdin)
+assert d['source'] == 'structured' and d['genai_error'] == 'disabled', d
+assert d['genai_available'] is False and d['facts']['sent'] >= 12, d
+print('ask disabled degradation ok')
+"
+# Restore the default for the restart checks that follow.
+curl -fsS $API/api/v1/config > /tmp/config-got.json
+python3 - <<'PYEOF'
+import json
+c = json.load(open('/tmp/config-got.json'))["config"]
+c["alerts"]["general"]["ask_genai_enabled"] = True
+json.dump({"config": c}, open('/tmp/config-put.json', 'w'))
+PYEOF
+curl -fsS -X PUT -H 'Content-Type: application/json' --data @/tmp/config-put.json $API/api/v1/config | grep -q '"status":"ok"'
+sleep 3
+for needle in 'runAsk' 'ask.title' 'ask.genaiBadge' 'ask.privacy' '/api/v1/ask' 'askPanel' 'alerts.general.ask_genai_enabled' 'updateAskGenAIBtn' 'locateAskEntry'; do
+  grep -qF "$needle" /tmp/ui.html || { echo "FAIL: served UI lacks $needle"; exit 1; }
+done
+echo "ask the notifications phase ok"
+
+
+echo "== signals + Frigate profile phase (28): v0.4.0 WS-D =="
+# Defaults: profiles on (display only), no signal rules = no signal
+# notifications. The mock Frigate serves /api/profiles.
+curl -fsS $API/api/v1/config | python3 -c "
+import json,sys
+a = json.load(sys.stdin)['config']['alerts']
+assert a['profiles']['enabled'] is True, a.get('profiles')
+sig = a.get('signals') or {}
+assert not sig.get('classification') and not sig.get('audio'), sig
+print('signals/profiles defaults ok')
+"
+curl -fsS $API/api/v1/frigate/profiles | python3 -c "
+import json,sys
+d = json.load(sys.stdin)
+assert d['source'] == 'api' and d['available'] == ['away','night'], d
+assert d['enabled'] is True and d['frigate_minor_version'] == 18, d
+print('profiles list ok:', d['available'])
+"
+# Retained profile/state seeds the card; first sighting is not a
+# ledger change. Switching publishes profile/set (probe listens),
+# the state echo then records kind=system with source=local.
+python3 test/verify/publish_mqtt.py profile-state-none
+sleep 2
+curl -fsS $API/api/v1/frigate/profiles | python3 -c "
+import json,sys
+d = json.load(sys.stdin)
+assert d['known'] is True and d['active'] == 'none', d
+print('profile state seed ok')
+"
+python3 test/verify/mqtt_probe.py sub frigate/profile/set 15 > /tmp/profile-set.txt &
+PROBE_PID=$!
+sleep 1
+curl -fsS -X POST -H 'Content-Type: application/json' -d '{"name":"away"}' \
+  $API/api/v1/frigate/profile | grep -q '"status":"ok"'
+wait $PROBE_PID
+[ "$(cat /tmp/profile-set.txt)" = "away" ] || { echo "FAIL: profile/set payload: $(cat /tmp/profile-set.txt)"; exit 1; }
+echo "profile/set publish ok"
+python3 test/verify/publish_mqtt.py profile-state-away
+sleep 2
+curl -fsS $API/api/v1/frigate/profiles | python3 -c "
+import json,sys
+d = json.load(sys.stdin)
+assert d['active'] == 'away' and d['known'] is True, d
+print('profile active after echo ok')
+"
+curl -fsS "$API/api/v1/history?kind=system" | python3 -c "
+import json,sys
+h = json.load(sys.stdin)['history']
+mine = [e for e in h if (e.get('reason_args') or {}).get('profile') == 'away']
+assert mine and mine[0]['reason_args']['source'] == 'local', h[:3]
+assert mine[0]['reason_args']['previous_profile'] == 'none', mine[0]
+print('profile change ledger ok')
+"
+code=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"name":"bad/name"}' $API/api/v1/frigate/profile)
+[ "$code" = "422" ] || { echo "FAIL: bad profile name returned $code"; exit 1; }
+echo "profile name validation ok"
+# Signal rules + a sublabel routing rule for the D4 follow-up.
+curl -fsS $API/api/v1/config > /tmp/config-got.json
+python3 - <<'PYEOF'
+import json
+c = json.load(open('/tmp/config-got.json'))["config"]
+c["alerts"]["signals"] = {
+    "classification": [{"camera": "front_door", "model": "gate",
+                        "states": ["open"], "cooldown_seconds": 0,
+                        "targets": [{"provider": "webhook", "index": 0}]}],
+    "audio": [{"types": ["smoke_alarm"], "cooldown_seconds": 0,
+               "targets": [{"provider": "webhook", "index": 0}]}],
+}
+# Earlier phases left strict routing (no_match=none, phase 22) and an
+# approved feedback proposal rule narrowing front_door/person to a
+# quiet channel (phase 26); reset routing so the signal review
+# notifies the webhook and the face follow-up has a parent entry.
+c["alerts"]["routing"] = {"no_match": "all", "rules": [
+    {"name": "family", "sublabels": ["alice"],
+     "targets": [{"provider": "webhook", "index": 0}]}]}
+json.dump({"config": c}, open('/tmp/config-put.json', 'w'))
+PYEOF
+curl -fsS -X PUT -H 'Content-Type: application/json' --data @/tmp/config-put.json $API/api/v1/config | grep -q '"status":"ok"'
+sleep 3
+n_before=$(wc -l < /tmp/webhook-posts.jsonl)
+python3 test/verify/publish_mqtt.py classification-closed
+sleep 2
+python3 test/verify/publish_mqtt.py classification-open
+wait_hook /tmp/webhook-posts.jsonl $((n_before + 1)) 30 || { echo "FAIL: no webhook post for classification signal"; exit 1; }
+python3 test/verify/publish_mqtt.py classification-open
+python3 test/verify/publish_mqtt.py audio-speech-on
+sleep 2
+n=$(wc -l < /tmp/webhook-posts.jsonl)
+[ "$n" -eq $((n_before + 1)) ] || { echo "FAIL: repeat/unlisted signal notified ($n_before -> $n)"; exit 1; }
+echo "classification edge + state filter ok"
+python3 test/verify/publish_mqtt.py audio-smoke-on
+wait_hook /tmp/webhook-posts.jsonl $((n_before + 2)) 30 || { echo "FAIL: no webhook post for audio signal"; exit 1; }
+python3 test/verify/publish_mqtt.py audio-smoke-on
+sleep 2
+n=$(wc -l < /tmp/webhook-posts.jsonl)
+[ "$n" -eq $((n_before + 2)) ] || { echo "FAIL: audio level repeat notified ($n_before -> $n)"; exit 1; }
+python3 test/verify/publish_mqtt.py audio-smoke-off
+python3 test/verify/publish_mqtt.py audio-smoke-on
+wait_hook /tmp/webhook-posts.jsonl $((n_before + 3)) 30 || { echo "FAIL: no webhook post for audio re-edge"; exit 1; }
+echo "audio ON edge ok"
+curl -fsS "$API/api/v1/history?kind=signal" | python3 -c "
+import json,sys
+h = json.load(sys.stdin)['history']
+assert len(h) == 3, [(e.get('detail'), e.get('decision')) for e in h]
+assert all(e['decision'] == 'sent' for e in h), h
+print('signal ledger entries ok:', len(h))
+"
+curl -fsS $API/api/v1/frigate/profiles | python3 -c "
+import json,sys
+d = json.load(sys.stdin)
+states = {(s['camera'], s['model']): s['state'] for s in d['classification_states']}
+assert states.get(('front_door','gate')) == 'open', d
+print('classification state table ok:', states)
+"
+# D4: face recognition after the alert writes back onto the entry
+# and follows up once through the sublabel rule.
+n_before=$(wc -l < /tmp/webhook-posts.jsonl)
+python3 test/verify/publish_mqtt.py signal-review
+wait_hook /tmp/webhook-posts.jsonl $((n_before + 1)) 30 || { echo "FAIL: no webhook post for signal review"; exit 1; }
+# The parent alert entry must exist before the face update so the
+# write-back and parent_id link have something to attach to.
+for i in $(seq 1 30); do
+  if curl -fsS "$API/api/v1/history?limit=50" | python3 -c "
+import json,sys
+h = json.load(sys.stdin)['history']
+sys.exit(0 if any(e.get('event_id') == 'evt-sig-1' and e.get('kind') == 'alert' for e in h) else 1)
+"; then break; fi
+  if [ "$i" = 30 ]; then
+    echo "FAIL: no parent alert entry for evt-sig-1; recent entries:"
+    curl -fsS "$API/api/v1/history?limit=10" | python3 -c "
+import json,sys
+for e in json.load(sys.stdin)['history']:
+    print(e.get('time'), e.get('kind'), e.get('event_id'), e.get('review_id'), e.get('camera'), e.get('decision'))
+"
+    exit 1
+  fi
+  sleep 1
+done
+echo "signal review parent entry ok"
+python3 test/verify/publish_mqtt.py tracked-face
+wait_hook /tmp/webhook-posts.jsonl $((n_before + 2)) 30 || { echo "FAIL: no webhook post for face follow-up"; exit 1; }
+python3 test/verify/publish_mqtt.py tracked-face
+sleep 2
+n=$(wc -l < /tmp/webhook-posts.jsonl)
+[ "$n" -eq $((n_before + 2)) ] || { echo "FAIL: duplicate face follow-up ($n_before -> $n)"; exit 1; }
+curl -fsS "$API/api/v1/history?limit=50" | python3 -c "
+import json,sys
+h = json.load(sys.stdin)['history']
+parent = [e for e in h if e.get('event_id') == 'evt-sig-1' and e.get('kind') == 'alert']
+assert parent, h[:5]
+sigs = parent[0].get('signals') or []
+assert len(sigs) == 1 and sigs[0]['type'] == 'face' and sigs[0]['value'] == 'alice', parent[0]
+follow = [e for e in h if e.get('kind') == 'signal' and (e.get('reason_args') or {}).get('value') == 'alice']
+assert len(follow) == 1 and follow[0].get('parent_id') == parent[0]['id'], follow
+print('tracked-object write-back + follow-up ok')
+"
+# Scene binding: activation publishes the bound profile; the scene
+# reads active only once the profile echo matches.
+curl -fsS -X POST -H 'Content-Type: application/json' \
+  -d '{"name":"夜间信号","slug":"verify_night_profile","actions":[{"slug":"global","on":true}],"frigate_profile":"night"}' \
+  $API/api/v1/controls/scenes | python3 -c "
+import json,sys
+sc = json.load(sys.stdin)
+assert sc['frigate_profile'] == 'night' and sc['active'] is False, sc
+print('scene profile binding created ok')
+"
+python3 test/verify/mqtt_probe.py sub frigate/profile/set 15 > /tmp/profile-set.txt &
+PROBE_PID=$!
+sleep 1
+curl -fsS -X POST -H 'Content-Type: application/json' -d '{"source":"控制台"}' \
+  $API/api/v1/controls/scenes/verify_night_profile/activate > /dev/null
+wait $PROBE_PID
+[ "$(cat /tmp/profile-set.txt)" = "night" ] || { echo "FAIL: scene profile/set payload: $(cat /tmp/profile-set.txt)"; exit 1; }
+echo "scene activation profile publish ok"
+python3 test/verify/publish_mqtt.py profile-state-night
+sleep 2
+curl -fsS $API/api/v1/controls/scenes | python3 -c "
+import json,sys
+scenes = {s['slug']: s for s in json.load(sys.stdin)['scenes']}
+sc = scenes['verify_night_profile']
+assert sc['active'] is True and sc['frigate_profile'] == 'night', sc
+print('scene reflective active with profile ok')
+"
+for needle in 'renderProfileCard' 'ctrlProfileSwitch' 'prof.toggleWarn' 'prof.sceneBind' 'signalsHtml' 'addSignalRule' 'alerts.signals' 'alerts.profiles.enabled' 'include_transcription' 'hist.kind.signal' '/api/v1/frigate/profiles'; do
+  grep -qF "$needle" /tmp/ui.html || { echo "FAIL: served UI lacks $needle"; exit 1; }
+done
+echo "signals + profile phase ok"
+
 echo "ALL CHECKS PASSED"

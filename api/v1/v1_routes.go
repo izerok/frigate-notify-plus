@@ -159,6 +159,92 @@ func Registerv1Routes(api huma.API) {
 		Tags:        []string{"Status"},
 	}, GetHistory)
 
+	// POST /feedback
+	huma.Register(api, huma.Operation{
+		OperationID:   "post-feedback",
+		Method:        http.MethodPost,
+		Path:          V1_PREFIX + "/feedback",
+		Summary:       V1_PREFIX + "/feedback",
+		Description:   "Mark one review useful / false_alarm from the console (empty verdict revokes); independent of ack",
+		Tags:          []string{"Control"},
+		DefaultStatus: http.StatusOK,
+	}, PostFeedback)
+
+	// GET /feedback/noise
+	huma.Register(api, huma.Operation{
+		OperationID: "get-feedback-noise",
+		Method:      http.MethodGet,
+		Path:        V1_PREFIX + "/feedback/noise",
+		Summary:     V1_PREFIX + "/feedback/noise",
+		Description: "Noise report over a trailing window: sent/marked/false-alarm by camera x label, camera x zone and hour, with marking coverage",
+		Tags:        []string{"Status"},
+	}, GetFeedbackNoise)
+
+	// GET /feedback/proposals
+	huma.Register(api, huma.Operation{
+		OperationID: "get-feedback-proposals",
+		Method:      http.MethodGet,
+		Path:        V1_PREFIX + "/feedback/proposals",
+		Summary:     V1_PREFIX + "/feedback/proposals",
+		Description: "Deterministic rule proposals from the noise report (suggestions only; never applied without human approval)",
+		Tags:        []string{"Status"},
+	}, GetFeedbackProposals)
+
+	// POST /feedback/proposals/{id}/approve
+	huma.Register(api, huma.Operation{
+		OperationID:   "post-feedback-proposal-approve",
+		Method:        http.MethodPost,
+		Path:          V1_PREFIX + "/feedback/proposals/{id}/approve",
+		Summary:       V1_PREFIX + "/feedback/proposals/{id}/approve",
+		Description:   "Human-approved proposal application: recompute-validate, back up, reload, verify, roll back on failure",
+		Tags:          []string{"Control"},
+		DefaultStatus: http.StatusOK,
+	}, PostProposalApprove)
+
+	// POST /feedback/proposals/{id}/dismiss
+	huma.Register(api, huma.Operation{
+		OperationID:   "post-feedback-proposal-dismiss",
+		Method:        http.MethodPost,
+		Path:          V1_PREFIX + "/feedback/proposals/{id}/dismiss",
+		Summary:       V1_PREFIX + "/feedback/proposals/{id}/dismiss",
+		Description:   "Dismiss one proposal for 30 days",
+		Tags:          []string{"Control"},
+		DefaultStatus: http.StatusOK,
+	}, PostProposalDismiss)
+
+	// POST /ask
+	huma.Register(api, huma.Operation{
+		OperationID:   "post-ask",
+		Method:        http.MethodPost,
+		Path:          V1_PREFIX + "/ask",
+		Summary:       V1_PREFIX + "/ask",
+		Description:   "Ask the notifications: structured ledger query (facts + evidence entries, always available) with an optional manually triggered GenAI answer grounded in the matched entries; GenAI failures degrade to the structured result with a genai_error code, GenAI mode rate-limited per IP",
+		Tags:          []string{"Status"},
+		DefaultStatus: http.StatusOK,
+		Middlewares:   huma.Middlewares{askIPMiddleware},
+	}, PostAsk)
+
+	// GET /frigate/profiles
+	huma.Register(api, huma.Operation{
+		OperationID: "get-frigate-profiles",
+		Method:      http.MethodGet,
+		Path:        V1_PREFIX + "/frigate/profiles",
+		Summary:     V1_PREFIX + "/frigate/profiles",
+		Description: "Frigate profile state: active profile from the retained MQTT profile/state topic, available list from Frigate /api/profiles (manual-entry degradation), unsupported on Frigate < 0.18, plus tracked classification states",
+		Tags:        []string{"Status"},
+	}, GetFrigateProfiles)
+
+	// POST /frigate/profile
+	huma.Register(api, huma.Operation{
+		OperationID:   "post-frigate-profile",
+		Method:        http.MethodPost,
+		Path:          V1_PREFIX + "/frigate/profile",
+		Summary:       V1_PREFIX + "/frigate/profile",
+		Description:   "Switch the Frigate profile by publishing {name} (or none) to the MQTT profile/set topic; switching clears Frigate runtime toggle overrides",
+		Tags:          []string{"Control"},
+		DefaultStatus: http.StatusOK,
+	}, PostFrigateProfile)
+
 	// GET /ledger/summary
 	huma.Register(api, huma.Operation{
 		OperationID: "get-ledger-summary",

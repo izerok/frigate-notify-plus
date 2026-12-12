@@ -99,6 +99,16 @@ func (c *Config) validate(offline bool) []string {
 		validationErrors = append(validationErrors, results...)
 	}
 
+	// Validate feedback-loop settings
+	if results := c.validateFeedback(); len(results) > 0 {
+		validationErrors = append(validationErrors, results...)
+	}
+
+	// Validate signal rules (classification/audio)
+	if results := c.validateSignals(); len(results) > 0 {
+		validationErrors = append(validationErrors, results...)
+	}
+
 	// Validate routing rules & threat-priority mapping
 	if results := c.validateRouting(); len(results) > 0 {
 		validationErrors = append(validationErrors, results...)
@@ -673,6 +683,43 @@ func (c *Config) normalizePointerDefaults() {
 	if c.Alerts.Controls.HomekitEnabled == nil {
 		c.Alerts.Controls.HomekitEnabled = models.BoolPtr(true)
 	}
+	if c.Alerts.General.AskGenAIEnabled == nil {
+		c.Alerts.General.AskGenAIEnabled = models.BoolPtr(true)
+	}
+	if c.Alerts.Feedback.Enabled == nil {
+		c.Alerts.Feedback.Enabled = models.BoolPtr(true)
+	}
+	if c.Alerts.Profiles.Enabled == nil {
+		c.Alerts.Profiles.Enabled = models.BoolPtr(true)
+	}
+	for i := range c.Alerts.Signals.Classification {
+		rule := &c.Alerts.Signals.Classification[i]
+		if rule.CooldownSeconds == nil {
+			rule.CooldownSeconds = models.IntPtr(0)
+		}
+		for j := range rule.Targets {
+			if rule.Targets[j].Index == nil {
+				rule.Targets[j].Index = models.IntPtr(-1)
+			}
+		}
+	}
+	for i := range c.Alerts.Signals.Audio {
+		rule := &c.Alerts.Signals.Audio[i]
+		if rule.CooldownSeconds == nil {
+			rule.CooldownSeconds = models.IntPtr(300)
+		}
+		for j := range rule.Targets {
+			if rule.Targets[j].Index == nil {
+				rule.Targets[j].Index = models.IntPtr(-1)
+			}
+		}
+	}
+	if c.Alerts.Feedback.MinSamples == nil {
+		c.Alerts.Feedback.MinSamples = models.IntPtr(5)
+	}
+	if c.Alerts.Feedback.WindowDays == nil {
+		c.Alerts.Feedback.WindowDays = models.IntPtr(14)
+	}
 	for i := range c.Alerts.General.GenAI.Schedules {
 		s := &c.Alerts.General.GenAI.Schedules[i]
 		if s.Enabled == nil {
@@ -680,6 +727,9 @@ func (c *Config) normalizePointerDefaults() {
 		}
 		if s.IncludeLedger == nil {
 			s.IncludeLedger = models.BoolPtr(true)
+		}
+		if s.IncludeTranscription == nil {
+			s.IncludeTranscription = models.BoolPtr(false)
 		}
 		if s.Fallback == "" {
 			s.Fallback = "stats"
@@ -1687,6 +1737,7 @@ func (c *Config) validateActions() []string {
 		models.ActionAck: true, models.ActionSnooze: true,
 		models.ActionSilence: true, models.ActionSilenceMorning: true,
 		models.ActionSilenceAll: true, models.ActionRestore: true,
+		models.ActionUseful: true, models.ActionFalseAlarm: true,
 	}
 	checkButtons := func(path string, buttons []string, max int) {
 		if len(buttons) > max {
@@ -1695,7 +1746,7 @@ func (c *Config) validateActions() []string {
 		seen := map[string]bool{}
 		for _, b := range buttons {
 			if !valid[b] {
-				errs = append(errs, fmt.Sprintf("%s: unknown action button %q (ack, snooze, silence, silence_morning, silence_all, restore)", path, b))
+				errs = append(errs, fmt.Sprintf("%s: unknown action button %q (ack, snooze, silence, silence_morning, silence_all, restore, useful, false_alarm)", path, b))
 			}
 			if seen[b] {
 				errs = append(errs, fmt.Sprintf("%s: duplicate action button %q", path, b))
@@ -1716,6 +1767,78 @@ func (c *Config) validateActions() []string {
 		if p.AckAction != "" && p.AckAction != "update" && p.AckAction != "delete" {
 			errs = append(errs, fmt.Sprintf("alerts.bark.%d.ack_action: must be 'update' or 'delete'", i))
 		}
+	}
+	return errs
+}
+
+// validateFeedback checks alerts.feedback (v0.4.0 WS-B). The fields are
+// normalized to their defaults before this runs, so only explicit
+// out-of-range values land here.
+// validateSignals checks alerts.signals (v0.4.0 WS-D2/D3). Empty
+// lists are the default and always valid; a rule that can never
+// match (no model, a wildcard in a name, an out-of-range target) is
+// rejected at save time instead of silently never firing.
+func (c *Config) validateSignals() []string {
+	var errs []string
+	checkTargets := func(path string, targets []models.RoutingTarget) {
+		for j, target := range targets {
+			count, ok := providerProfileCount(c, target.Provider)
+			if !ok {
+				errs = append(errs, fmt.Sprintf("%s.targets.%d.provider: unknown provider %q in target", path, j, target.Provider))
+				continue
+			}
+			if idx := models.DerefInt(target.Index, -1); idx < -1 || idx >= count {
+				errs = append(errs, fmt.Sprintf("%s.targets.%d.index: target provider %q index %d is out of range (profiles: %d, use -1 for all profiles)", path, j, target.Provider, idx, count))
+			}
+		}
+	}
+	for i, rule := range c.Alerts.Signals.Classification {
+		path := fmt.Sprintf("alerts.signals.classification.%d", i)
+		if rule.Model == "" {
+			errs = append(errs, path+".model: classification model must not be empty")
+		} else if strings.ContainsAny(rule.Model, "/+#") {
+			errs = append(errs, fmt.Sprintf("%s.model: model %q must be a single topic segment (no /, + or #)", path, rule.Model))
+		}
+		if strings.ContainsAny(rule.Camera, "/+#") {
+			errs = append(errs, fmt.Sprintf("%s.camera: camera %q must be a single topic segment (no /, + or #)", path, rule.Camera))
+		}
+		for j, state := range rule.States {
+			if strings.TrimSpace(state) == "" {
+				errs = append(errs, fmt.Sprintf("%s.states.%d: state must not be empty", path, j))
+			}
+		}
+		if n := rule.CooldownOrDefault(); n < 0 || n > 86400 {
+			errs = append(errs, path+".cooldown_seconds: must be between 0 and 86400")
+		}
+		checkTargets(path, rule.Targets)
+	}
+	for i, rule := range c.Alerts.Signals.Audio {
+		path := fmt.Sprintf("alerts.signals.audio.%d", i)
+		if strings.ContainsAny(rule.Camera, "/+#") {
+			errs = append(errs, fmt.Sprintf("%s.camera: camera %q must be a single topic segment (no /, + or #)", path, rule.Camera))
+		}
+		for j, typ := range rule.Types {
+			if typ == "" || strings.ContainsAny(typ, "/+#") {
+				errs = append(errs, fmt.Sprintf("%s.types.%d: audio type %q must be a single topic segment (no /, + or #)", path, j, typ))
+			} else if typ == "dBFS" || typ == "rms" || typ == "transcription" || typ == "all" {
+				errs = append(errs, fmt.Sprintf("%s.types.%d: %q is not an audio event type (numeric stream, aggregate or transcription)", path, j, typ))
+			}
+		}
+		if n := rule.CooldownOrDefault(); n < 0 || n > 86400 {
+			errs = append(errs, path+".cooldown_seconds: must be between 0 and 86400")
+		}
+		checkTargets(path, rule.Targets)
+	}
+	return errs
+}
+
+func (c *Config) validateFeedback() []string {
+	var errs []string
+	if n := c.Alerts.Feedback.FeedbackMinSamples(); n < 1 || n > 100 {
+		errs = append(errs, "alerts.feedback.min_samples: must be between 1 and 100")
+	}
+	if n := c.Alerts.Feedback.FeedbackWindowDays(); n < 7 || n > 90 {
+		errs = append(errs, "alerts.feedback.window_days: must be between 7 and 90")
 	}
 	return errs
 }

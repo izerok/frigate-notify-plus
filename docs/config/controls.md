@@ -196,6 +196,15 @@ Member flips record `last_command_source` as 场景. An action referencing a
 deleted switch keeps the scene from ever reading active and is skipped
 (logged) on activation, so the dangling reference stays visible to fix.
 
+A scene can also bind a **Frigate profile** (`frigate_profile`, set in
+the scene form; Frigate 0.18+): activation publishes it to
+`frigate/profile/set` (`none` deactivates, empty leaves the profile
+untouched), and the reflective state then also requires the active
+profile to match — the scene reads OFF until Frigate's retained
+`profile/state` echo lands. Scene schedules thereby double as profile
+schedules. Switching a profile clears Frigate's runtime toggle
+overrides; the console profile card says so next to the buttons.
+
 ## Motion sensors
 
 Each camera can opt in to a motion sensor (console: the **移动传感器**

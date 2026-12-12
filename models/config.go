@@ -79,10 +79,62 @@ type Alerts struct {
 	SMTP         []SMTP         `koanf:"smtp" yaml:"smtp,omitempty" json:"smtp,omitempty" doc:"SMTP notification settings"`
 	Telegram     []Telegram     `koanf:"telegram" yaml:"telegram,omitempty" json:"telegram,omitempty" doc:"Telegram notification settings"`
 	Webhook      []Webhook      `koanf:"webhook" yaml:"webhook,omitempty" json:"webhook,omitempty" doc:"Webhook notification settings"`
-	Actions      ActionsConfig  `koanf:"actions" yaml:"actions,omitempty" json:"actions,omitempty" doc:"Notification action buttons (acknowledge / snooze / silence) and the callback address phones use to reach this console"`
+	Actions      ActionsConfig  `koanf:"actions" yaml:"actions,omitempty" json:"actions,omitempty" doc:"Notification action buttons (acknowledge / snooze / silence / useful / false alarm) and the callback address phones use to reach this console"`
+	Feedback     FeedbackConfig `koanf:"feedback" yaml:"feedback,omitempty" json:"feedback,omitempty" doc:"Feedback loop: useful/false-alarm marking, the noise report and human-approved rule proposals (never applied automatically)"`
 	Routing      Routing        `koanf:"routing" yaml:"routing,omitempty" json:"routing,omitempty" doc:"Routing rules that narrow an alert to selected providers; with no rules, or no matching rule, every eligible provider receives the alert"`
 	Controls     ControlsConfig `koanf:"controls" yaml:"controls,omitempty" json:"controls,omitempty" doc:"Control-switch transports: generic MQTT publishing and the built-in HomeKit bridge"`
+	Profiles     ProfilesConfig `koanf:"profiles" yaml:"profiles,omitempty" json:"profiles,omitempty" doc:"Frigate profile (0.18+) state display and manual switching over MQTT; switching is always an explicit console/scene action"`
+	Signals      SignalsConfig  `koanf:"signals" yaml:"signals,omitempty" json:"signals,omitempty" doc:"State-classification and audio signal notification rules; empty (the default) means no signal notifications"`
 }
+
+// ProfilesConfig gates the Frigate profile card (v0.4.0 WS-D1).
+// Pointer: nil means absent and reads as true. Enabled only turns on
+// state display (the retained {prefix}/profile/state subscription)
+// and allows the explicit switch actions; nothing switches by itself.
+type ProfilesConfig struct {
+	Enabled *bool `koanf:"enabled" yaml:"enabled,omitempty" json:"enabled,omitempty" doc:"Show the active Frigate profile and allow switching it from the console/scenes (Frigate 0.18+; switching clears Frigate runtime toggle overrides)" default:"true"`
+}
+
+// ProfilesEnabled reports whether profile display/control is on.
+func (p ProfilesConfig) ProfilesEnabled() bool { return DerefBool(p.Enabled, true) }
+
+// SignalsConfig holds the signal notification rules (v0.4.0 WS-D2/D3).
+// Both lists default empty, which is exactly the pre-0.4.0 behaviour:
+// classification states are tracked in memory for the console only and
+// audio events are ignored.
+type SignalsConfig struct {
+	Classification []ClassificationSignalRule `koanf:"classification" yaml:"classification,omitempty" json:"classification,omitempty" doc:"Notify when a Frigate state-classification model changes state ({prefix}/<camera>/classification/<model>)"`
+	Audio          []AudioSignalRule          `koanf:"audio" yaml:"audio,omitempty" json:"audio,omitempty" doc:"Notify on Frigate audio events ({prefix}/<camera>/audio/<type> ON edge, e.g. smoke_alarm, glass_break, scream)"`
+}
+
+// ClassificationSignalRule notifies when one state-classification model
+// enters one of States (empty = any change). Camera empty matches all
+// cameras. Targets empty sends to every enabled provider.
+type ClassificationSignalRule struct {
+	Camera          string          `koanf:"camera" yaml:"camera,omitempty" json:"camera,omitempty" doc:"Camera this rule applies to; empty matches all cameras"`
+	Model           string          `koanf:"model" yaml:"model,omitempty" json:"model,omitempty" doc:"State-classification model name as configured in Frigate (the last topic segment)"`
+	States          []string        `koanf:"states" yaml:"states,omitempty" json:"states,omitempty" doc:"States that notify; empty notifies on any change"`
+	CooldownSeconds *int            `koanf:"cooldown_seconds" yaml:"cooldown_seconds,omitempty" json:"cooldown_seconds,omitempty" doc:"Minimum seconds between notifications from this rule for the same camera/model (0-86400)" minimum:"0" maximum:"86400" default:"0"`
+	Targets         []RoutingTarget `koanf:"targets" yaml:"targets,omitempty" json:"targets,omitempty" doc:"Provider profiles that receive this signal; empty sends to every enabled provider"`
+}
+
+// CooldownOrDefault reports the rule cooldown in seconds.
+func (r ClassificationSignalRule) CooldownOrDefault() int { return DerefInt(r.CooldownSeconds, 0) }
+
+// AudioSignalRule notifies on the ON edge of the listed audio types.
+// Camera empty matches all cameras; Types empty matches every audio
+// type (the dBFS/rms/transcription streams and the "all" aggregate are
+// never signal types). Targets empty sends to every enabled provider.
+type AudioSignalRule struct {
+	Camera          string          `koanf:"camera" yaml:"camera,omitempty" json:"camera,omitempty" doc:"Camera this rule applies to; empty matches all cameras"`
+	Types           []string        `koanf:"types" yaml:"types,omitempty" json:"types,omitempty" doc:"Audio types that notify, e.g. smoke_alarm, glass_break, scream; empty matches all types"`
+	CooldownSeconds *int            `koanf:"cooldown_seconds" yaml:"cooldown_seconds,omitempty" json:"cooldown_seconds,omitempty" doc:"Minimum seconds between notifications from this rule for the same camera/type (0-86400)" minimum:"0" maximum:"86400" default:"300"`
+	Targets         []RoutingTarget `koanf:"targets" yaml:"targets,omitempty" json:"targets,omitempty" doc:"Provider profiles that receive this signal; empty sends to every enabled provider"`
+}
+
+// CooldownOrDefault reports the rule cooldown in seconds (default 300:
+// audio is a level signal and would otherwise repeat while ON).
+func (r AudioSignalRule) CooldownOrDefault() int { return DerefInt(r.CooldownSeconds, 300) }
 
 // ControlsConfig holds the control-switch transports. Switch definitions
 // and states live in switches.json, not here; these settings only decide
@@ -116,7 +168,32 @@ const (
 	ActionSilenceMorning = "silence_morning"
 	ActionSilenceAll     = "silence_all"
 	ActionRestore        = "restore"
+	// Feedback verdicts (v0.4.0 WS-B): quality judgements, independent
+	// of ack (ack = handled, useful/false_alarm = was it worth sending).
+	ActionUseful     = "useful"
+	ActionFalseAlarm = "false_alarm"
 )
+
+// FeedbackConfig holds the feedback-loop settings (v0.4.0 WS-B).
+// Pointer fields (see models/pointers.go): nil means absent and reads
+// as the documented default; Validate normalizes nil to the default.
+// Enabled only gates recording + the report: the useful/false-alarm
+// buttons still appear solely on profiles that explicitly select them
+// in action_buttons, so turning this on changes no notification.
+type FeedbackConfig struct {
+	Enabled    *bool `koanf:"enabled" yaml:"enabled,omitempty" json:"enabled,omitempty" doc:"Record useful/false-alarm feedback and build the noise report with rule proposals (proposals are never applied without human approval)" default:"true"`
+	MinSamples *int  `koanf:"min_samples" yaml:"min_samples,omitempty" json:"min_samples,omitempty" doc:"Minimum marked notifications before a noise proposal may fire (1-100)" minimum:"1" maximum:"100" default:"5"`
+	WindowDays *int  `koanf:"window_days" yaml:"window_days,omitempty" json:"window_days,omitempty" doc:"Trailing window in days for the noise report and proposals (7-90)" minimum:"7" maximum:"90" default:"14"`
+}
+
+// FeedbackEnabled reports whether feedback recording/reporting is on.
+func (f FeedbackConfig) FeedbackEnabled() bool { return DerefBool(f.Enabled, true) }
+
+// FeedbackMinSamples reports the proposal sample floor.
+func (f FeedbackConfig) FeedbackMinSamples() int { return DerefInt(f.MinSamples, 5) }
+
+// FeedbackWindowDays reports the noise/proposal window in days.
+func (f FeedbackConfig) FeedbackWindowDays() int { return DerefInt(f.WindowDays, 14) }
 
 // MQTTEnabled reports whether switch state is published to MQTT.
 func (c ControlsConfig) MQTTEnabled() bool { return DerefBool(c.MqttEnabled, true) }
@@ -243,6 +320,13 @@ type General struct {
 	// check only reads the public releases feed (no user data) and
 	// never updates anything by itself; off means zero outbound calls.
 	UpdateCheckEnabled *bool `koanf:"update_check_enabled" yaml:"update_check_enabled,omitempty" json:"update_check_enabled,omitempty" doc:"Check GitHub releases for a newer version and show a console banner (never self-updates); unset means on" default:"true"`
+	// AskGenAIEnabled gates the console "ask the notifications" GenAI
+	// answer (v0.4.0 WS-C). Pointer: unset means on. The structured
+	// ledger query always works; this only controls whether the
+	// manually triggered GenAI answer may send ledger text to the
+	// GenAI provider configured in Frigate. Off hides the button and
+	// the API refuses the GenAI mode (structured results still return).
+	AskGenAIEnabled *bool `koanf:"ask_genai_enabled" yaml:"ask_genai_enabled,omitempty" json:"ask_genai_enabled,omitempty" doc:"Allow the console ask-the-notifications GenAI answer (manual click only; sends ledger text to Frigate's configured GenAI provider); unset means on" default:"true"`
 	// MetricsEnabled exposes GET /metrics (Prometheus text). Pointer:
 	// unset means off. When the console password is on, /metrics
 	// requires it too.
@@ -251,6 +335,10 @@ type General struct {
 
 // UpdateCheckOn reports whether the release check may run.
 func (g General) UpdateCheckOn() bool { return DerefBool(g.UpdateCheckEnabled, true) }
+
+// AskGenAIOn reports whether the ask-the-notifications GenAI answer
+// may run (structured queries are never gated by this).
+func (g General) AskGenAIOn() bool { return DerefBool(g.AskGenAIEnabled, true) }
 
 // MetricsOn reports whether /metrics is exposed.
 func (g General) MetricsOn() bool { return DerefBool(g.MetricsEnabled, false) }
@@ -328,7 +416,13 @@ type GenAISchedule struct {
 	// statistics digest for the window (then the event list when no
 	// counters exist), "list" sends the per-event list, "none" sends
 	// nothing. Empty means "stats".
-	Fallback string `koanf:"fallback" yaml:"fallback,omitempty" json:"fallback,omitempty" doc:"When GenAI fails: 'stats' (statistics digest, default), 'list' (per-event list) or 'none' (send nothing)" example:"stats"`
+	// IncludeTranscription (v0.4.0 WS-D3 stretch) merges captured
+	// audio-transcription lines from the window into the digest chat
+	// prompt. Pointer, default false: transcription is raw speech, so
+	// it is never pushed and only enters a digest on explicit opt-in.
+	// Lines are only captured at all while some schedule opts in.
+	IncludeTranscription *bool  `koanf:"include_transcription" yaml:"include_transcription,omitempty" json:"include_transcription,omitempty" doc:"Include captured audio-transcription lines in this digest prompt (raw speech text; default off, never pushed as-is)" default:"false"`
+	Fallback             string `koanf:"fallback" yaml:"fallback,omitempty" json:"fallback,omitempty" doc:"When GenAI fails: 'stats' (statistics digest, default), 'list' (per-event list) or 'none' (send nothing)" example:"stats"`
 }
 
 // StatsDigest configures the periodic notification statistics digest: a
@@ -461,7 +555,7 @@ type Gotify struct {
 	// ActionsEnabled attaches client::action buttons. They render only
 	// in the Gotify web UI >= 3.2.0; the Android app does not show them.
 	ActionsEnabled *bool    `koanf:"actions_enabled" yaml:"actions_enabled,omitempty" json:"actions_enabled,omitempty" doc:"Attach action buttons (acknowledge / silence). Visible only in the Gotify web UI >= 3.2.0, not in the Android app; needs alerts.actions.callback_base_url reachable from the browser."`
-	ActionButtons  []string `koanf:"action_buttons" yaml:"action_buttons,omitempty" json:"action_buttons,omitempty" doc:"Which action buttons to attach (ack, snooze, silence, silence_morning, silence_all, restore; at most 3). Empty means ack + silence + silence_morning."`
+	ActionButtons  []string `koanf:"action_buttons" yaml:"action_buttons,omitempty" json:"action_buttons,omitempty" doc:"Which action buttons to attach (ack, snooze, silence, silence_morning, silence_all, restore, useful, false_alarm; at most 3). Empty means ack + silence + silence_morning."`
 	Proxy          string   `koanf:"proxy" yaml:"proxy,omitempty" json:"proxy,omitempty" doc:"Per-profile proxy override: empty follows alerts.general.proxy, 'direct' forces a direct connection, or a proxy URL of its own."`
 }
 
@@ -493,7 +587,7 @@ type Ntfy struct {
 	// ActionsEnabled attaches up to 3 http action buttons, executed by
 	// the phone against alerts.actions.callback_base_url.
 	ActionsEnabled *bool               `koanf:"actions_enabled" yaml:"actions_enabled,omitempty" json:"actions_enabled,omitempty" doc:"Attach action buttons (acknowledge / silence) executed by the phone; needs alerts.actions.callback_base_url reachable from the phone (same LAN, VPN, or public HTTPS reverse proxy)."`
-	ActionButtons  []string            `koanf:"action_buttons" yaml:"action_buttons,omitempty" json:"action_buttons,omitempty" doc:"Which action buttons to attach (ack, snooze, silence, silence_morning, silence_all, restore; at most 3). Empty means ack + silence + silence_morning."`
+	ActionButtons  []string            `koanf:"action_buttons" yaml:"action_buttons,omitempty" json:"action_buttons,omitempty" doc:"Which action buttons to attach (ack, snooze, silence, silence_morning, silence_all, restore, useful, false_alarm; at most 3). Empty means ack + silence + silence_morning."`
 	Insecure       bool                `koanf:"ignoressl" yaml:"ignoressl,omitempty" json:"ignoressl,omitempty" doc:"Ignore TLS/SSL errors" default:"false"`
 	Headers        []map[string]string `koanf:"headers" yaml:"headers,omitempty" json:"headers,omitempty" doc:"HTTP headers to include with Ntfy notifications"`
 	Proxy          string              `koanf:"proxy" yaml:"proxy,omitempty" json:"proxy,omitempty" doc:"Per-profile proxy override: empty follows alerts.general.proxy, 'direct' forces a direct connection, or a proxy URL of its own."`
@@ -551,7 +645,7 @@ type Telegram struct {
 	ClipTranscodeTimeout     int      `koanf:"clip_transcode_timeout" yaml:"clip_transcode_timeout,omitempty" json:"clip_transcode_timeout,omitempty" doc:"Seconds to wait for ffmpeg before giving up on the clip" default:"120"`
 	ClipTranscodeVAAPIDevice string   `koanf:"clip_transcode_vaapi_device" yaml:"clip_transcode_vaapi_device,omitempty" json:"clip_transcode_vaapi_device,omitempty" doc:"VAAPI render device (e.g. /dev/dri/renderD128) to transcode on the GPU, falling back to software if it fails" default:""`
 	Proxy                    string   `koanf:"proxy" yaml:"proxy,omitempty" json:"proxy,omitempty" doc:"Per-profile proxy override: empty follows alerts.general.proxy, 'direct' forces a direct connection, or a proxy URL of its own."`
-	ActionButtons            []string `koanf:"action_buttons" yaml:"action_buttons,omitempty" json:"action_buttons,omitempty" doc:"Which action buttons to attach when buttons_enabled is on (ack, snooze, silence, silence_morning, silence_all, restore; at most 4). Empty keeps the classic silence / silence-until-morning / silence-all set."`
+	ActionButtons            []string `koanf:"action_buttons" yaml:"action_buttons,omitempty" json:"action_buttons,omitempty" doc:"Which action buttons to attach when buttons_enabled is on (ack, snooze, silence, silence_morning, silence_all, restore, useful, false_alarm; at most 4). Empty keeps the classic silence / silence-until-morning / silence-all set."`
 	ButtonsEnabled           bool     `koanf:"buttons_enabled" yaml:"buttons_enabled,omitempty" json:"buttons_enabled,omitempty" doc:"Attach inline silence buttons to notifications and receive button taps via getUpdates long polling. Enabling this takes over ALL updates for this bot token: the same bot cannot be used for updates anywhere else (Home Assistant, scripts, a webhook). Use a dedicated bot." default:"false"`
 }
 

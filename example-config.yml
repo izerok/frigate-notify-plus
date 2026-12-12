@@ -92,6 +92,10 @@ alerts:
     # update_check_enabled: true
     # Expose Prometheus metrics at /metrics (Default: false; 404 when off)
     # metrics_enabled: false
+    # Ask-the-notifications GenAI answer on the ledger page (manual
+    # click only; ledger text goes to Frigate's GenAI provider).
+    # Structured queries always work. (Default: true)
+    # ask_genai_enabled: true
     # Additional per-camera cooldowns in seconds; both cooldowns must elapse
     # Camera names must match Frigate configuration; omitted cameras default to 0
     camera_cooldown:
@@ -172,6 +176,32 @@ alerts:
   #     - name: "Delivery person at the door"
   #       triggers: [delivery_person]
   #       min_trigger_score: 0.7
+  #       targets:
+  #         - provider: telegram
+  #           index: -1
+
+  # Frigate profile display/switching (Frigate 0.18+, console controls
+  # page + scene binding). Display only until you click; switching
+  # clears Frigate runtime toggle overrides. (Default: true)
+  # profiles:
+  #   enabled: true
+
+  # Signal rules (optional, default none = no signal notifications):
+  # state-classification changes and audio events, through the instant
+  # funnel, recorded in the ledger as kind=signal. Empty targets send
+  # to every enabled channel.
+  # signals:
+  #   classification:
+  #     - camera: front_door    # empty = all cameras
+  #       model: gate
+  #       states: [open]        # empty = any change
+  #       cooldown_seconds: 0
+  #       targets:
+  #         - provider: telegram
+  #           index: 0
+  #   audio:
+  #     - types: [smoke_alarm, glass_break]   # empty = all types
+  #       cooldown_seconds: 300
   #       targets:
   #         - provider: telegram
   #           index: -1
