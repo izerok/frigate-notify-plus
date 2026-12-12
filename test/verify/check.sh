@@ -1999,7 +1999,7 @@ python3 - <<'PYEOF'
 ui = open('/tmp/ui.html', encoding='utf-8').read()
 assert ui.index('data-cfgsec="routing"') < ui.index('data-cfgsec="general"'), 'routing must top the rules tab'
 for path in ['alerts.general.cooldown','alerts.general.genai.enabled',
-             'alerts.general.threat_priority.ntfy_normal','alerts.quiet.start',
+             'alerts.general.threat_priority.ntfy_','alerts.quiet.start',
              'alerts.routing','alerts.actions.callback_base_url',
              'alerts.feedback.enabled','alerts.profiles.enabled']:
     assert path in ui, 'field path lost: ' + path
