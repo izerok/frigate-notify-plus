@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased (v0.4.0 in progress)
+
+### GenAI 摘要 2.0 GenAI digest 2.0 (WS-A)
+
+ - 定时摘要合并投递账本叙事：chat prompt 附确定性账本事实块（已发/部分失败/被抑制计数、抑制主因 Top 3、相机排行、威胁分布、确认数、渠道失败数；长窗口账本保留不足时改用小时统计桶并注明口径），默认提示词改为「发生了什么 / 通知情况」两段式，自定义提示词时事实块附在末尾。`genai.schedules[].include_ledger` 默认开（旧定时升级后摘要变丰富，可关回旧行为）。回退链定版 chat → summarize（有 concerns 时）→ 同窗口统计摘要 → 事件列表，`genai.schedules[].fallback` 可选 `stats`（默认）/`list`/`none`；每一档在账本条目 detail 与 `reason_args.digest_source` 标注来源，不假装是 GenAI 写的。控制台 schedule 卡新增账本叙事开关、回退档选择与「预览摘要」（`POST /api/v1/digest/preview`，真调 Frigate GenAI、不发送、30 秒缓存、来源徽标）。统计摘要补上抑制/失败主因一行（小时桶 ByReason 此前只记不用）。旧配置原样加载。
+ - Scheduled digests merge the delivery-ledger narrative: the chat prompt carries a deterministic ledger facts block (sent/partial/suppressed counts, top-3 suppression reasons, camera ranking, threat mix, acks, channel failures; hourly stats buckets with the basis named when ledger retention cannot cover the window), the default prompt is two-section (what happened / notification situation), and a custom prompt still gets the facts block appended. `genai.schedules[].include_ledger` defaults on (existing schedules get richer digests after upgrading; turn it off for the old behaviour). The fallback chain is chat -> summarize (concern windows) -> same-window stats digest -> event list, with `genai.schedules[].fallback` = `stats` (default) / `list` / `none`; every rung is labelled in the ledger entry detail and `reason_args.digest_source`, never masquerading as GenAI output. Schedule cards gain the ledger toggle, fallback picker and "Preview digest" (`POST /api/v1/digest/preview`, really calls Frigate GenAI, sends nothing, 30s cache, source badge). The stats digest gains a suppression/failure top-reasons line (the hourly buckets' ByReason was recorded but never aggregated). Old configs load unchanged.
+
 ## [v0.3.0](https://github.com/izerok/frigate-notify-plus/releases/tag/v0.3.0) - Dec 12 2026
 
 「可信与可操作」：通知为什么没发、发到哪了、点按钮能不能真生效，这一版都给得出可查的答案。旧配置原样加载；三处默认行为变化见「升级注意」。

@@ -392,13 +392,20 @@ func decisionForDeliveries(deliveries []Delivery) string {
 
 // LedgerSummary counts retained entries inside a trailing window by
 // decision and by suppression/failure reason, for the console chips.
+// The by_camera / by_threat / acked / channel_failures fields (v0.4.0
+// digest facts) are additive; threat keys are "0"/"1"/"2" for known
+// GenAI threat levels and "unknown" when routing never saw one.
 type LedgerSummary struct {
-	WindowSeconds int64          `json:"window_seconds"`
-	Total         int            `json:"total"`
-	ByDecision    map[string]int `json:"by_decision"`
-	ByReason      map[string]int `json:"by_reason"`
-	TopReasons    []ReasonCount  `json:"top_reasons"`
-	Retention     int            `json:"retention"`
+	WindowSeconds   int64          `json:"window_seconds"`
+	Total           int            `json:"total"`
+	ByDecision      map[string]int `json:"by_decision"`
+	ByReason        map[string]int `json:"by_reason"`
+	TopReasons      []ReasonCount  `json:"top_reasons"`
+	ByCamera        map[string]int `json:"by_camera"`
+	ByThreat        map[string]int `json:"by_threat"`
+	Acked           int            `json:"acked"`
+	ChannelFailures int            `json:"channel_failures"`
+	Retention       int            `json:"retention"`
 }
 
 // ReasonCount is one reason code with its occurrence count (coalesced
@@ -410,17 +417,38 @@ type ReasonCount struct {
 
 // SummarizeLedger aggregates the retained ledger over the trailing window.
 func SummarizeLedger(window time.Duration) LedgerSummary {
+	now := time.Now()
+	sum := summarizeLedgerRange(now.Add(-window), now)
+	sum.WindowSeconds = int64(window.Seconds())
+	return sum
+}
+
+// summarizeLedgerRange aggregates retained entries in [from, to].
+// Coalesced repeats count individually in the totals; acked and channel
+// failures count per entry (an ack or a failed delivery happens once,
+// however many repeats folded into the entry).
+func summarizeLedgerRange(from, to time.Time) LedgerSummary {
+	return summarizeLedgerRangeFiltered(from, to, nil)
+}
+
+// summarizeLedgerRangeFiltered is summarizeLedgerRange with an optional
+// entry filter (the digest facts exclude summary/test/action entries so
+// a digest never counts itself).
+func summarizeLedgerRangeFiltered(from, to time.Time, keep func(HistoryEntry) bool) LedgerSummary {
 	historyMu.Lock()
 	defer historyMu.Unlock()
 	sum := LedgerSummary{
-		WindowSeconds: int64(window.Seconds()),
-		ByDecision:    map[string]int{},
-		ByReason:      map[string]int{},
-		Retention:     historyRetention,
+		ByDecision: map[string]int{},
+		ByReason:   map[string]int{},
+		ByCamera:   map[string]int{},
+		ByThreat:   map[string]int{},
+		Retention:  historyRetention,
 	}
-	cutoff := time.Now().Add(-window)
 	for _, e := range historyEntries {
-		if e.Time.Before(cutoff) {
+		if e.Time.Before(from) || e.Time.After(to) {
+			continue
+		}
+		if keep != nil && !keep(e) {
 			continue
 		}
 		n := 1 + e.Coalesced
@@ -428,6 +456,22 @@ func SummarizeLedger(window time.Duration) LedgerSummary {
 		sum.ByDecision[DecisionOf(e)] += n
 		if e.ReasonCode != "" {
 			sum.ByReason[e.ReasonCode] += n
+		}
+		if e.Camera != "" {
+			sum.ByCamera[e.Camera] += n
+		}
+		if e.Routing != nil && e.Routing.ThreatKnown {
+			sum.ByThreat[fmt.Sprintf("%d", e.Routing.Threat)] += n
+		} else {
+			sum.ByThreat["unknown"] += n
+		}
+		if e.Acked {
+			sum.Acked++
+		}
+		for _, d := range e.Deliveries {
+			if d.Status == DeliveryFailed {
+				sum.ChannelFailures++
+			}
 		}
 	}
 	for reason, count := range sum.ByReason {

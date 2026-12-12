@@ -206,6 +206,10 @@ func TestRunGenAIScheduleDigest(t *testing.T) {
 	}))
 	t.Cleanup(frigate.Close)
 	posts := setupScheduleTest(t, frigate.URL)
+	// Pin the list rung: the default fallback is now the stats digest.
+	config.ConfigData.Alerts.General.GenAI.Schedules = []models.GenAISchedule{
+		{Enabled: models.BoolPtr(true), Time: "20:00", Window: "today", Fallback: "list", IncludeLedger: models.BoolPtr(false)},
+	}
 
 	p := runScheduleAndCollect(t, posts)
 

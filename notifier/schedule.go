@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -58,15 +59,16 @@ func scheduleWindowLabel(s models.GenAISchedule) string {
 // the schedule's targets (all enabled channels when targets is empty).
 // Unlike the idle activity summary, a scheduled digest reports even a quiet
 // period — a window with nothing suspicious still gets a "what happened"
-// digest. Returns an error when GenAI is off, Frigate fails, or the summary
-// is empty.
+// digest. Returns an error when GenAI is off, every fallback rung fails
+// (or fallback=none and GenAI failed), or the summary is empty. The
+// ledger entry records which rung produced the text (digest_source).
 func RunGenAISchedule(s models.GenAISchedule) error {
 	if !models.DerefBool(config.ConfigData.Alerts.General.GenAI.Enabled, true) {
 		return fmt.Errorf("GenAI is not enabled")
 	}
 	now := time.Now()
 	start, end := scheduleWindow(s, now)
-	summary, err := scheduleSummary(s, start, end)
+	summary, source, _, err := generateDigest(s, start, end)
 	if err != nil {
 		return err
 	}
@@ -74,52 +76,201 @@ func RunGenAISchedule(s models.GenAISchedule) error {
 		return fmt.Errorf("Frigate returned an empty summary")
 	}
 	label := "定时总结 " + scheduleWindowLabel(s)
-	dispatchSummary(summaryEvent(summary, start), s.Targets, label)
+	dispatchSummaryWithArgs(summaryEvent(summary, start), s.Targets, label,
+		map[string]string{"digest_source": source})
 	return nil
 }
 
-// scheduleSummary produces the digest text for the window. It asks
-// Frigate's GenAI chat (tool calling, the provider configured in Frigate)
-// to summarize the window, attaching the per-event list as context so a
-// small local model does not have to fetch it itself. The schedule's
-// configured prompt, when set, controls the wording. When the chat call
-// fails the digest falls back to Frigate's summarize endpoint (concern
-// windows) or the per-event list. A window with no reviews at all gets a
-// quiet-period line.
-func scheduleSummary(s models.GenAISchedule, start, end time.Time) (string, error) {
+// DigestPreview is one generated-but-not-sent digest for the console.
+type DigestPreview struct {
+	Text   string       `json:"text"`
+	Source string       `json:"source"`
+	Window string       `json:"window"`
+	From   time.Time    `json:"from"`
+	To     time.Time    `json:"to"`
+	Facts  *DigestFacts `json:"facts,omitempty"`
+	Cached bool         `json:"cached"`
+}
+
+// PreviewGenAIDigest runs the real generation chain for the schedule at
+// index without sending anything. It really calls Frigate's GenAI (the
+// console says so); repeats for the same schedule within
+// digestPreviewCacheTTL return the cached result so double-clicks do
+// not burn provider calls. The cache key includes the schedule fields,
+// so a config edit never serves a stale preview.
+func PreviewGenAIDigest(index int) (DigestPreview, error) {
+	schedules := config.ConfigData.Alerts.General.GenAI.Schedules
+	if index < 0 || index >= len(schedules) {
+		return DigestPreview{}, fmt.Errorf("no GenAI schedule at index %d", index)
+	}
+	if !models.DerefBool(config.ConfigData.Alerts.General.GenAI.Enabled, true) {
+		return DigestPreview{}, fmt.Errorf("GenAI is not enabled")
+	}
+	s := schedules[index]
+	key := digestPreviewKey(index, s)
+	digestPreviewMu.Lock()
+	if hit, ok := digestPreviewCache[key]; ok && time.Since(hit.at) < digestPreviewCacheTTL {
+		preview := hit.preview
+		preview.Cached = true
+		digestPreviewMu.Unlock()
+		return preview, nil
+	}
+	digestPreviewMu.Unlock()
+
+	now := time.Now()
+	start, end := scheduleWindow(s, now)
+	text, source, facts, err := generateDigest(s, start, end)
+	if err != nil {
+		return DigestPreview{}, err
+	}
+	preview := DigestPreview{
+		Text: text, Source: source, Window: scheduleWindowLabel(s),
+		From: start, To: end, Facts: facts,
+	}
+	digestPreviewMu.Lock()
+	digestPreviewCache[key] = digestPreviewEntry{preview: preview, at: time.Now()}
+	digestPreviewMu.Unlock()
+	return preview, nil
+}
+
+const digestPreviewCacheTTL = 30 * time.Second
+
+type digestPreviewEntry struct {
+	preview DigestPreview
+	at      time.Time
+}
+
+var (
+	digestPreviewMu    sync.Mutex
+	digestPreviewCache = map[string]digestPreviewEntry{}
+)
+
+func digestPreviewKey(index int, s models.GenAISchedule) string {
+	return fmt.Sprintf("%d|%s|%s|%s|%v|%s", index, s.Time, s.Window, s.Prompt,
+		includeLedger(s), digestFallbackMode(s))
+}
+
+// generateDigest produces the digest text for the window and names the
+// rung that produced it. Chain: Frigate GenAI chat (event list + ledger
+// facts block as context) -> Frigate summarize (concern windows, or
+// when the review list itself is unavailable) -> statistics digest for
+// the same window -> per-event list. The schedule's fallback setting
+// picks the last resort: "stats" (default, then list when no counters
+// exist), "list", or "none" (GenAI failure sends nothing). A window
+// with no reviews at all gets a quiet-period line. Non-chat text gets
+// the deterministic ledger paragraph appended when include_ledger is
+// on, so the notification narrative survives every rung.
+func generateDigest(s models.GenAISchedule, start, end time.Time) (string, string, *DigestFacts, error) {
+	var facts *DigestFacts
+	if includeLedger(s) {
+		f := digestFactsFor(start, end)
+		facts = &f
+	}
+	appendFacts := func(text string) string {
+		if facts == nil {
+			return text
+		}
+		if p := facts.paragraph(); p != "" {
+			return text + "\n\n" + p
+		}
+		return text
+	}
+
 	reviews, err := windowReviews(start, end)
 	if err != nil {
 		// Without the review list we cannot tell concerns from routine
-		// activity, so fall back to Frigate's summarize endpoint directly.
-		return requestFrigateSummary(start, end)
+		// activity, so try Frigate's summarize endpoint directly, then
+		// the configured last resort.
+		log.Warn().Err(err).Msg("Digest review list unavailable, trying summarize")
+		if summary, serr := requestFrigateSummary(start, end); serr == nil && summary != "" {
+			return appendFacts(summary), DigestSourceSummarize, facts, nil
+		} else if serr != nil {
+			log.Warn().Err(serr).Msg("Frigate summarize failed, falling back")
+		}
+		return digestLastResort(s, start, end, nil, 0, facts)
 	}
 	if len(reviews) == 0 {
-		return scheduleWindowLabel(s) + "没有检测到活动", nil
+		return appendFacts(scheduleWindowLabel(s) + "没有检测到活动"), DigestSourceList, facts, nil
 	}
 	lines := digestLines(reviews)
 	if len(lines) > 0 {
 		prompt := s.Prompt
 		if prompt == "" {
-			prompt = defaultDigestPrompt
+			if facts != nil {
+				prompt = defaultDigestPromptLedger
+			} else {
+				prompt = defaultDigestPrompt
+			}
 		}
 		prompt += "\n\n事件列表（时间 相机: 描述）：\n" + digestRender(lines, digestPromptMaxLines)
+		if facts != nil {
+			prompt += "\n\n" + facts.promptBlock()
+		}
 		if summary, err := frigateChat(prompt); err != nil {
 			log.Warn().Err(err).Msg("Frigate chat summary failed, falling back")
-		} else {
-			return summary, nil
+		} else if summary != "" {
+			return summary, DigestSourceChat, facts, nil
 		}
 	}
 	if reviewsHaveConcerns(reviews) {
-		return requestFrigateSummary(start, end)
+		if summary, err := requestFrigateSummary(start, end); err == nil && summary != "" {
+			return appendFacts(summary), DigestSourceSummarize, facts, nil
+		} else if err != nil {
+			log.Warn().Err(err).Msg("Frigate summarize failed, falling back")
+		}
 	}
-	if len(lines) == 0 {
-		return fmt.Sprintf("%s检测到 %d 条活动（无 GenAI 描述）", scheduleWindowLabel(s), len(reviews)), nil
+	return digestLastResort(s, start, end, lines, len(reviews), facts)
+}
+
+// digestLastResort is the bottom of the fallback chain, per the
+// schedule's fallback setting. lines/reviewCount may be empty when the
+// review list itself was unavailable.
+func digestLastResort(s models.GenAISchedule, start, end time.Time, lines []digestLine, reviewCount int, facts *DigestFacts) (string, string, *DigestFacts, error) {
+	mode := digestFallbackMode(s)
+	if mode == "none" {
+		return "", "", facts, fmt.Errorf("GenAI digest failed and fallback is none; nothing sent")
 	}
-	return digestRender(lines, digestMaxLines), nil
+	if mode == "stats" {
+		if agg := AggregateStats(start, end); agg.Total > 0 {
+			text := buildStatsDigestWindow(start, end, scheduleWindowLabel(s))
+			if facts != nil {
+				if sup := facts.supplement(); sup != "" {
+					text += "\n" + sup
+				}
+			}
+			return text, DigestSourceStats, facts, nil
+		}
+		// No counters for the window yet: the event list is the only
+		// readable text left.
+	}
+	if len(lines) > 0 {
+		text := digestRender(lines, digestMaxLines)
+		if facts != nil {
+			if p := facts.paragraph(); p != "" {
+				text += "\n\n" + p
+			}
+		}
+		return text, DigestSourceList, facts, nil
+	}
+	if reviewCount > 0 {
+		text := fmt.Sprintf("%s检测到 %d 条活动（无 GenAI 描述）", scheduleWindowLabel(s), reviewCount)
+		if facts != nil {
+			if p := facts.paragraph(); p != "" {
+				text += "\n\n" + p
+			}
+		}
+		return text, DigestSourceList, facts, nil
+	}
+	return "", "", facts, fmt.Errorf("GenAI digest failed and no fallback text is available")
 }
 
 // defaultDigestPrompt is used when a schedule has no custom prompt.
 const defaultDigestPrompt = "请用简体中文总结下面事件列表里这段时间家里发生了什么：按时间顺序概述，把同类或连续的活动合并（例如多次进出、持续的工作或休息），点出值得注意的情况。不要逐条罗列，不要编造列表中没有的信息，总长度控制在200字以内。"
+
+// defaultDigestPromptLedger is the default prompt when the ledger
+// narrative is included: two sections, activity then notifications,
+// citing only the facts block numbers for the second.
+const defaultDigestPromptLedger = "请用简体中文写一份定时摘要，分两段：第一段总结下面事件列表里这段时间家里发生了什么，按时间顺序概述，把同类或连续的活动合并（例如多次进出、持续的工作或休息），点出值得注意的情况，不要逐条罗列；第二段以“通知情况：”开头，依据通知账本事实说明发出了多少条、被抑制多少条及主因、确认与失败情况，有需要处理的问题要点明。不要编造事件列表和账本事实中没有的信息，总长度控制在300字以内。"
 
 const digestMaxLines = 30
 
