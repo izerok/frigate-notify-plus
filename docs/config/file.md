@@ -269,6 +269,12 @@ All alert providers (Discord, Gotify, etc) also support optional filters & the a
     - Lowering it trims older entries immediately, on disk too; the statistics digest uses its own counters and is unaffected
     - The console ledger page filters and paginates server-side (`GET /api/v1/history?camera=&result=&decision=&reason=&kind=&channel=&q=&from=&to=&limit=&offset=`, `result` includes `partial`) and can export the filtered entries (`GET /api/v1/history/export?format=json|csv`); `GET /api/v1/ledger/summary?window=24h` returns decision/reason counts for a window
     - Legacy `history_retention` is still accepted: when `ledger_retention` is unset, its value becomes the ledger retention. Pre-ledger `history.jsonl` lines load unchanged and simply have no gate detail
+- **update_check_enabled** (Optional - Default: `true`)
+    - Env: `FN_ALERTS__GENERAL__UPDATE_CHECK_ENABLED`
+    - The console checks the public GitHub releases feed for a newer version (at most every 6 hours, cached server-side) and shows a banner with a release-notes link; it never self-updates, sends no user data, and failures are silent. Set to `false` for zero outbound update checks. Also on the console's Backup & security page （版本与指标 / Version & metrics); `GET /api/v1/version/check` reports `{current, enabled, latest, update_available, release_url, checked_at}`
+- **metrics_enabled** (Optional - Default: `false`)
+    - Env: `FN_ALERTS__GENERAL__METRICS_ENABLED`
+    - Exposes Prometheus text metrics at `GET /metrics`: `fn_notifications_total{decision,reason}`, `fn_suppressed_total{reason}`, `fn_deliveries_total{provider,status}`, `fn_frigate_up`, `fn_mqtt_up`, `fn_build_info{version}` — no camera label. Off means `/metrics` is a plain 404. Counters are in-process (reset on restart) and fed by the same ledger funnel, so they agree with the delivery ledger. When a console password is set, `/metrics` requires it like the API
 - **stats_digest** (Optional)
     - A daily/weekly plain-text digest of notification counts: by result, camera ranking, per-channel deliveries, busiest hours, recent failures
     - Aggregation runs on hourly counters in `stats.json` (test notifications excluded), so it is exact even when `ledger_retention` is small; a window that predates counting says so in the text
@@ -360,6 +366,9 @@ alerts:
     notify_once:
     notify_detections:
     audio_only:
+    ledger_retention: 2000
+    update_check_enabled: true
+    metrics_enabled: false
     genai:
       enabled: true
       update_notif: true
@@ -380,9 +389,17 @@ Routing rules narrow each alert to selected provider profiles, and GenAI escalat
     - A list of routing rules, evaluated in order; the targets of every matching rule are combined
     - Each rule has a `name` and optional `cameras`, `labels`, `zones`, `sublabels` lists (OR within a list; an empty list matches everything) plus `min_threat` (0 Normal, 1 Suspicious, 2 Critical; `-1` matches any threat level, the default)
     - Zone conditions match the union of the event's current zones, the review's zone list and the zones the object entered during the event (`entered_zones`), so a driveway rule fires for an object that passed through the driveway even if it has since moved on; the same union applies to per-provider `filters.zones`. The global zone allow/block filter below keeps its current-zone semantics. In the console, zone fields offer Frigate's configured zones as chips (from `/api/config`) and still accept free text
-    - An event with no GenAI data yet counts as threat level 0
+    - An event with no GenAI data yet counts as threat level 0 for `min_threat`
+    - `max_threat` (Optional, `-1` = no cap, the default) caps the threat level a rule matches, for "low threat only to the quiet channel" rules. A capped rule never matches an event whose threat is still unknown (no GenAI data yet): unknown is not Normal. `min_threat` + `max_threat` together form a band
+    - `enabled` (Optional, default `true`): a disabled rule is skipped entirely; disabling every rule restores plain delivery
     - `targets` is a list of `{provider, index}` pairs (`index: -1` selects all profiles of that provider)
-    - If no rule matches, the alert falls back to the previous behaviour (all enabled providers, subject to their filters)
+    - A `send_after_genai` profile is re-routed when its hold releases, with the threat level as then known; the recompute can only narrow the held set, and a hold narrowed to nobody is dropped and recorded in the delivery ledger
+- **no_match** (Optional, `all` default / `none`)
+    - What happens when rules exist but none matches: `all` keeps the previous behaviour (all enabled providers, subject to their filters); `none` is strict routing and sends nowhere. The decision and the matched rules are recorded in the delivery ledger either way
+- **semantic_triggers** (Optional, off by default)
+    - `enabled: true` consumes Frigate semantic triggers from the `{topic_prefix}/triggers` MQTT topic (`{name, camera, event_id, type, score}`). The event detail is fetched from the Frigate API and sent through the same funnel as any alert (switches, mutes, cooldown and hourly cap apply; the event-layer quiet/zone/label filters do not)
+    - A trigger only sends through a rule listing its name in `triggers` (with optional `min_trigger_score`, 0-1); no claiming rule means no send, whatever `no_match` says, so a trigger never double-notifies next to the review alert. Ordinary alerts never match a trigger rule
+    - The same (trigger, event) pair notifies at most once per 10 minutes; sent, unclaimed, duplicate and missing-event outcomes are all recorded in the delivery ledger as `kind=trigger`
 - **escalation** (Optional)
     - GenAI data may arrive after the initial alert, when the event's threat level was still 0 — so a "critical goes everywhere" routing rule cannot fire on the initial alert. Escalation closes that gap
     - Each rule has a `min_threat` (default `1`, Suspicious) and `targets`
@@ -393,6 +410,9 @@ Routing rules narrow each alert to selected provider profiles, and GenAI escalat
 ```yaml title="Config File Snippet"
 alerts:
   routing:
+    no_match: all            # or none for strict routing
+    semantic_triggers:
+      enabled: false         # consume frigate/triggers when true
     rules:
       - name: "Front door suspicious to Telegram"
         cameras:
@@ -410,12 +430,82 @@ alerts:
             index: -1
           - provider: webhook
             index: 0
+      - name: "Low threat only to Bark (quiet)"
+        max_threat: 0
+        targets:
+          - provider: bark
+            index: 0
+      - name: "Delivery person at the door"
+        triggers: [delivery_person]
+        min_trigger_score: 0.7
+        targets:
+          - provider: telegram
+            index: -1
     escalation:
       - min_threat: 1
         targets:
           - provider: telegram
             index: -1
 ```
+
+### Actions (notification buttons)
+
+One action model behind every channel's buttons: **ack** (acknowledge
+this review — stops GenAI escalation, cancels a pending
+`send_after_genai` hold, syncs the Bark/ntfy copies, and is recorded
+in the delivery ledger), **snooze** (30 minutes), **silence** (1
+hour), **silence_morning** (until 07:00), **silence_all** (everything,
+1 hour) and **restore**. Silence actions land on the timed-mute
+layer, never on the control switches.
+
+- **callback_base_url** (Optional)
+    - Env: `FN_ALERTS__ACTIONS__CALLBACK_BASE_URL`
+    - The address phones use to reach this console for ntfy/Gotify
+      action buttons, e.g. `http://192.0.2.10:8000` or a public HTTPS
+      reverse-proxy address. ntfy/Gotify buttons are executed by the
+      phone/browser itself, so it must be reachable from there: same
+      LAN, a VPN (Tailscale/NetBird), or a public HTTPS reverse proxy.
+      On mobile data without a VPN, a LAN address will not work and
+      taps do nothing. Empty disables ntfy/Gotify buttons. Telegram
+      buttons do not need it (outbound long polling).
+    - Buttons carry a short-lived (72h) HMAC-signed token; the
+      callback endpoint `POST /api/v1/actions/callback` needs no
+      console password. The signing secret (`actions_secret`) is
+      **not** part of state backups, so buttons issued before a
+      restore stop working afterwards.
+
+Per profile: `alerts.ntfy[].actions_enabled` / `alerts.gotify[].actions_enabled`
+(default `false`) attach the buttons, and `action_buttons` on
+ntfy/gotify (at most 3) and telegram (at most 4) picks the set;
+empty means the provider default (ntfy/gotify: ack + silence +
+silence_morning; telegram: the classic silence set). Gotify buttons
+render only in the Gotify web UI >= 3.2.0 — the Android app does not
+show them (it does honour the new `click.url` review link). With
+ntfy buttons on, the old view action demotes to the click URL and
+the notification carries a `sequence_id`, so the GenAI update
+replaces it in place and an ack elsewhere clears it. A custom
+`X-Actions` header still wins over the built-in buttons.
+
+Bark has no buttons; instead `alerts.bark[].update_in_place`
+(default `true`) sends a stable per-review `id` so the GenAI update
+replaces the initial notification, and `alerts.bark[].ack_action`
+(`update` default, or `delete`) decides what an acknowledgement
+elsewhere does to the Bark copy. Deletion travels as a silent push
+and may arrive late. Needs Bark app >= 1.5.2 and bark-server
+>= 2.2.5; older versions ignore the id and stack as before.
+
+```yaml title="Config File Snippet"
+alerts:
+  actions:
+    callback_base_url: http://192.0.2.10:8000
+  ntfy:
+    - enabled: true
+      server: https://ntfy.sh
+      topic: my-alerts
+      actions_enabled: true
+      action_buttons: [ack, snooze, silence]
+```
+
 
 ### Quiet Hours
 
@@ -664,6 +754,10 @@ Bark sends iOS push notifications via a Bark server (the public server at `https
 - **level** (Optional)
     - Env: `FN_ALERTS__BARK__LEVEL`
     - Notification level: `active`, `timeSensitive`, or `passive`; empty sends the server default
+- **update_in_place** (Optional - Default: `true`)
+    - Sends a stable per-review `id` so the GenAI update replaces the initial notification instead of stacking a second one. On by default since v0.3.0; needs Bark app >= 1.5.2 and bark-server >= 2.2.5 (older versions ignore the id and stack as before). Set to `false` to keep the old stacking behaviour. See [Actions](#actions-notification-buttons)
+- **ack_action** (Optional - Default: `update`)
+    - What an acknowledgement on another channel does to this Bark copy: `update` rewrites it as acknowledged, `delete` removes it (deletion travels as a silent push and may arrive late)
 
 - **proxy** (Optional)
     - Env: `FN_ALERTS__BARK__PROXY`
@@ -676,6 +770,8 @@ alerts:
       server: https://api.day.app
       device_key: xxxxxxxxxxxxxxxx
       level: active
+      update_in_place: true
+      ack_action: update
 ```
 
 ### Discord
@@ -741,6 +837,11 @@ alerts:
     - Env: `FN_ALERTS__GOTIFY__TEMPLATE`
     - Optionally specify a custom notification template
     - For more information on template syntax, see [Alert Templates](./templates.md#alert-templates)
+- **actions_enabled** (Optional - Default: `false`)
+    - Attach acknowledge/silence action buttons (`client::action`). They render only in the Gotify web UI >= 3.2.0 — the Android app does not show them — and the browser must reach `alerts.actions.callback_base_url`. See [Actions](#actions-notification-buttons)
+- **action_buttons** (Optional)
+    - Which buttons to attach (at most 3 of `ack`, `snooze`, `silence`, `silence_morning`, `silence_all`, `restore`); empty means `ack` + `silence` + `silence_morning`
+- Tapping a Gotify notification opens the Frigate review (`client::notification.click.url`, added in v0.3.0), and the app token is sent in the `X-Gotify-Key` header instead of the URL query, so it no longer lands in proxy/access logs
 
 - **proxy** (Optional)
     - Env: `FN_ALERTS__GOTIFY__PROXY`
@@ -886,6 +987,10 @@ alerts:
     - Env: `FN_ALERTS__NTFY__TEMPLATE`
     - Optionally specify a custom notification template
     - For more information on template syntax, see [Alert Templates](./templates.md#alert-templates)
+- **actions_enabled** (Optional - Default: `false`)
+    - Attach up to 3 acknowledge/silence http action buttons, executed by the phone itself: the phone must reach `alerts.actions.callback_base_url` (same LAN, VPN, or public HTTPS reverse proxy); on mobile data without a VPN a LAN address does nothing. With buttons on, the view action demotes to the click URL and a `sequence_id` lets the GenAI update replace the notification in place. See [Actions](#actions-notification-buttons)
+- **action_buttons** (Optional)
+    - Which buttons to attach (at most 3 of `ack`, `snooze`, `silence`, `silence_morning`, `silence_all`, `restore`); empty means `ack` + `silence` + `silence_morning`
 
 - **proxy** (Optional)
     - Env: `FN_ALERTS__NTFY__PROXY`
@@ -1209,6 +1314,7 @@ alerts:
     clip_transcode_timeout: 120
     clip_transcode_vaapi_device:
     buttons_enabled:
+    action_buttons: [silence, silence_morning, silence_all]  # optional, at most 4; empty keeps this classic set
     token: 987654321:ABCDEFGHIJKLMNOP
     template:
 ```
@@ -1338,13 +1444,35 @@ contains `config.yml`, `switches.json` (switches, scenes, sensors,
 schedules), `mute.json`, `stats.json` and `templates/*.template`,
 with a `manifest.json` of SHA-256 checksums. It never contains the
 HomeKit pairing (`homekit/`), `history.jsonl`, `auth.json`, or
-transient state (`telegram_state.json`, `genai_wait.json`), so
-restoring cannot unpair your home, replay Telegram button taps, or
-change the console password. Restore validates the archive and the
+transient state (`telegram_state.json`, `genai_wait.json`), or the
+action-button signing secret (`actions_secret`/`ack.json`) — so
+restoring cannot unpair your home, replay Telegram button taps,
+change the console password, or resurrect notification buttons
+issued before the restore (they stop working afterwards). Restore validates the archive and the
 restored config first, snapshots the current state as `pre-restore`,
 then applies the files and reloads. **Archives contain the same
 plaintext secrets as `config.yml`** — they are written with `0600`
 permissions; keep downloads somewhere private.
+
+**Restore rehearsal (v0.3.0).** Before restoring, the console can
+rehearse a stored or uploaded backup (`POST /api/v1/backups/{name}/rehearse`,
+`POST /api/v1/backups/rehearse` for an upload, which is never written
+to disk): archive integrity, offline config validation, and a diff
+against current state (files added/changed/same, config sections
+changed, switch counts, backup vs current version, whether secrets
+are present, warnings and blockers) — without touching live state.
+Restore itself now uses the same offline validation, so it is no
+longer blocked just because Frigate is unreachable at restore time
+(the reload after restore still probes Frigate as usual); a rehearsal
+that says "restorable" is not contradicted by a Frigate outage.
+
+**Redacted export (v0.3.0).** Downloading with `?redacted=1`
+(`GET /api/v1/backups/download?name=...&redacted=1`) strips secrets
+for sharing/diagnosis and marks the manifest `redacted`. A redacted
+export **cannot be restored** — this version refuses it and the
+rehearsal explains why. Warning: older versions do not know the
+marker and would restore a redacted archive as-is (with secrets
+missing), so never feed a redacted export to an older version.
 
 **Console password (optional, off by default).** The console is
 LAN-only and unauthenticated unless you set a password on the same

@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"path/filepath"
+	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/izerok/frigate-notify-plus/backup"
@@ -80,13 +81,20 @@ func restoreArchive(data []byte) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	if manifest.Redacted {
+		return nil, fmt.Errorf("this is a redacted export (secrets stripped for sharing); it cannot be restored")
+	}
 	var restoredConfig *config.Config
 	if raw, ok := contents["config.yml"]; ok {
 		var parsed config.Config
 		if err := yml.Unmarshal(raw, &parsed); err != nil {
 			return nil, fmt.Errorf("backup config.yml does not parse: %w", err)
 		}
-		if errs := parsed.Validate(); len(errs) > 0 {
+		// Offline validation: the same check rehearsal runs, so a
+		// rehearsal that says "restorable" is not contradicted by a
+		// Frigate that happens to be down at restore time. The reload
+		// after restore probes Frigate as usual.
+		if errs := parsed.ValidateOffline(); len(errs) > 0 {
 			return nil, fmt.Errorf("backup config.yml is invalid: %v", errs)
 		}
 		restoredConfig = &parsed
@@ -147,18 +155,78 @@ func DeleteBackup(ctx context.Context, input *BackupNameInput) (*BackupDeleteOut
 	return resp, nil
 }
 
+type BackupRehearseOutput struct {
+	Body struct {
+		Status string                `json:"status"`
+		Report backup.RehearseReport `json:"report"`
+	}
+}
+
+// PostBackupRehearse dry-runs restoring a stored backup: integrity,
+// offline config validation and a diff against current state. It
+// changes nothing; the console shows the report before offering the
+// actual restore.
+func PostBackupRehearse(ctx context.Context, input *BackupNameInput) (*BackupRehearseOutput, error) {
+	data, err := backup.DefaultPaths().Read(input.Name)
+	if err != nil {
+		return nil, huma.NewError(404, "backup not found", err)
+	}
+	resp := &BackupRehearseOutput{}
+	resp.Body.Status = "ok"
+	resp.Body.Report = backup.DefaultPaths().Rehearse(data)
+	return resp, nil
+}
+
+// PostBackupRehearseUpload is the upload twin: multipart field "file"
+// (or a raw zip body), rehearsed in memory and never written to disk.
+func PostBackupRehearseUpload(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	data, err := readUploadedArchive(r)
+	if err != nil || len(data) == 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]interface{}{"status": "error", "errors": []string{"no backup file received"}})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]interface{}{
+		"status": "ok",
+		"report": backup.DefaultPaths().Rehearse(data),
+	})
+}
+
+func readUploadedArchive(r *http.Request) ([]byte, error) {
+	if file, _, ferr := r.FormFile("file"); ferr == nil {
+		defer file.Close()
+		return io.ReadAll(io.LimitReader(file, 64<<20))
+	}
+	return io.ReadAll(io.LimitReader(r.Body, 64<<20))
+}
+
 // GetBackupDownload streams one archive (plain handler: huma has no
-// file body type).
+// file body type). With ?redacted=1 the config secrets are stripped
+// first and the manifest is marked redacted, for sharing; such an
+// export cannot be restored.
 func GetBackupDownload(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
 	name := r.URL.Query().Get("name")
-	data, err := backup.DefaultPaths().Read(name)
+	paths := backup.DefaultPaths()
+	data, err := paths.Read(name)
 	if err != nil {
 		http.Error(w, "backup not found", http.StatusNotFound)
 		return
+	}
+	if r.URL.Query().Get("redacted") == "1" {
+		redacted, _, err := paths.Redact(data)
+		if err != nil {
+			http.Error(w, "redacted export failed: "+err.Error(), http.StatusUnprocessableEntity)
+			return
+		}
+		data = redacted
+		name = strings.TrimSuffix(name, ".zip") + "-redacted.zip"
 	}
 	w.Header().Set("Content-Type", "application/zip")
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", name))
@@ -173,14 +241,7 @@ func PostBackupImport(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	var data []byte
-	var err error
-	if file, _, ferr := r.FormFile("file"); ferr == nil {
-		defer file.Close()
-		data, err = io.ReadAll(io.LimitReader(file, 64<<20))
-	} else {
-		data, err = io.ReadAll(io.LimitReader(r.Body, 64<<20))
-	}
+	data, err := readUploadedArchive(r)
 	if err != nil || len(data) == 0 {
 		writeJSON(w, http.StatusBadRequest, map[string]interface{}{"status": "error", "errors": []string{"no backup file received"}})
 		return

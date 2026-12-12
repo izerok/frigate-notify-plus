@@ -1127,4 +1127,361 @@ for needle in 'ledgerChips' 'histFilterReason' 'toggleLedgerDetail' 'hist.reason
 done
 echo "delivery ledger phase ok"
 
+echo "== action buttons phase (21): v0.3.0 WS-B =="
+# Mock ntfy/Gotify/Bark catcher on :18083, then enable all three
+# channels with action buttons and a phone-reachable (here: loopback)
+# callback address. A GenAI update must carry ntfy http actions +
+# sequence_id + click URL, Gotify client::action buttons + click.url
+# with the token in a header, and a Bark in-place id. Posting the ack
+# token back to the callback must ack the review, clear the ntfy copy
+# and sync the Bark copy.
+rm -f /tmp/channel-posts.jsonl
+python3 test/verify/channel_catcher.py &
+CHANNEL_CATCHER_PID=$!
+for i in $(seq 1 20); do
+  (exec 3<>/dev/tcp/127.0.0.1/18083) 2>/dev/null && break || sleep 1
+done
+curl -fsS $API/api/v1/config > /tmp/config-got.json
+python3 - <<'EOF'
+import json
+c = json.load(open('/tmp/config-got.json'))["config"]
+alerts = c.setdefault("alerts", {})
+alerts.setdefault("routing", {})["rules"] = []
+alerts["routing"]["escalation"] = []
+alerts["actions"] = {"callback_base_url": "http://127.0.0.1:8000"}
+alerts["ntfy"] = [{"enabled": True, "server": "http://127.0.0.1:18083",
+                   "topic": "alerts", "actions_enabled": True}]
+alerts["gotify"] = [{"enabled": True, "server": "http://127.0.0.1:18083",
+                     "token": "verify-token", "actions_enabled": True}]
+alerts["bark"] = [{"enabled": True, "server": "http://127.0.0.1:18083",
+                   "device_key": "verify-device"}]
+json.dump({"config": c}, open('/tmp/config-put.json', 'w'))
+EOF
+curl -fsS -X PUT -H 'Content-Type: application/json' --data @/tmp/config-put.json $API/api/v1/config | grep -q '"status":"ok"'
+sleep 3
+curl -fsS $API/api/v1/actions/status | python3 -c "
+import json,sys
+d = json.load(sys.stdin)
+assert d['callback_url'] == 'http://127.0.0.1:8000/api/v1/actions/callback', d
+assert d['secret_ready'] is True, d
+assert d['channels']['ntfy']['buttons_ready'] is True, d
+assert d['channels']['gotify']['buttons_ready'] is True, d
+print('actions status ok')
+"
+python3 test/verify/publish_mqtt.py genai
+for i in $(seq 1 30); do
+  n=$(wc -l < /tmp/channel-posts.jsonl 2>/dev/null || echo 0)
+  [ "$n" -ge 3 ] && break
+  sleep 1
+done
+[ "$(wc -l < /tmp/channel-posts.jsonl)" -ge 3 ] || { echo "FAIL: channel catcher got <3 posts"; cat /tmp/channel-posts.jsonl; exit 1; }
+python3 - <<'EOF'
+import json
+posts = [json.loads(l) for l in open('/tmp/channel-posts.jsonl') if l.strip()]
+def find(path):
+    return [p for p in posts if p['path'] == path]
+ntfy = find('/alerts')
+assert ntfy, posts
+h = {k.lower(): v for k, v in ntfy[0]['headers'].items()}
+actions = h.get('x-actions', '')
+assert actions.count('http,') == 3, actions
+assert 'view,' not in actions, actions
+assert h.get('x-click'), h
+assert h.get('x-sequence-id', '').startswith('fn-'), h
+# Extract the ack token for the callback step. Ack is the first
+# default button and the only one with clear=true; match on that
+# rather than the label, whose UTF-8 bytes the catcher reads as
+# latin-1.
+ack_token = ''
+for part in actions.split('; '):
+    if part.rstrip().endswith('clear=true'):
+        for field in part.split(', '):
+            if field.startswith('headers.X-FN-Action-Token='):
+                ack_token = field.split('=', 1)[1]
+assert ack_token, actions
+open('/tmp/ack-token.txt', 'w').write(ack_token)
+open('/tmp/ntfy-seq.txt', 'w').write(h['x-sequence-id'])
+
+gotify = find('/message')
+assert gotify, posts
+gh = {k.lower(): v for k, v in gotify[0]['headers'].items()}
+assert gh.get('x-gotify-key') == 'verify-token', gh
+payload = json.loads(gotify[0]['body'])
+extras = payload['extras']
+assert extras['client::notification']['click']['url'], extras
+buttons = extras['client::action']['buttons']
+assert len(buttons) == 3, buttons
+assert buttons[0]['http']['url'] == 'http://127.0.0.1:8000/api/v1/actions/callback', buttons
+assert buttons[0]['http']['headers']['X-FN-Action-Token'], buttons
+
+bark = find('/verify-device')
+assert bark, posts
+body = json.loads(bark[0]['body'])
+assert body.get('id', '').startswith('fn-'), body
+open('/tmp/bark-id.txt', 'w').write(body['id'])
+print('channel action payloads ok')
+EOF
+# Tampered token is rejected; the real ack token applies.
+code=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'X-FN-Action-Token: x.y' $API/api/v1/actions/callback)
+[ "$code" = "401" ] || { echo "FAIL: tampered token got $code"; exit 1; }
+curl -fsS -X POST -H "X-FN-Action-Token: $(cat /tmp/ack-token.txt)" $API/api/v1/actions/callback | python3 -c "
+import json,sys
+d = json.load(sys.stdin)
+assert d['ok'] is True and d['state']['acked'] is True, d
+print('ack callback ok')
+"
+# Ack sync: ntfy clear (PUT /alerts/<seq>/clear) + Bark acknowledged update.
+for i in $(seq 1 20); do
+  n=$(wc -l < /tmp/channel-posts.jsonl 2>/dev/null || echo 0)
+  [ "$n" -ge 5 ] && break
+  sleep 1
+done
+python3 - <<'EOF'
+import json
+posts = [json.loads(l) for l in open('/tmp/channel-posts.jsonl') if l.strip()]
+seq = open('/tmp/ntfy-seq.txt').read().strip()
+clear = [p for p in posts if p['method'] == 'PUT' and p['path'] == f'/alerts/{seq}/clear']
+assert clear, posts
+bark_id = open('/tmp/bark-id.txt').read().strip()
+sync = [json.loads(p['body']) for p in posts if p['path'] == '/verify-device']
+sync = [b for b in sync if b.get('level') == 'passive' and b.get('id') == bark_id]
+assert sync, posts
+print('ack sync ok: ntfy cleared, bark updated')
+EOF
+curl -fsS "$API/api/v1/history?kind=action&limit=5" | python3 -c "
+import json,sys
+d = json.load(sys.stdin)
+assert d['total'] >= 1, d
+e = d['history'][0]
+assert e['reason_args']['action'] == 'ack' and e['acked'] is True, e
+print('action ledger entry ok')
+"
+for needle in 'act.constraint' 'actionButtonsHtml' 'cfg.actionsTitle' 'refreshActionsStatus' 'act.barkNote'; do
+  grep -qF "$needle" /tmp/ui.html || { echo "FAIL: served UI lacks $needle"; exit 1; }
+done
+kill $CHANNEL_CATCHER_PID 2>/dev/null || true
+echo "action buttons phase ok"
+
+
+echo "== semantic triggers + strict routing phase (22): v0.3.0 WS-C =="
+# Enable semantic triggers with one claiming rule (delivery_person,
+# score >= 0.7 -> webhook#0). A matching trigger must deliver and land
+# in the ledger as kind=trigger with the hit explained; a repeat is a
+# duplicate, an unclaimed name and a low score are trigger_no_rule.
+# Then no_match=none must suppress an ordinary review no rule claims.
+curl -fsS $API/api/v1/config > /tmp/config-got.json
+python3 - <<'EOF'
+import json
+c = json.load(open('/tmp/config-got.json'))["config"]
+alerts = c.setdefault("alerts", {})
+alerts["routing"] = {
+    "no_match": "all",
+    "semantic_triggers": {"enabled": True},
+    "rules": [{
+        "name": "delivery to webhook",
+        "triggers": ["delivery_person"],
+        "min_trigger_score": 0.7,
+        "targets": [{"provider": "webhook", "index": 0}],
+    }],
+    "escalation": [],
+}
+json.dump({"config": c}, open('/tmp/config-put.json', 'w'))
+EOF
+curl -fsS -X PUT -H 'Content-Type: application/json' --data @/tmp/config-put.json $API/api/v1/config | grep -q '"status":"ok"'
+sleep 3
+python3 test/verify/publish_mqtt.py trigger
+wait_ledger "kind=trigger&decision=sent"
+curl -fsS "$API/api/v1/history?kind=trigger&decision=sent&limit=1" | python3 -c "
+import json,sys
+e = json.load(sys.stdin)['history'][0]
+assert e['routing']['trigger'] == 'delivery_person', e
+assert abs(e['routing']['trigger_score'] - 0.9) < 1e-9, e
+assert e['routing']['matched_rules'] == ['delivery to webhook'], e
+d = {(x['provider'],x['index']):x['status'] for x in e['deliveries']}
+assert d.get(('webhook',0)) == 'sent', d
+print('trigger delivered + explained ok', d)
+"
+python3 test/verify/publish_mqtt.py trigger
+wait_ledger "reason=trigger_duplicate"
+echo "trigger duplicate suppression ok"
+python3 test/verify/publish_mqtt.py trigger-unknown
+wait_ledger "reason=trigger_no_rule"
+python3 test/verify/publish_mqtt.py trigger-low
+for i in $(seq 1 30); do
+  n=$(curl -fsS "$API/api/v1/history?reason=trigger_no_rule&limit=5" | python3 -c "import json,sys; print(json.load(sys.stdin)['total'])")
+  [ "$n" -ge 2 ] && break
+  sleep 1
+done
+[ "$n" -ge 2 ] || { echo "FAIL: low-score trigger not suppressed as trigger_no_rule"; exit 1; }
+echo "trigger no-rule + low-score suppression ok"
+# Strict routing: no_match=none and a rule this review cannot claim.
+curl -fsS $API/api/v1/config > /tmp/config-got.json
+python3 - <<'EOF'
+import json
+c = json.load(open('/tmp/config-got.json'))["config"]
+c["alerts"]["routing"] = {
+    "no_match": "none",
+    "semantic_triggers": {"enabled": False},
+    "rules": [{
+        "name": "garage only", "cameras": ["garage"],
+        "targets": [{"provider": "webhook", "index": 0}],
+    }],
+    "escalation": [],
+}
+json.dump({"config": c}, open('/tmp/config-put.json', 'w'))
+EOF
+curl -fsS -X PUT -H 'Content-Type: application/json' --data @/tmp/config-put.json $API/api/v1/config | grep -q '"status":"ok"'
+sleep 3
+python3 test/verify/publish_mqtt.py new5
+wait_ledger "reason=routing_no_target"
+curl -fsS "$API/api/v1/history?reason=routing_no_target&limit=1" | python3 -c "
+import json,sys
+e = json.load(sys.stdin)['history'][0]
+assert e['routing']['no_match'] == 'none', e
+assert e['reason_args'].get('no_match') == 'none', e
+print('strict no_match suppression ok')
+"
+# Restore permissive routing so the final state is the old behaviour.
+curl -fsS $API/api/v1/config > /tmp/config-got.json
+python3 - <<'EOF'
+import json
+c = json.load(open('/tmp/config-got.json'))["config"]
+c["alerts"]["routing"] = {"rules": [], "escalation": []}
+json.dump({"config": c}, open('/tmp/config-put.json', 'w'))
+EOF
+curl -fsS -X PUT -H 'Content-Type: application/json' --data @/tmp/config-put.json $API/api/v1/config | grep -q '"status":"ok"'
+for needle in 'routing.semanticEnabled' 'routing.noMatch' 'routing.maxThreatHead' 'routing.triggers' 'hist.reason.trigger_duplicate' 'hist.routingTrigger'; do
+  grep -qF "$needle" /tmp/ui.html || { echo "FAIL: served UI lacks $needle"; exit 1; }
+done
+echo "semantic triggers + strict routing phase ok"
+
+echo "== backup rehearsal + redacted export phase (23): v0.3.0 WS-D =="
+# Create a fresh backup, rehearse it (restorable, diff vs current,
+# secret fields listed by path only), rehearse the upload twin, then
+# download the redacted export: manifest marked, secrets stripped,
+# restore/import refused, rehearsal explains why. Nothing may change
+# live state along the way.
+curl -fsS -X POST $API/api/v1/backups > /tmp/backup-created.json
+python3 - <<'EOF'
+import json
+d = json.load(open('/tmp/backup-created.json'))
+open('/tmp/backup-name.txt','w').write(d['backup']['name'])
+print('backup for rehearsal:', d['backup']['name'])
+EOF
+BNAME=$(cat /tmp/backup-name.txt)
+curl -fsS -X POST "$API/api/v1/backups/$BNAME/rehearse" > /tmp/rehearse.json
+python3 - <<'EOF'
+import json
+r = json.load(open('/tmp/rehearse.json'))['report']
+assert r['restorable'] is True, r
+assert r['config']['present'] and r['config']['valid'], r['config']
+changes = {f['path']: f['change'] for f in r['files']}
+assert changes.get('config.yml') in ('same','changed'), changes
+assert r['secrets']['state'] in ('present','none'), r['secrets']
+codes = [w['code'] for w in r['warnings']]
+assert 'action_buttons_invalidated' in codes, codes
+assert r['version']['current'], r['version']
+print('stored rehearsal ok:', changes, 'secrets', r['secrets']['state'], r['secrets'].get('fields'))
+EOF
+curl -fsS "$API/api/v1/backups/download?name=$BNAME" -o /tmp/backup.zip
+curl -fsS -X POST -F "file=@/tmp/backup.zip" $API/api/v1/backups/rehearse > /tmp/rehearse-upload.json
+python3 - <<'EOF'
+import json
+a = json.load(open('/tmp/rehearse.json'))['report']
+b = json.load(open('/tmp/rehearse-upload.json'))['report']
+assert b['restorable'] is True, b
+assert b['manifest']['created_at'] == a['manifest']['created_at'], (a['manifest'], b['manifest'])
+print('upload rehearsal ok')
+EOF
+curl -fsS "$API/api/v1/backups/download?name=$BNAME&redacted=1" -o /tmp/backup-redacted.zip
+python3 - <<'EOF'
+import zipfile, json
+z = zipfile.ZipFile('/tmp/backup-redacted.zip')
+m = json.loads(z.read('manifest.json'))
+assert m.get('redacted') is True, m
+cfg = z.read('config.yml').decode()
+# Phase 21 left channel secrets in the live config; none may survive.
+for secret in ('verify-token', 'verify-device'):
+    assert secret not in cfg, (secret, cfg)
+print('redacted export ok, manifest marked, secrets stripped')
+EOF
+code=$(curl -s -o /tmp/redacted-import.json -w '%{http_code}' -X POST -F "file=@/tmp/backup-redacted.zip" $API/api/v1/backups/import)
+[ "$code" = "422" ] || { echo "FAIL: redacted import got $code"; cat /tmp/redacted-import.json; exit 1; }
+grep -q redacted /tmp/redacted-import.json || { echo "FAIL: redacted import error does not explain"; cat /tmp/redacted-import.json; exit 1; }
+curl -fsS -X POST -F "file=@/tmp/backup-redacted.zip" $API/api/v1/backups/rehearse | python3 -c "
+import json,sys
+r = json.load(sys.stdin)['report']
+assert r['restorable'] is False, r
+assert any(b['code']=='redacted' for b in r['blockers']), r['blockers']
+assert r['secrets']['state'] == 'redacted', r['secrets']
+print('redacted rehearsal blocks with explanation ok')
+"
+for needle in 'sys.rehearseBtn' 'sys.redactedDownloadBtn' 'renderRehearse' 'sys.backupActionNote' 'sys.note.action_buttons_invalidated'; do
+  grep -qF "$needle" /tmp/ui.html || { echo "FAIL: served UI lacks $needle"; exit 1; }
+done
+echo "backup rehearsal + redacted export phase ok"
+
+echo "== update check + metrics phase (24): v0.3.0 WS-E =="
+# The container's FN_RELEASES_URL points at the mock releases feed
+# (v99.0.0), so the banner data must report an update without ever
+# touching live GitHub. Metrics are off by default (404), then on via
+# config, then off again; disabling the update check reports
+# enabled:false.
+curl -fsS $API/api/v1/version/check | python3 -c "
+import json,sys
+d = json.load(sys.stdin)
+assert d['enabled'] is True, d
+assert d['latest'] == 'v99.0.0' and d['update_available'] is True, d
+assert d['release_url'].endswith('/v99.0.0'), d
+print('update check against mock feed ok:', d)
+"
+code=$(curl -s -o /dev/null -w '%{http_code}' $API/metrics)
+[ "$code" = "404" ] || { echo "FAIL: metrics default-on got $code"; exit 1; }
+echo "metrics off by default ok"
+curl -fsS $API/api/v1/config > /tmp/config-got.json
+python3 - <<'EOF'
+import json
+c = json.load(open('/tmp/config-got.json'))["config"]
+c["alerts"]["general"]["metrics_enabled"] = True
+json.dump({"config": c}, open('/tmp/config-put.json', 'w'))
+EOF
+curl -fsS -X PUT -H 'Content-Type: application/json' --data @/tmp/config-put.json $API/api/v1/config | grep -q '"status":"ok"'
+sleep 2
+curl -fsS $API/metrics > /tmp/metrics.txt
+for needle in '# TYPE fn_notifications_total counter' 'fn_notifications_total{decision="sent"' 'fn_suppressed_total{reason=' 'fn_deliveries_total{provider="webhook",status="sent"}' 'fn_frigate_up 1' 'fn_mqtt_up 1' 'fn_build_info{version='; do
+  grep -qF "$needle" /tmp/metrics.txt || { echo "FAIL: metrics lacks $needle"; cat /tmp/metrics.txt; exit 1; }
+done
+echo "metrics scrape ok"
+curl -fsS $API/api/v1/config > /tmp/config-got.json
+python3 - <<'EOF'
+import json
+c = json.load(open('/tmp/config-got.json'))["config"]
+c["alerts"]["general"]["metrics_enabled"] = False
+c["alerts"]["general"]["update_check_enabled"] = False
+json.dump({"config": c}, open('/tmp/config-put.json', 'w'))
+EOF
+curl -fsS -X PUT -H 'Content-Type: application/json' --data @/tmp/config-put.json $API/api/v1/config | grep -q '"status":"ok"'
+sleep 2
+code=$(curl -s -o /dev/null -w '%{http_code}' $API/metrics)
+[ "$code" = "404" ] || { echo "FAIL: metrics after disable got $code"; exit 1; }
+curl -fsS $API/api/v1/version/check | python3 -c "
+import json,sys
+d = json.load(sys.stdin)
+assert d['enabled'] is False and d['update_available'] is False, d
+print('update check disabled ok:', d)
+"
+# Restore defaults for any later phase.
+curl -fsS $API/api/v1/config > /tmp/config-got.json
+python3 - <<'EOF'
+import json
+c = json.load(open('/tmp/config-got.json'))["config"]
+c["alerts"]["general"]["update_check_enabled"] = True
+json.dump({"config": c}, open('/tmp/config-put.json', 'w'))
+EOF
+curl -fsS -X PUT -H 'Content-Type: application/json' --data @/tmp/config-put.json $API/api/v1/config | grep -q '"status":"ok"'
+for needle in 'upd.banner' 'checkUpdateBanner' 'sys.versionTitle' 'sys.metricsEnabled' 'sys.jsonLogNote'; do
+  grep -qF "$needle" /tmp/ui.html || { echo "FAIL: served UI lacks $needle"; exit 1; }
+done
+echo "update check + metrics phase ok"
+
 echo "ALL CHECKS PASSED"

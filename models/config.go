@@ -79,6 +79,7 @@ type Alerts struct {
 	SMTP         []SMTP         `koanf:"smtp" yaml:"smtp,omitempty" json:"smtp,omitempty" doc:"SMTP notification settings"`
 	Telegram     []Telegram     `koanf:"telegram" yaml:"telegram,omitempty" json:"telegram,omitempty" doc:"Telegram notification settings"`
 	Webhook      []Webhook      `koanf:"webhook" yaml:"webhook,omitempty" json:"webhook,omitempty" doc:"Webhook notification settings"`
+	Actions      ActionsConfig  `koanf:"actions" yaml:"actions,omitempty" json:"actions,omitempty" doc:"Notification action buttons (acknowledge / snooze / silence) and the callback address phones use to reach this console"`
 	Routing      Routing        `koanf:"routing" yaml:"routing,omitempty" json:"routing,omitempty" doc:"Routing rules that narrow an alert to selected providers; with no rules, or no matching rule, every eligible provider receives the alert"`
 	Controls     ControlsConfig `koanf:"controls" yaml:"controls,omitempty" json:"controls,omitempty" doc:"Control-switch transports: generic MQTT publishing and the built-in HomeKit bridge"`
 }
@@ -95,6 +96,27 @@ type ControlsConfig struct {
 	TopicPrefix    string `koanf:"topic_prefix" yaml:"topic_prefix,omitempty" json:"topic_prefix,omitempty" doc:"MQTT topic prefix for switch state/set/availability topics"`
 	HomekitEnabled *bool  `koanf:"homekit_enabled" yaml:"homekit_enabled,omitempty" json:"homekit_enabled,omitempty" doc:"Run the built-in HomeKit (HAP) bridge on :51826"`
 }
+
+// ActionsConfig holds the unified notification-action settings
+// (v0.3.0 WS-B). CallbackBaseURL is the address a phone can reach this
+// console at — a LAN address, a VPN address, or a public HTTPS reverse
+// proxy. ntfy/Gotify action buttons are executed by the phone/browser
+// itself, so without a reachable base URL those buttons are not sent at
+// all. Telegram buttons do not need it (outbound long polling).
+type ActionsConfig struct {
+	CallbackBaseURL string `koanf:"callback_base_url" yaml:"callback_base_url,omitempty" json:"callback_base_url,omitempty" doc:"Address phones use to reach this console for ntfy/Gotify action buttons, e.g. http://192.0.2.10:8000 or a public HTTPS reverse-proxy address. Empty disables ntfy/Gotify buttons."`
+}
+
+// Action button kinds a profile may carry (alerts.<provider>[].action_buttons).
+// Empty means the provider default set.
+const (
+	ActionAck            = "ack"
+	ActionSnooze         = "snooze"
+	ActionSilence        = "silence"
+	ActionSilenceMorning = "silence_morning"
+	ActionSilenceAll     = "silence_all"
+	ActionRestore        = "restore"
+)
 
 // MQTTEnabled reports whether switch state is published to MQTT.
 func (c ControlsConfig) MQTTEnabled() bool { return DerefBool(c.MqttEnabled, true) }
@@ -113,8 +135,38 @@ func (c ControlsConfig) TopicPrefixOrDefault() string {
 // Routing holds the ordered routing rules evaluated for each alert. Rules
 // are tried in order; the targets of every matching rule are combined.
 type Routing struct {
-	Rules      []RoutingRule    `koanf:"rules" yaml:"rules,omitempty" json:"rules,omitempty" doc:"Routing rules, evaluated in order"`
-	Escalation []EscalationRule `koanf:"escalation" yaml:"escalation,omitempty" json:"escalation,omitempty" doc:"GenAI escalation rules: when a GenAI update reaches MinThreat, a fresh alert is sent to the rule targets in addition to the caption edit on the originally notified channels"`
+	// NoMatch decides what happens when rules exist but none matches:
+	// "all" (the default, and the pre-v0.3.0 behaviour) sends to every
+	// eligible provider; "none" is strict routing and sends nowhere.
+	// Semantic-trigger alerts ignore this setting: they only ever send
+	// through a rule that names their trigger.
+	NoMatch          string           `koanf:"no_match" yaml:"no_match,omitempty" json:"no_match,omitempty" enum:"all,none" doc:"When no routing rule matches: all sends to every eligible provider (default, previous behaviour), none sends nowhere (strict routing)" default:"all"`
+	SemanticTriggers SemanticTriggers `koanf:"semantic_triggers" yaml:"semantic_triggers,omitempty" json:"semantic_triggers,omitempty" doc:"Frigate semantic-trigger consumption (frigate/triggers MQTT topic)"`
+	Rules            []RoutingRule    `koanf:"rules" yaml:"rules,omitempty" json:"rules,omitempty" doc:"Routing rules, evaluated in order"`
+	Escalation       []EscalationRule `koanf:"escalation" yaml:"escalation,omitempty" json:"escalation,omitempty" doc:"GenAI escalation rules: when a GenAI update reaches MinThreat, a fresh alert is sent to the rule targets in addition to the caption edit on the originally notified channels"`
+}
+
+// NoMatchOrDefault returns the effective no-match policy: anything other
+// than an explicit "none" keeps the historical send-to-all behaviour, so
+// an absent or unrecognised value can never silently swallow alerts.
+func (r Routing) NoMatchOrDefault() string {
+	if r.NoMatch == "none" {
+		return "none"
+	}
+	return "all"
+}
+
+// SemanticTriggers configures consumption of Frigate's semantic
+// triggers. Off by default: a trigger alert is an extra notification on
+// top of the review alert for the same event, so it only sends when a
+// routing rule explicitly names the trigger.
+type SemanticTriggers struct {
+	Enabled *bool `koanf:"enabled" yaml:"enabled,omitempty" json:"enabled,omitempty" doc:"Consume Frigate semantic triggers from the {topic_prefix}/triggers MQTT topic; a trigger only notifies through a routing rule listing its name in triggers" default:"false"`
+}
+
+// SemanticTriggersEnabled reports whether semantic triggers are consumed.
+func (r Routing) SemanticTriggersEnabled() bool {
+	return DerefBool(r.SemanticTriggers.Enabled, false)
 }
 
 // EscalationRule sends a FRESH alert when a GenAI update for an already
@@ -132,14 +184,29 @@ type EscalationRule struct {
 // non-empty condition list must match (OR within a list); an empty list
 // matches everything.
 type RoutingRule struct {
-	Name      string          `koanf:"name" yaml:"name,omitempty" json:"name,omitempty" doc:"Rule name, shown in validation errors" default:""`
-	Cameras   []string        `koanf:"cameras" yaml:"cameras,omitempty" json:"cameras,omitempty" doc:"Cameras this rule applies to; empty matches all cameras"`
-	Labels    []string        `koanf:"labels" yaml:"labels,omitempty" json:"labels,omitempty" doc:"Labels this rule applies to; empty matches all labels"`
-	Zones     []string        `koanf:"zones" yaml:"zones,omitempty" json:"zones,omitempty" doc:"Zones this rule applies to; empty matches all zones"`
-	Sublabels []string        `koanf:"sublabels" yaml:"sublabels,omitempty" json:"sublabels,omitempty" doc:"Sublabels this rule applies to; empty matches all sublabels"`
-	MinThreat *int            `koanf:"min_threat" yaml:"min_threat,omitempty" json:"min_threat,omitempty" doc:"Minimum threat level (0 Normal, 1 Suspicious, 2 Critical) an event must reach to match this rule; -1 matches any threat level" default:"-1"`
-	Targets   []RoutingTarget `koanf:"targets" yaml:"targets,omitempty" json:"targets,omitempty" doc:"Provider profiles that receive alerts matching this rule"`
+	Name      string   `koanf:"name" yaml:"name,omitempty" json:"name,omitempty" doc:"Rule name, shown in validation errors and in the delivery ledger" default:""`
+	Enabled   *bool    `koanf:"enabled" yaml:"enabled,omitempty" json:"enabled,omitempty" doc:"Whether this rule participates in routing; absent means enabled, so old configs keep working" default:"true"`
+	Cameras   []string `koanf:"cameras" yaml:"cameras,omitempty" json:"cameras,omitempty" doc:"Cameras this rule applies to; empty matches all cameras"`
+	Labels    []string `koanf:"labels" yaml:"labels,omitempty" json:"labels,omitempty" doc:"Labels this rule applies to; empty matches all labels"`
+	Zones     []string `koanf:"zones" yaml:"zones,omitempty" json:"zones,omitempty" doc:"Zones this rule applies to; empty matches all zones"`
+	Sublabels []string `koanf:"sublabels" yaml:"sublabels,omitempty" json:"sublabels,omitempty" doc:"Sublabels this rule applies to; empty matches all sublabels"`
+	MinThreat *int     `koanf:"min_threat" yaml:"min_threat,omitempty" json:"min_threat,omitempty" doc:"Minimum threat level (0 Normal, 1 Suspicious, 2 Critical) an event must reach to match this rule; -1 matches any threat level" default:"-1"`
+	// MaxThreat caps the threat level a rule matches, for "low threat
+	// only to the quiet channel" rules. Unlike MinThreat, a capped rule
+	// never matches an event whose threat is still unknown (no GenAI
+	// data yet): unknown is not Normal.
+	MaxThreat *int `koanf:"max_threat" yaml:"max_threat,omitempty" json:"max_threat,omitempty" doc:"Maximum threat level (0 Normal, 1 Suspicious, 2 Critical) an event may have to match this rule; -1 means no cap. A capped rule does not match events whose threat level is unknown yet" default:"-1"`
+	// Triggers lists Frigate semantic-trigger names. A rule with
+	// triggers only matches semantic-trigger alerts naming one of them,
+	// and a trigger alert only matches such rules; ordinary review /
+	// event alerts never match a trigger rule.
+	Triggers        []string        `koanf:"triggers" yaml:"triggers,omitempty" json:"triggers,omitempty" doc:"Frigate semantic-trigger names this rule applies to; empty means an ordinary rule that never matches semantic-trigger alerts"`
+	MinTriggerScore *float64        `koanf:"min_trigger_score" yaml:"min_trigger_score,omitempty" json:"min_trigger_score,omitempty" doc:"Minimum semantic-trigger score (0-1) required to match this rule" minimum:"0" maximum:"1" default:"0"`
+	Targets         []RoutingTarget `koanf:"targets" yaml:"targets,omitempty" json:"targets,omitempty" doc:"Provider profiles that receive alerts matching this rule"`
 }
+
+// EnabledOrDefault reports whether the rule participates in routing.
+func (r RoutingRule) EnabledOrDefault() bool { return DerefBool(r.Enabled, true) }
 
 // RoutingTarget selects provider profiles by name and index. Index -1
 // selects every profile of that provider.
@@ -171,7 +238,22 @@ type General struct {
 	GenAI                   GenAIConfig      `koanf:"genai" yaml:"genai,omitempty" json:"genai,omitempty" doc:"GenAI feature settings"`
 	ThreatPriority          ThreatPriority   `koanf:"threat_priority" yaml:"threat_priority,omitempty" json:"threat_priority,omitempty" doc:"Per-threat-level notification priority per provider"`
 	Proxy                   Proxy            `koanf:"proxy" yaml:"proxy,omitempty" json:"proxy,omitempty" doc:"Outbound proxy for notification delivery"`
+	// UpdateCheckEnabled gates the periodic GitHub releases check that
+	// powers the console update banner. Pointer: unset means on. The
+	// check only reads the public releases feed (no user data) and
+	// never updates anything by itself; off means zero outbound calls.
+	UpdateCheckEnabled *bool `koanf:"update_check_enabled" yaml:"update_check_enabled,omitempty" json:"update_check_enabled,omitempty" doc:"Check GitHub releases for a newer version and show a console banner (never self-updates); unset means on" default:"true"`
+	// MetricsEnabled exposes GET /metrics (Prometheus text). Pointer:
+	// unset means off. When the console password is on, /metrics
+	// requires it too.
+	MetricsEnabled *bool `koanf:"metrics_enabled" yaml:"metrics_enabled,omitempty" json:"metrics_enabled,omitempty" doc:"Expose Prometheus metrics at /metrics; unset means off" default:"false"`
 }
+
+// UpdateCheckOn reports whether the release check may run.
+func (g General) UpdateCheckOn() bool { return DerefBool(g.UpdateCheckEnabled, true) }
+
+// MetricsOn reports whether /metrics is exposed.
+func (g General) MetricsOn() bool { return DerefBool(g.MetricsEnabled, false) }
 
 // Proxy configures the outbound proxy used when delivering notifications.
 // It applies to notification traffic (and the monitor check-in) only;
@@ -342,7 +424,13 @@ type Bark struct {
 	URL         string `koanf:"url" yaml:"url,omitempty" json:"url,omitempty" doc:"URL opened when the Bark notification is tapped"`
 	Group       string `koanf:"group" yaml:"group,omitempty" json:"group,omitempty" doc:"Bark notification group"`
 	Level       string `koanf:"level" yaml:"level,omitempty" json:"level,omitempty" enum:"active,timeSensitive,passive" doc:"Bark notification level (active, timeSensitive, passive); empty sends the server default"`
-	Proxy       string `koanf:"proxy" yaml:"proxy,omitempty" json:"proxy,omitempty" doc:"Per-profile proxy override: empty follows alerts.general.proxy, 'direct' forces a direct connection, or a proxy URL of its own."`
+	// UpdateInPlace sends a stable per-review id so the GenAI update
+	// replaces the initial notification instead of stacking a second
+	// one. Pointer: unset means on. Needs Bark app >= 1.5.2 and
+	// bark-server >= 2.2.5; older versions ignore the id.
+	UpdateInPlace *bool  `koanf:"update_in_place" yaml:"update_in_place,omitempty" json:"update_in_place,omitempty" doc:"Update the same notification in place for the GenAI update (stable id); unset means on. Needs Bark app >= 1.5.2 and bark-server >= 2.2.5."`
+	AckAction     string `koanf:"ack_action" yaml:"ack_action,omitempty" json:"ack_action,omitempty" enum:"update,delete" doc:"When the alert is acknowledged on another channel: update this notification to an acknowledged state (default) or delete it (delete travels as a silent push and may arrive late)"`
+	Proxy         string `koanf:"proxy" yaml:"proxy,omitempty" json:"proxy,omitempty" doc:"Per-profile proxy override: empty follows alerts.general.proxy, 'direct' forces a direct connection, or a proxy URL of its own."`
 }
 
 type Discord struct {
@@ -358,7 +446,11 @@ type Gotify struct {
 	Token       string `koanf:"token" yaml:"token,omitempty" json:"token,omitempty" doc:"Gotify app token" default:""`
 	Insecure    bool   `koanf:"ignoressl" yaml:"ignoressl,omitempty" json:"ignoressl,omitempty" doc:"Ignore TLS/SSL errors" default:"false"`
 	Priority    int    `koanf:"priority" yaml:"priority,omitempty" json:"priority,omitempty" minimum:"0" maximum:"10" doc:"Gotify message priority" default:"0"`
-	Proxy       string `koanf:"proxy" yaml:"proxy,omitempty" json:"proxy,omitempty" doc:"Per-profile proxy override: empty follows alerts.general.proxy, 'direct' forces a direct connection, or a proxy URL of its own."`
+	// ActionsEnabled attaches client::action buttons. They render only
+	// in the Gotify web UI >= 3.2.0; the Android app does not show them.
+	ActionsEnabled *bool    `koanf:"actions_enabled" yaml:"actions_enabled,omitempty" json:"actions_enabled,omitempty" doc:"Attach action buttons (acknowledge / silence). Visible only in the Gotify web UI >= 3.2.0, not in the Android app; needs alerts.actions.callback_base_url reachable from the browser."`
+	ActionButtons  []string `koanf:"action_buttons" yaml:"action_buttons,omitempty" json:"action_buttons,omitempty" doc:"Which action buttons to attach (ack, snooze, silence, silence_morning, silence_all, restore; at most 3). Empty means ack + silence + silence_morning."`
+	Proxy          string   `koanf:"proxy" yaml:"proxy,omitempty" json:"proxy,omitempty" doc:"Per-profile proxy override: empty follows alerts.general.proxy, 'direct' forces a direct connection, or a proxy URL of its own."`
 }
 
 type Matrix struct {
@@ -384,11 +476,15 @@ type Mattermost struct {
 
 type Ntfy struct {
 	AlertCommon `koanf:",squash" yaml:",inline"`
-	Server      string              `koanf:"server" yaml:"server,omitempty" json:"server,omitempty" doc:"Ntfy Server address" default:""`
-	Topic       string              `koanf:"topic" yaml:"topic,omitempty" json:"topic,omitempty" doc:"Ntfy topic" default:""`
-	Insecure    bool                `koanf:"ignoressl" yaml:"ignoressl,omitempty" json:"ignoressl,omitempty" doc:"Ignore TLS/SSL errors" default:"false"`
-	Headers     []map[string]string `koanf:"headers" yaml:"headers,omitempty" json:"headers,omitempty" doc:"HTTP headers to include with Ntfy notifications"`
-	Proxy       string              `koanf:"proxy" yaml:"proxy,omitempty" json:"proxy,omitempty" doc:"Per-profile proxy override: empty follows alerts.general.proxy, 'direct' forces a direct connection, or a proxy URL of its own."`
+	Server      string `koanf:"server" yaml:"server,omitempty" json:"server,omitempty" doc:"Ntfy Server address" default:""`
+	Topic       string `koanf:"topic" yaml:"topic,omitempty" json:"topic,omitempty" doc:"Ntfy topic" default:""`
+	// ActionsEnabled attaches up to 3 http action buttons, executed by
+	// the phone against alerts.actions.callback_base_url.
+	ActionsEnabled *bool               `koanf:"actions_enabled" yaml:"actions_enabled,omitempty" json:"actions_enabled,omitempty" doc:"Attach action buttons (acknowledge / silence) executed by the phone; needs alerts.actions.callback_base_url reachable from the phone (same LAN, VPN, or public HTTPS reverse proxy)."`
+	ActionButtons  []string            `koanf:"action_buttons" yaml:"action_buttons,omitempty" json:"action_buttons,omitempty" doc:"Which action buttons to attach (ack, snooze, silence, silence_morning, silence_all, restore; at most 3). Empty means ack + silence + silence_morning."`
+	Insecure       bool                `koanf:"ignoressl" yaml:"ignoressl,omitempty" json:"ignoressl,omitempty" doc:"Ignore TLS/SSL errors" default:"false"`
+	Headers        []map[string]string `koanf:"headers" yaml:"headers,omitempty" json:"headers,omitempty" doc:"HTTP headers to include with Ntfy notifications"`
+	Proxy          string              `koanf:"proxy" yaml:"proxy,omitempty" json:"proxy,omitempty" doc:"Per-profile proxy override: empty follows alerts.general.proxy, 'direct' forces a direct connection, or a proxy URL of its own."`
 }
 
 type Pushover struct {
@@ -431,19 +527,20 @@ type SMTP struct {
 
 type Telegram struct {
 	AlertCommon              `koanf:",squash" yaml:",inline"`
-	ChatID                   int64  `koanf:"chatid" yaml:"chatid,omitempty" json:"chatid,omitempty" doc:"Telegram chat ID" default:"0"`
-	MessageThreadID          int    `koanf:"message_thread_id" yaml:"message_thread_id,omitempty" json:"message_thread_id,omitempty" doc:"Send message to thread by ID" default:"0"`
-	Token                    string `koanf:"token" yaml:"token,omitempty" json:"token,omitempty" doc:"Telegram bot token" default:""`
-	SendClip                 bool   `koanf:"send_clip" yaml:"send_clip,omitempty" json:"send_clip,omitempty" doc:"Send event video clip instead of snapshot image" default:"false"`
-	SendClipAfterSnapshot    bool   `koanf:"send_clip_after_snapshot" yaml:"send_clip_after_snapshot,omitempty" json:"send_clip_after_snapshot,omitempty" doc:"Send snapshot first, then replace it with the event video clip once available (within clip_max_size)" default:"false"`
-	ClipMaxSize              int    `koanf:"clip_max_size" yaml:"clip_max_size,omitempty" json:"clip_max_size,omitempty" doc:"Maximum clip size (MB) to upload when replacing the snapshot. Telegram's cloud Bot API caps uploads at 50 MB; a self-hosted local Bot API server allows up to 2000 MB" default:"50"`
-	ClipTranscode            bool   `koanf:"clip_transcode" yaml:"clip_transcode,omitempty" json:"clip_transcode,omitempty" doc:"Re-encode the clip with ffmpeg to a smaller H.264/AAC video before uploading it (requires ffmpeg)" default:"false"`
-	ClipTranscodeHeight      int    `koanf:"clip_transcode_height" yaml:"clip_transcode_height,omitempty" json:"clip_transcode_height,omitempty" doc:"Maximum height (pixels) of the transcoded clip. Smaller clips are not upscaled" default:"720"`
-	ClipTranscodeBitrate     int    `koanf:"clip_transcode_bitrate" yaml:"clip_transcode_bitrate,omitempty" json:"clip_transcode_bitrate,omitempty" doc:"Maximum video bitrate (kbit/s) of the transcoded clip" default:"1000"`
-	ClipTranscodeTimeout     int    `koanf:"clip_transcode_timeout" yaml:"clip_transcode_timeout,omitempty" json:"clip_transcode_timeout,omitempty" doc:"Seconds to wait for ffmpeg before giving up on the clip" default:"120"`
-	ClipTranscodeVAAPIDevice string `koanf:"clip_transcode_vaapi_device" yaml:"clip_transcode_vaapi_device,omitempty" json:"clip_transcode_vaapi_device,omitempty" doc:"VAAPI render device (e.g. /dev/dri/renderD128) to transcode on the GPU, falling back to software if it fails" default:""`
-	Proxy                    string `koanf:"proxy" yaml:"proxy,omitempty" json:"proxy,omitempty" doc:"Per-profile proxy override: empty follows alerts.general.proxy, 'direct' forces a direct connection, or a proxy URL of its own."`
-	ButtonsEnabled           bool   `koanf:"buttons_enabled" yaml:"buttons_enabled,omitempty" json:"buttons_enabled,omitempty" doc:"Attach inline silence buttons to notifications and receive button taps via getUpdates long polling. Enabling this takes over ALL updates for this bot token: the same bot cannot be used for updates anywhere else (Home Assistant, scripts, a webhook). Use a dedicated bot." default:"false"`
+	ChatID                   int64    `koanf:"chatid" yaml:"chatid,omitempty" json:"chatid,omitempty" doc:"Telegram chat ID" default:"0"`
+	MessageThreadID          int      `koanf:"message_thread_id" yaml:"message_thread_id,omitempty" json:"message_thread_id,omitempty" doc:"Send message to thread by ID" default:"0"`
+	Token                    string   `koanf:"token" yaml:"token,omitempty" json:"token,omitempty" doc:"Telegram bot token" default:""`
+	SendClip                 bool     `koanf:"send_clip" yaml:"send_clip,omitempty" json:"send_clip,omitempty" doc:"Send event video clip instead of snapshot image" default:"false"`
+	SendClipAfterSnapshot    bool     `koanf:"send_clip_after_snapshot" yaml:"send_clip_after_snapshot,omitempty" json:"send_clip_after_snapshot,omitempty" doc:"Send snapshot first, then replace it with the event video clip once available (within clip_max_size)" default:"false"`
+	ClipMaxSize              int      `koanf:"clip_max_size" yaml:"clip_max_size,omitempty" json:"clip_max_size,omitempty" doc:"Maximum clip size (MB) to upload when replacing the snapshot. Telegram's cloud Bot API caps uploads at 50 MB; a self-hosted local Bot API server allows up to 2000 MB" default:"50"`
+	ClipTranscode            bool     `koanf:"clip_transcode" yaml:"clip_transcode,omitempty" json:"clip_transcode,omitempty" doc:"Re-encode the clip with ffmpeg to a smaller H.264/AAC video before uploading it (requires ffmpeg)" default:"false"`
+	ClipTranscodeHeight      int      `koanf:"clip_transcode_height" yaml:"clip_transcode_height,omitempty" json:"clip_transcode_height,omitempty" doc:"Maximum height (pixels) of the transcoded clip. Smaller clips are not upscaled" default:"720"`
+	ClipTranscodeBitrate     int      `koanf:"clip_transcode_bitrate" yaml:"clip_transcode_bitrate,omitempty" json:"clip_transcode_bitrate,omitempty" doc:"Maximum video bitrate (kbit/s) of the transcoded clip" default:"1000"`
+	ClipTranscodeTimeout     int      `koanf:"clip_transcode_timeout" yaml:"clip_transcode_timeout,omitempty" json:"clip_transcode_timeout,omitempty" doc:"Seconds to wait for ffmpeg before giving up on the clip" default:"120"`
+	ClipTranscodeVAAPIDevice string   `koanf:"clip_transcode_vaapi_device" yaml:"clip_transcode_vaapi_device,omitempty" json:"clip_transcode_vaapi_device,omitempty" doc:"VAAPI render device (e.g. /dev/dri/renderD128) to transcode on the GPU, falling back to software if it fails" default:""`
+	Proxy                    string   `koanf:"proxy" yaml:"proxy,omitempty" json:"proxy,omitempty" doc:"Per-profile proxy override: empty follows alerts.general.proxy, 'direct' forces a direct connection, or a proxy URL of its own."`
+	ActionButtons            []string `koanf:"action_buttons" yaml:"action_buttons,omitempty" json:"action_buttons,omitempty" doc:"Which action buttons to attach when buttons_enabled is on (ack, snooze, silence, silence_morning, silence_all, restore; at most 4). Empty keeps the classic silence / silence-until-morning / silence-all set."`
+	ButtonsEnabled           bool     `koanf:"buttons_enabled" yaml:"buttons_enabled,omitempty" json:"buttons_enabled,omitempty" doc:"Attach inline silence buttons to notifications and receive button taps via getUpdates long polling. Enabling this takes over ALL updates for this bot token: the same bot cannot be used for updates anywhere else (Home Assistant, scripts, a webhook). Use a dedicated bot." default:"false"`
 }
 
 type Webhook struct {

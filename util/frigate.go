@@ -76,7 +76,7 @@ func getFrigateAuthToken() error {
 	auth, _ := http.NewRequest(http.MethodPost, authurl, bytes.NewBuffer(auth_payload))
 
 	log.Trace().
-		Str("url", authurl).
+		Str("url", RedactURL(authurl)).
 		Bool("insecure", FrigateInsecure).
 		Msg("Attempting authentication")
 	response, err := client.Do(auth)

@@ -70,11 +70,28 @@ frigate:
 
 ## Alerting methods
 # Any combination of alert destinations can be configured
-alerts:  
+alerts:
+  # Notification action buttons (acknowledge / snooze / silence).
+  # ntfy/Gotify buttons are executed by the phone/browser, so this must
+  # be an address the phone can reach (same LAN, VPN, or public HTTPS
+  # reverse proxy). Empty disables ntfy/Gotify buttons; Telegram
+  # buttons do not need it. Per-profile: ntfy/gotify actions_enabled,
+  # action_buttons on ntfy/gotify/telegram, bark update_in_place.
+  # actions:
+  #   callback_base_url: http://192.0.2.10:8000
   # General config applies to all alert methods below
   general:
     # Minimum seconds between alerts from any camera (Default: 0, disabled)
     cooldown:
+    # Delivery-ledger entries kept (sent, partial, failed and suppressed,
+    # with reasons; 100-20000, Default: 2000). Legacy history_retention
+    # is still accepted as its initial value.
+    # ledger_retention: 2000
+    # Check GitHub releases for a newer version and show a console banner
+    # (Default: true; never self-updates, no user data sent)
+    # update_check_enabled: true
+    # Expose Prometheus metrics at /metrics (Default: false; 404 when off)
+    # metrics_enabled: false
     # Additional per-camera cooldowns in seconds; both cooldowns must elapse
     # Camera names must match Frigate configuration; omitted cameras default to 0
     camera_cooldown:
@@ -136,6 +153,28 @@ alerts:
     #     - localhost
     # Each provider profile also accepts its own `proxy:` setting: empty follows this
     # global proxy, `direct` forces a direct connection, or a proxy URL of its own.
+
+  # Routing rules (optional): narrow alerts to provider profiles.
+  # Rules combine; no_match decides when none matches (all = previous
+  # behaviour, none = strict). max_threat caps a rule (unknown threat
+  # never matches a capped rule); triggers/min_trigger_score route
+  # Frigate semantic triggers (needs semantic_triggers.enabled).
+  # routing:
+  #   no_match: all
+  #   semantic_triggers:
+  #     enabled: false
+  #   rules:
+  #     - name: "Low threat only to Bark (quiet)"
+  #       max_threat: 0
+  #       targets:
+  #         - provider: bark
+  #           index: 0
+  #     - name: "Delivery person at the door"
+  #       triggers: [delivery_person]
+  #       min_trigger_score: 0.7
+  #       targets:
+  #         - provider: telegram
+  #           index: -1
 
   # If configured, ignore events between times below
   quiet:
@@ -220,6 +259,21 @@ alerts:
     ignoressl:
     # Custom notification template, if desired
     template:
+    # Action buttons (ack/silence): web UI >= 3.2.0 only, not the
+    # Android app; needs alerts.actions.callback_base_url (above)
+    # actions_enabled: false
+    # action_buttons: [ack, silence, silence_morning]
+
+  # Bark Config (iOS push; snapshot image via public_url or LAN address)
+  # bark:
+  #   - enabled: false
+  #     server: https://api.day.app
+  #     device_key:
+  #     # GenAI update replaces the original notification (Default: true;
+  #     # needs Bark app >= 1.5.2 and bark-server >= 2.2.5)
+  #     update_in_place: true
+  #     # Ack elsewhere: update this copy (default) or delete it
+  #     ack_action: update
 
   # Matrix Config
   matrix:
@@ -344,6 +398,10 @@ alerts:
     template:
     # Set to true to allow self-signed certificates
     ignoressl:
+    # Action buttons executed by the phone: it must reach
+    # alerts.actions.callback_base_url (same LAN, VPN, or public HTTPS)
+    # actions_enabled: false
+    # action_buttons: [ack, silence, silence_morning]
 
   # Telegram Config
   telegram:
@@ -374,6 +432,10 @@ alerts:
     clip_transcode_vaapi_device:
     # Message Thead ID
     message_thread_id:
+    # Inline silence buttons (needs a dedicated bot; see docs)
+    # buttons_enabled: false
+    # Which buttons (at most 4); empty keeps silence/silence_morning/silence_all
+    # action_buttons: [ack, silence, silence_morning, silence_all]
     # Bot API token
     token:
     # Custom notification template, if desired

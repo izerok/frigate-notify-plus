@@ -23,6 +23,12 @@ English | [简体中文](README.zh-CN.md)
 | Broke the config, no way back | Automatic backups (newest 20), one-click restore, rollback on failure |
 | Leaving home means flipping five switches | One-tap scenes + per-switch schedules; scenes trigger HomeKit automations |
 | No idea if alerts went out | Delivery state, filterable/exportable history, daily/weekly statistics digests |
+| “Why didn't it notify me?” | Delivery ledger: every suppression (quiet, zone/label/score, cooldown, mute, switch off, no channel) is recorded with its reason and the gate chain; partial channel failures show per channel |
+| Buttons only on Telegram | One ack/snooze/silence model on Telegram, ntfy and Gotify — honestly: ntfy/Gotify taps call the console from the phone, so they need the same LAN, a VPN, or a public HTTPS reverse proxy, and Gotify buttons show only in its web UI ≥ 3.2.0, not the Android app |
+| Bark stacks a second push for GenAI | Bark updates in place by default (stable id; needs Bark app ≥ 1.5.2, bark-server ≥ 2.2.5), and an ack elsewhere syncs the Bark copy |
+| Routing can't say “low threat, quiet channel only” | Threat bands (`min_threat`/`max_threat`, unknown threat never matches a capped rule), rule on/off, strict `no_match: none`, and Frigate semantic triggers routed by name/score |
+| Restoring a backup is a leap of faith | Restore rehearsal first (integrity, offline config validation, diff, blockers — nothing touched), plus a redacted export for sharing that cannot be restored |
+| No idea a new version exists | Console update banner (checks GitHub releases every 6h, never self-updates, can be turned off) and optional Prometheus `/metrics` (off by default) |
 
 ## Install
 
@@ -32,8 +38,8 @@ You need Frigate 0.18.x reachable on your LAN and Docker. GenAI features need a 
 docker run -d --name frigate-notify-plus --network host \
   -v /srv/frigate-notify-plus:/data \
   -e TZ=Asia/Shanghai \
-  ghcr.io/izerok/frigate-notify-plus:v0.2.0
-# Docker Hub: zerozzcc/frigate-notify-plus:v0.2.0
+  ghcr.io/izerok/frigate-notify-plus:v0.3.0
+# Docker Hub: zerozzcc/frigate-notify-plus:v0.3.0
 ```
 
 Open `http://<host>:8000` and follow the three-step first-run guide. All state lives in the mounted `/data`; upgrading is an image-tag swap. Compose and offline tarball: see the [install docs](docs/install.md).

@@ -53,7 +53,19 @@ client.connect("127.0.0.1", 1883, 60)
 client.loop_start()
 
 which = sys.argv[1]
-if which in ("new2", "new3", "new4"):
+TRIGGERS = {
+    # Semantic triggers for the WS-C phase: a claiming rule exists for
+    # delivery_person at min score 0.7.
+    "trigger": {"name": "delivery_person", "camera": "front_door",
+                "event_id": "evt-verify-1", "type": "semantic", "score": 0.9},
+    "trigger-unknown": {"name": "package_left", "camera": "front_door",
+                        "event_id": "evt-verify-2", "type": "semantic", "score": 0.95},
+    "trigger-low": {"name": "delivery_person", "camera": "front_door",
+                    "event_id": "evt-verify-3", "type": "semantic", "score": 0.4},
+}
+if which in TRIGGERS:
+    client.publish("frigate/triggers", json.dumps(TRIGGERS[which]))
+elif which in ("new2", "new3", "new4", "new5"):
     # Fresh review/detection ids: the zone cache and already-notified
     # tracking key on them, so ledger suppression scenarios need new ones.
     n = which[-1]

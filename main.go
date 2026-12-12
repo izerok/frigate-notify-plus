@@ -79,7 +79,15 @@ func main() {
 		}
 	}
 
-	_, jsonlogenv = os.LookupEnv("FN_JSONLOG")
+	// FN_JSONLOG=1/true/yes enables structured JSON console logs;
+	// =0/false/no (or unset) keeps the human console format. The log
+	// file is always JSON lines either way.
+	if v, ok := os.LookupEnv("FN_JSONLOG"); ok {
+		switch strings.ToLower(strings.TrimSpace(v)) {
+		case "1", "true", "yes", "on":
+			jsonlogenv = true
+		}
+	}
 	if !jsonlog && !jsonlogenv {
 		_, nocolorenv = os.LookupEnv("FN_NOCOLOR")
 		logwriter = zerolog.ConsoleWriter{Out: os.Stdout, TimeFormat: "2006/01/02 15:04:05 -0700", NoColor: nocolorenv || nocolor}
@@ -154,6 +162,15 @@ func main() {
 	// corrupt files are not fatal; mutes are irrelevant in setup mode but
 	// the call must not fail there, and ConfigFile is set by now.
 	notifier.LoadMutes()
+
+	// Action-button state: signing secret + ack store. The secret is
+	// deliberately not part of state backups, so buttons issued before
+	// a restore stop working afterwards.
+	actionsDir := config.DataDir
+	if actionsDir == "" {
+		actionsDir = filepath.Dir(config.ConfigFile)
+	}
+	notifier.SetActionsStateDir(actionsDir)
 
 	// Load control switches (switches.json next to the config file). The
 	// store is the single source of truth for the global, per-camera and

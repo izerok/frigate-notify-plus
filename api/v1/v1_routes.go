@@ -43,6 +43,16 @@ func Registerv1Routes(api huma.API) {
 		Tags:        []string{"Status"},
 	}, GetVersion)
 
+	// GET /version/check
+	huma.Register(api, huma.Operation{
+		OperationID: "get-version-check",
+		Method:      http.MethodGet,
+		Path:        V1_PREFIX + "/version/check",
+		Summary:     V1_PREFIX + "/version/check",
+		Description: "Whether a newer GitHub release exists (server-cached, never self-updates)",
+		Tags:        []string{"Status"},
+	}, GetVersionCheck)
+
 	// GET /status
 	huma.Register(api, huma.Operation{
 		OperationID: "get-status",
@@ -576,6 +586,16 @@ func Registerv1Routes(api huma.API) {
 		Description: "Restore a state backup (current state is snapshotted first)",
 		Tags:        []string{"Backup"},
 	}, PostBackupRestore)
+
+	// POST /backups/{name}/rehearse
+	huma.Register(api, huma.Operation{
+		OperationID: "post-backup-rehearse",
+		Method:      http.MethodPost,
+		Path:        V1_PREFIX + "/backups/{name}/rehearse",
+		Summary:     V1_PREFIX + "/backups/{name}/rehearse",
+		Description: "Dry-run a restore: integrity, offline config validation and diff against current state; changes nothing",
+		Tags:        []string{"Backup"},
+	}, PostBackupRehearse)
 
 	// DELETE /backups/{name}
 	huma.Register(api, huma.Operation{

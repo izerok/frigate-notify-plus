@@ -35,6 +35,28 @@ func BuildHTTPParams(params ...map[string]string) string {
 	return "?" + paramList.Encode()
 }
 
+// isSecretHeader names headers whose values must never reach the logs:
+// credentials, and the ntfy X-Actions header, which embeds signed
+// action-button tokens.
+func isSecretHeader(k string) bool {
+	switch strings.ToLower(k) {
+	case "authorization", "x-actions", "x-fn-action-token", "x-gotify-key":
+		return true
+	}
+	return false
+}
+
+// redactErr masks the request URL inside a transport error. The raw
+// error embeds the full URL — Telegram bot token, Bark device key,
+// webhook token and all — and that text lands in logs, the delivery
+// ledger and the status page.
+func redactErr(err error, rawURL string) error {
+	if err == nil {
+		return nil
+	}
+	return errors.New(RedactErrorText(err.Error(), rawURL))
+}
+
 func setUserAgent(req *http.Request) *http.Request {
 	req.Header.Add("User-Agent", AppUserAgent)
 	return req
@@ -106,7 +128,7 @@ func httpGet(url string, client *http.Client, insecure bool, params string, head
 	var logheaders []map[string]string
 	for _, h := range headers {
 		for k := range h {
-			if strings.ToLower(k) == "authorization" {
+			if isSecretHeader(k) {
 				modifiedHeader := make(map[string]string)
 				modifiedHeader[k] = "--secret removed--"
 				logheaders = append(logheaders, modifiedHeader)
@@ -118,13 +140,13 @@ func httpGet(url string, client *http.Client, insecure bool, params string, head
 
 	// Send HTTP GET
 	log.Trace().
-		Str("url", url).
+		Str("url", RedactURL(url)).
 		Interface("headers", logheaders).
 		Bool("insecure", insecure).
 		Msg("HTTP GET")
 	response, err := client.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, redactErr(err, url)
 	}
 	defer response.Body.Close()
 
@@ -224,7 +246,7 @@ func HTTPPostFrigate(url string, insecure bool, payload []byte, contentType stri
 	var logheaders []map[string]string
 	for _, h := range headers {
 		for k := range h {
-			if strings.ToLower(k) == "authorization" {
+			if isSecretHeader(k) {
 				modifiedHeader := make(map[string]string)
 				modifiedHeader[k] = "--secret removed--"
 				logheaders = append(logheaders, modifiedHeader)
@@ -236,13 +258,13 @@ func HTTPPostFrigate(url string, insecure bool, payload []byte, contentType stri
 
 	// Send HTTP POST
 	log.Trace().
-		Str("url", url).
+		Str("url", RedactURL(url)).
 		Interface("headers", logheaders).
 		Bool("insecure", insecure).
 		Msg("HTTP POST (Frigate)")
 	response, err := client.Do(req)
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, redactErr(err, url)
 	}
 	defer response.Body.Close()
 
@@ -348,7 +370,7 @@ func httpPostAttempts(url string, client *http.Client, proxySetting string, inse
 		var logheaders []map[string]string
 		for _, h := range headers {
 			for k := range h {
-				if strings.ToLower(k) == "authorization" {
+				if isSecretHeader(k) {
 					modifiedHeader := make(map[string]string)
 					modifiedHeader[k] = "--secret removed--"
 					logheaders = append(logheaders, modifiedHeader)
@@ -361,14 +383,14 @@ func httpPostAttempts(url string, client *http.Client, proxySetting string, inse
 		// Send HTTP POST
 		if json.Valid(payload) {
 			log.Trace().
-				Str("url", url).
+				Str("url", RedactURL(url)).
 				Interface("headers", logheaders).
 				RawJSON("body", payload).
 				Bool("insecure", insecure).
 				Msg("HTTP POST")
 		} else {
 			log.Trace().
-				Str("url", url).
+				Str("url", RedactURL(url)).
 				Interface("headers", logheaders).
 				Interface("body", payload).
 				Bool("insecure", insecure).
@@ -383,17 +405,17 @@ func httpPostAttempts(url string, client *http.Client, proxySetting string, inse
 			log.Warn().
 				Int("attempt", attempt).
 				Int("max_tries", attempts).
-				Err(err).
+				Err(redactErr(err, url)).
 				Msg("HTTP Request failed, retries exceeded")
 			if proxyx.WouldUseProxy(proxySetting, url) {
-				return nil, fmt.Errorf("request via proxy %s failed: %w", proxyx.Describe(proxySetting), err)
+				return nil, fmt.Errorf("request via proxy %s failed: %w", proxyx.Describe(proxySetting), redactErr(err, url))
 			}
-			return nil, err
+			return nil, redactErr(err, url)
 		}
 		log.Warn().
 			Int("attempt", attempt).
 			Int("max_tries", attempts).
-			Err(err).
+			Err(redactErr(err, url)).
 			Msg("HTTP Request failed, retrying in 2 seconds...")
 		time.Sleep(2 * time.Second)
 	}
@@ -416,5 +438,41 @@ func httpPostAttempts(url string, client *http.Client, proxySetting string, inse
 		return body, fmt.Errorf("failed to send request, got status code %v", response.StatusCode)
 	}
 
+	return body, nil
+}
+
+// HTTPMethodProxiedOnce sends one request with an arbitrary method
+// through the per-profile proxy resolution, exactly once (no retry:
+// the callers are idempotent state syncs — ntfy sequence clear — where
+// a lost response must not spin). Non-2xx is an error carrying the
+// status code.
+func HTTPMethodProxiedOnce(method, url string, insecure bool, proxySetting string, payload []byte, headers ...map[string]string) ([]byte, error) {
+	client := proxyx.Client(proxySetting, time.Duration(HTTPTimeout)*time.Second, insecure)
+	req, err := http.NewRequest(method, url, bytes.NewBuffer(payload))
+	if err != nil {
+		return nil, err
+	}
+	for _, h := range headers {
+		for k, v := range h {
+			req.Header.Add(k, v)
+		}
+	}
+	setUserAgent(req)
+	log.Trace().Str("url", RedactURL(url)).Str("method", method).Msg("HTTP request")
+	response, err := client.Do(req)
+	if err != nil {
+		if proxyx.WouldUseProxy(proxySetting, url) {
+			return nil, fmt.Errorf("request via proxy %s failed: %w", proxyx.Describe(proxySetting), redactErr(err, url))
+		}
+		return nil, redactErr(err, url)
+	}
+	defer response.Body.Close()
+	body, err := io.ReadAll(response.Body)
+	if err != nil {
+		return nil, err
+	}
+	if response.StatusCode < 200 || response.StatusCode > 299 {
+		return body, fmt.Errorf("request failed, got status code %v", response.StatusCode)
+	}
 	return body, nil
 }

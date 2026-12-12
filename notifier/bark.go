@@ -23,13 +23,19 @@ const defaultBarkServer = "https://api.day.app"
 type barkPayload struct {
 	Title string `json:"title"`
 	Body  string `json:"body"`
-	Sound string `json:"sound,omitempty"`
-	Badge *int   `json:"badge,omitempty"`
-	Icon  string `json:"icon,omitempty"`
-	Image string `json:"image,omitempty"`
-	URL   string `json:"url,omitempty"`
-	Group string `json:"group,omitempty"`
-	Level string `json:"level,omitempty"`
+	// ID is the stable per-review identifier (string, as Bark's JSON
+	// API requires): re-sending with the same id updates the existing
+	// notification in place instead of stacking a new one. Delete=1
+	// with the same id removes it (silent push, may arrive late).
+	ID     string `json:"id,omitempty"`
+	Delete int    `json:"delete,omitempty"`
+	Sound  string `json:"sound,omitempty"`
+	Badge  *int   `json:"badge,omitempty"`
+	Icon   string `json:"icon,omitempty"`
+	Image  string `json:"image,omitempty"`
+	URL    string `json:"url,omitempty"`
+	Group  string `json:"group,omitempty"`
+	Level  string `json:"level,omitempty"`
 }
 
 // barkResponse is the JSON body Bark answers with. Success is code 200;
@@ -76,6 +82,9 @@ func SendBark(event models.Event, provider notifMeta) DeliveryResult {
 		Group: profile.Group,
 		Level: profile.Level,
 	}
+	if models.DerefBool(profile.UpdateInPlace, true) && event.Extra.ReviewID != "" && !event.Extra.IsTest {
+		payload.ID = reviewSequenceID(event.Extra.ReviewID)
+	}
 	if profile.Badge != 0 {
 		badge := profile.Badge
 		payload.Badge = &badge
@@ -95,13 +104,20 @@ func SendBark(event models.Event, provider notifMeta) DeliveryResult {
 		}
 		payload.Image = snapshotURL
 	}
+	return postBark(profile, payload, event.ID, provider.index)
+}
+
+// postBark POSTs one payload to {server}/{device_key} and folds the
+// response into a DeliveryResult. Shared by the alert send and the
+// ack sync (update/delete of the same notification id).
+func postBark(profile models.Bark, payload barkPayload, eventID string, index int) DeliveryResult {
 	data, err := json.Marshal(payload)
 	if err != nil {
 		log.Warn().
-			Str("event_id", event.ID).
+			Str("event_id", eventID).
 			Str("provider", "Bark").
-			Int("provider_id", provider.index).
 			Err(err).
+			Int("provider_id", index).
 			Msg("Unable to send alert")
 		return deliveryFailure(err.Error())
 	}
@@ -115,19 +131,19 @@ func SendBark(event models.Event, provider notifMeta) DeliveryResult {
 	response, err := util.HTTPPostProxied(barkURL, false, profile.Proxy, data, "", header)
 	if err != nil {
 		log.Warn().
-			Str("event_id", event.ID).
+			Str("event_id", eventID).
 			Str("provider", "Bark").
-			Int("provider_id", provider.index).
 			Err(err).
+			Int("provider_id", index).
 			Msg("Unable to send alert")
 		return deliveryFailure(err.Error())
 	}
 	var result barkResponse
 	if err := json.Unmarshal(response, &result); err != nil {
 		log.Warn().
-			Str("event_id", event.ID).
+			Str("event_id", eventID).
 			Str("provider", "Bark").
-			Int("provider_id", provider.index).
+			Int("provider_id", index).
 			Str("response", string(response)).
 			Msg("Unable to send alert: invalid Bark response")
 		return deliveryFailure(fmt.Sprintf("invalid Bark response: %s", string(response)))
@@ -138,17 +154,49 @@ func SendBark(event models.Event, provider notifMeta) DeliveryResult {
 			msg = fmt.Sprintf("Bark returned code %d", result.Code)
 		}
 		log.Warn().
-			Str("event_id", event.ID).
+			Str("event_id", eventID).
 			Str("provider", "Bark").
-			Int("provider_id", provider.index).
+			Int("provider_id", index).
 			Str("error", msg).
 			Msg("Unable to send alert")
 		return deliveryFailure(msg)
 	}
 	log.Info().
-		Str("event_id", event.ID).
+		Str("event_id", eventID).
 		Str("provider", "Bark").
-		Int("provider_id", provider.index).
+		Int("provider_id", index).
 		Msg("Alert sent")
 	return deliverySuccess()
+}
+
+// syncBarkAck reflects an acknowledgement onto the Bark copies of the
+// same review: by default the notification is updated in place to an
+// acknowledged, passive state (so it does not vanish without
+// explanation); with ack_action=delete it is deleted instead, which
+// travels as a silent push and may be delayed by iOS background
+// refresh. Only profiles with update_in_place carry the id to target.
+// Best effort: failures only log (postBark already logs them).
+func syncBarkAck(a Action) {
+	if a.ReviewID == "" {
+		return
+	}
+	id := reviewSequenceID(a.ReviewID)
+	for i, profile := range config.ConfigData.Alerts.Bark {
+		if !profile.Enabled || !models.DerefBool(profile.UpdateInPlace, true) {
+			continue
+		}
+		var payload barkPayload
+		if profile.AckAction == "delete" {
+			payload = barkPayload{Title: "已确认", Body: "该提醒已在其他渠道确认", ID: id, Delete: 1, Level: "passive"}
+		} else {
+			payload = barkPayload{
+				Title: "✓ 已确认",
+				Body:  "该提醒已在其他渠道确认",
+				ID:    id,
+				Group: profile.Group,
+				Level: "passive",
+			}
+		}
+		postBark(profile, payload, "", i)
+	}
 }

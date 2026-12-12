@@ -13,6 +13,9 @@
 //     console password and lock the operator out;
 //   - telegram_state.json / genai_wait.json: transient runtime state
 //     (a restored Telegram offset could replay old button taps);
+//   - actions_secret / ack.json: restoring must not resurrect old
+//     action buttons — buttons issued before a restore stop working
+//     afterwards (the console says so next to the restore button);
 //   - logs/.
 //
 // Archives contain the same plaintext secrets as config.yml itself;
@@ -81,11 +84,17 @@ type FileEntry struct {
 
 // Manifest describes an archive.
 type Manifest struct {
-	Version    int         `json:"version"`
-	CreatedAt  time.Time   `json:"created_at"`
-	Trigger    string      `json:"trigger"`
-	AppVersion string      `json:"app_version"`
-	Files      []FileEntry `json:"files"`
+	Version    int       `json:"version"`
+	CreatedAt  time.Time `json:"created_at"`
+	Trigger    string    `json:"trigger"`
+	AppVersion string    `json:"app_version"`
+	// Redacted marks an export whose config secrets were stripped
+	// (see Redact). A redacted archive is for sharing/diagnosis only:
+	// Restore refuses it, because applying it would silently wipe the
+	// live credentials. Older builds ignore the flag and would restore
+	// it — never hand a redacted archive to an older build.
+	Redacted bool        `json:"redacted,omitempty"`
+	Files    []FileEntry `json:"files"`
 }
 
 // Info is one stored backup as listed to the console.
@@ -95,6 +104,7 @@ type Info struct {
 	Trigger   string    `json:"trigger"`
 	Size      int64     `json:"size"`
 	Files     []string  `json:"files"`
+	Redacted  bool      `json:"redacted,omitempty"`
 }
 
 var mu sync.Mutex
@@ -299,6 +309,7 @@ func (p Paths) List() ([]Info, error) {
 			if m, err := readManifest(data); err == nil {
 				info.CreatedAt = m.CreatedAt
 				info.Trigger = m.Trigger
+				info.Redacted = m.Redacted
 				for _, f := range m.Files {
 					info.Files = append(info.Files, f.Path)
 				}
@@ -427,6 +438,9 @@ func (p Paths) Restore(data []byte) (Manifest, error) {
 	manifest, contents, err := p.Validate(data)
 	if err != nil {
 		return Manifest{}, err
+	}
+	if manifest.Redacted {
+		return Manifest{}, fmt.Errorf("this is a redacted export (secrets stripped for sharing); it cannot be restored")
 	}
 	pre, err := p.createLocked("pre-restore")
 	if err != nil {

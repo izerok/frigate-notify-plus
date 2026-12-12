@@ -54,12 +54,24 @@ func newRouter(webuiFS fs.FS) *http.ServeMux {
 	// HomeKit pairing QR code (plain handler: huma has no binary body type).
 	router.HandleFunc("GET /api/v1/controls/homekit/qr.png", apiv1.GetHomeKitQR)
 
+	// Notification action buttons (plain handlers: CORS preflight +
+	// token header for the callback; the callback is exempt from the
+	// console password in auth.openPath, the status read is not).
+	router.HandleFunc("/api/v1/actions/callback", apiv1.PostActionCallback)
+	router.HandleFunc("GET /api/v1/actions/status", apiv1.GetActionsStatus)
+
+	// Prometheus metrics (plain handler: text exposition; default off,
+	// 404 unless alerts.general.metrics_enabled; console password
+	// applies via auth.Middleware).
+	router.HandleFunc("GET /metrics", apiv1.GetMetrics)
+
 	// History export download (plain handler: huma has no file body type).
 	router.HandleFunc("GET /api/v1/history/export", apiv1.GetHistoryExport)
 
 	// State backup download/import (plain handlers: file bodies).
 	router.HandleFunc("GET /api/v1/backups/download", apiv1.GetBackupDownload)
 	router.HandleFunc("POST /api/v1/backups/import", apiv1.PostBackupImport)
+	router.HandleFunc("POST /api/v1/backups/rehearse", apiv1.PostBackupRehearseUpload)
 
 	// Optional console auth (plain handlers: cookies). Off unless a
 	// password is set; the middleware below then gates /api/v1/*.

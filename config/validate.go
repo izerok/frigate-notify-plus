@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"html/template"
+	"net/url"
 	"os/exec"
 	"slices"
 	"strings"
@@ -14,7 +15,26 @@ import (
 	"github.com/rs/zerolog/log"
 )
 
+// Validate checks the config and probes Frigate connectivity. It has
+// runtime side effects by design (status slices, util globals): it is
+// the load/reload path for the config that is about to go live.
 func (c *Config) Validate() []string {
+	return c.validate(false)
+}
+
+// ValidateOffline is Validate without the Frigate connectivity probe
+// and without touching runtime state (Internal status, util globals).
+// It answers "is this config structurally sound" for a config that is
+// not going live — backup restore rehearsal (v0.3.0 WS-D) runs it on
+// the archived config while the current one keeps serving. Checks
+// that need a live Frigate (reachability, server version) are skipped,
+// so an offline pass does not promise the restored config can reach
+// its Frigate.
+func (c *Config) ValidateOffline() []string {
+	return c.validate(true)
+}
+
+func (c *Config) validate(offline bool) []string {
 	var validationErrors []string
 	log.Debug().Msg("Starting config validation...")
 
@@ -25,12 +45,12 @@ func (c *Config) Validate() []string {
 	c.normalizePointerDefaults()
 
 	// Check Frigate Connectivity
-	if results := c.validateFrigateServer(); len(results) > 0 {
+	if results := c.validateFrigateServer(offline); len(results) > 0 {
 		validationErrors = append(validationErrors, results...)
 	}
 
 	// Validate App Mode
-	if results := c.validateAppMode(); len(results) > 0 {
+	if results := c.validateAppMode(offline); len(results) > 0 {
 		validationErrors = append(validationErrors, results...)
 	}
 
@@ -42,7 +62,7 @@ func (c *Config) Validate() []string {
 	}
 
 	// Validate Internal settings
-	c.validateInternal()
+	c.validateInternal(offline)
 
 	// Validate Frigate polling method
 	if results := c.validateFrigatePolling(); len(results) > 0 {
@@ -71,6 +91,11 @@ func (c *Config) Validate() []string {
 
 	// Validate alert general section settings
 	if results := c.validateAlertGeneral(); len(results) > 0 {
+		validationErrors = append(validationErrors, results...)
+	}
+
+	// Validate notification action buttons + callback address
+	if results := c.validateActions(); len(results) > 0 {
 		validationErrors = append(validationErrors, results...)
 	}
 
@@ -115,9 +140,13 @@ func (c *Config) Validate() []string {
 	}
 
 	// Validate Apprise API
-	Internal.Status.Notifications.AppriseAPI = make([]models.NotifierStatus, len(c.Alerts.AppriseAPI))
+	if !offline {
+		Internal.Status.Notifications.AppriseAPI = make([]models.NotifierStatus, len(c.Alerts.AppriseAPI))
+	}
 	for id, profile := range c.Alerts.AppriseAPI {
-		Internal.Status.Notifications.AppriseAPI[id].InitNotifStatus(id, profile.Enabled)
+		if !offline {
+			Internal.Status.Notifications.AppriseAPI[id].InitNotifStatus(id, profile.Enabled)
+		}
 		if profile.Enabled {
 			if results := c.validateAppriseAPI(id); len(results) > 0 {
 				validationErrors = append(validationErrors, results...)
@@ -126,9 +155,13 @@ func (c *Config) Validate() []string {
 	}
 
 	// Validate Bark
-	Internal.Status.Notifications.Bark = make([]models.NotifierStatus, len(c.Alerts.Bark))
+	if !offline {
+		Internal.Status.Notifications.Bark = make([]models.NotifierStatus, len(c.Alerts.Bark))
+	}
 	for id, profile := range c.Alerts.Bark {
-		Internal.Status.Notifications.Bark[id].InitNotifStatus(id, profile.Enabled)
+		if !offline {
+			Internal.Status.Notifications.Bark[id].InitNotifStatus(id, profile.Enabled)
+		}
 		if profile.Enabled {
 			if results := c.validateBark(id); len(results) > 0 {
 				validationErrors = append(validationErrors, results...)
@@ -137,9 +170,13 @@ func (c *Config) Validate() []string {
 	}
 
 	// Validate Discord
-	Internal.Status.Notifications.Discord = make([]models.NotifierStatus, len(c.Alerts.Discord))
+	if !offline {
+		Internal.Status.Notifications.Discord = make([]models.NotifierStatus, len(c.Alerts.Discord))
+	}
 	for id, profile := range c.Alerts.Discord {
-		Internal.Status.Notifications.Discord[id].InitNotifStatus(id, profile.Enabled)
+		if !offline {
+			Internal.Status.Notifications.Discord[id].InitNotifStatus(id, profile.Enabled)
+		}
 		if profile.Enabled {
 			if results := c.validateDiscord(id); len(results) > 0 {
 				validationErrors = append(validationErrors, results...)
@@ -148,9 +185,13 @@ func (c *Config) Validate() []string {
 	}
 
 	// Validate Gotify
-	Internal.Status.Notifications.Gotify = make([]models.NotifierStatus, len(c.Alerts.Gotify))
+	if !offline {
+		Internal.Status.Notifications.Gotify = make([]models.NotifierStatus, len(c.Alerts.Gotify))
+	}
 	for id, profile := range c.Alerts.Gotify {
-		Internal.Status.Notifications.Gotify[id].InitNotifStatus(id, profile.Enabled)
+		if !offline {
+			Internal.Status.Notifications.Gotify[id].InitNotifStatus(id, profile.Enabled)
+		}
 		if profile.Enabled {
 			if results := c.validateGotify(id); len(results) > 0 {
 				validationErrors = append(validationErrors, results...)
@@ -159,9 +200,13 @@ func (c *Config) Validate() []string {
 	}
 
 	// Validate Matrix
-	Internal.Status.Notifications.Matrix = make([]models.NotifierStatus, len(c.Alerts.Matrix))
+	if !offline {
+		Internal.Status.Notifications.Matrix = make([]models.NotifierStatus, len(c.Alerts.Matrix))
+	}
 	for id, profile := range c.Alerts.Matrix {
-		Internal.Status.Notifications.Matrix[id].InitNotifStatus(id, profile.Enabled)
+		if !offline {
+			Internal.Status.Notifications.Matrix[id].InitNotifStatus(id, profile.Enabled)
+		}
 		if profile.Enabled {
 			if results := c.validateMatrix(id); len(results) > 0 {
 				validationErrors = append(validationErrors, results...)
@@ -170,9 +215,13 @@ func (c *Config) Validate() []string {
 	}
 
 	// Validate Mattermost
-	Internal.Status.Notifications.Mattermost = make([]models.NotifierStatus, len(c.Alerts.Mattermost))
+	if !offline {
+		Internal.Status.Notifications.Mattermost = make([]models.NotifierStatus, len(c.Alerts.Mattermost))
+	}
 	for id, profile := range c.Alerts.Mattermost {
-		Internal.Status.Notifications.Mattermost[id].InitNotifStatus(id, profile.Enabled)
+		if !offline {
+			Internal.Status.Notifications.Mattermost[id].InitNotifStatus(id, profile.Enabled)
+		}
 		if profile.Enabled {
 			if results := c.validateMattermost(id); len(results) > 0 {
 				validationErrors = append(validationErrors, results...)
@@ -181,9 +230,13 @@ func (c *Config) Validate() []string {
 	}
 
 	// Validate Ntfy
-	Internal.Status.Notifications.Ntfy = make([]models.NotifierStatus, len(c.Alerts.Ntfy))
+	if !offline {
+		Internal.Status.Notifications.Ntfy = make([]models.NotifierStatus, len(c.Alerts.Ntfy))
+	}
 	for id, profile := range c.Alerts.Ntfy {
-		Internal.Status.Notifications.Ntfy[id].InitNotifStatus(id, profile.Enabled)
+		if !offline {
+			Internal.Status.Notifications.Ntfy[id].InitNotifStatus(id, profile.Enabled)
+		}
 		if profile.Enabled {
 			if results := c.validateNtfy(id); len(results) > 0 {
 				validationErrors = append(validationErrors, results...)
@@ -192,9 +245,13 @@ func (c *Config) Validate() []string {
 	}
 
 	// Validate Pushover
-	Internal.Status.Notifications.Pushover = make([]models.NotifierStatus, len(c.Alerts.Pushover))
+	if !offline {
+		Internal.Status.Notifications.Pushover = make([]models.NotifierStatus, len(c.Alerts.Pushover))
+	}
 	for id, profile := range c.Alerts.Pushover {
-		Internal.Status.Notifications.Pushover[id].InitNotifStatus(id, profile.Enabled)
+		if !offline {
+			Internal.Status.Notifications.Pushover[id].InitNotifStatus(id, profile.Enabled)
+		}
 		if profile.Enabled {
 			if results := c.validatePushover(id); len(results) > 0 {
 				validationErrors = append(validationErrors, results...)
@@ -203,9 +260,13 @@ func (c *Config) Validate() []string {
 	}
 
 	// Validate Signal
-	Internal.Status.Notifications.Signal = make([]models.NotifierStatus, len(c.Alerts.Signal))
+	if !offline {
+		Internal.Status.Notifications.Signal = make([]models.NotifierStatus, len(c.Alerts.Signal))
+	}
 	for id, profile := range c.Alerts.Signal {
-		Internal.Status.Notifications.Signal[id].InitNotifStatus(id, profile.Enabled)
+		if !offline {
+			Internal.Status.Notifications.Signal[id].InitNotifStatus(id, profile.Enabled)
+		}
 		if profile.Enabled {
 			if results := c.validateSignal(id); len(results) > 0 {
 				validationErrors = append(validationErrors, results...)
@@ -214,9 +275,13 @@ func (c *Config) Validate() []string {
 	}
 
 	// Validate SMTP
-	Internal.Status.Notifications.SMTP = make([]models.NotifierStatus, len(c.Alerts.SMTP))
+	if !offline {
+		Internal.Status.Notifications.SMTP = make([]models.NotifierStatus, len(c.Alerts.SMTP))
+	}
 	for id, profile := range c.Alerts.SMTP {
-		Internal.Status.Notifications.SMTP[id].InitNotifStatus(id, profile.Enabled)
+		if !offline {
+			Internal.Status.Notifications.SMTP[id].InitNotifStatus(id, profile.Enabled)
+		}
 		if profile.Enabled {
 			if results := c.validateSMTP(id); len(results) > 0 {
 				validationErrors = append(validationErrors, results...)
@@ -225,9 +290,13 @@ func (c *Config) Validate() []string {
 	}
 
 	// Validate Telegram
-	Internal.Status.Notifications.Telegram = make([]models.NotifierStatus, len(c.Alerts.Telegram))
+	if !offline {
+		Internal.Status.Notifications.Telegram = make([]models.NotifierStatus, len(c.Alerts.Telegram))
+	}
 	for id, profile := range c.Alerts.Telegram {
-		Internal.Status.Notifications.Telegram[id].InitNotifStatus(id, profile.Enabled)
+		if !offline {
+			Internal.Status.Notifications.Telegram[id].InitNotifStatus(id, profile.Enabled)
+		}
 		if profile.Enabled {
 			if results := c.validateTelegram(id); len(results) > 0 {
 				validationErrors = append(validationErrors, results...)
@@ -236,9 +305,13 @@ func (c *Config) Validate() []string {
 	}
 
 	// Validate Webhook
-	Internal.Status.Notifications.Webhook = make([]models.NotifierStatus, len(c.Alerts.Webhook))
+	if !offline {
+		Internal.Status.Notifications.Webhook = make([]models.NotifierStatus, len(c.Alerts.Webhook))
+	}
 	for id, profile := range c.Alerts.Webhook {
-		Internal.Status.Notifications.Webhook[id].InitNotifStatus(id, profile.Enabled)
+		if !offline {
+			Internal.Status.Notifications.Webhook[id].InitNotifStatus(id, profile.Enabled)
+		}
 		if profile.Enabled {
 			if results := c.validateWebhook(id); len(results) > 0 {
 				validationErrors = append(validationErrors, results...)
@@ -260,7 +333,7 @@ func (c *Config) Validate() []string {
 	return validationErrors
 }
 
-func (c *Config) validateAppMode() []string {
+func (c *Config) validateAppMode(offline bool) []string {
 	var appErrors []string
 	if c.App.Mode == "" {
 		c.App.Mode = "reviews"
@@ -268,7 +341,7 @@ func (c *Config) validateAppMode() []string {
 	if strings.ToLower(c.App.Mode) != "events" && strings.ToLower(c.App.Mode) != "reviews" {
 		appErrors = append(appErrors, "MQTT mode must be 'events' or 'reviews'")
 	}
-	if Internal.FrigateVersion < 14 && strings.ToLower(c.App.Mode) == "reviews" {
+	if !offline && Internal.FrigateVersion < 14 && strings.ToLower(c.App.Mode) == "reviews" {
 		appErrors = append(appErrors, "Frigate must be version 0.14 or higher to use 'reviews' mode. Please use 'events' mode or update Frigate.")
 	}
 	log.Debug().Msgf("App mode: %v", c.App.Mode)
@@ -287,7 +360,7 @@ func (c *Config) validateAPI() []string {
 	return apiErrors
 }
 
-func (c *Config) validateInternal() {
+func (c *Config) validateInternal(offline bool) {
 	// Set defaults
 	if c.App.Internal.HTTP.Timeout == 0 {
 		c.App.Internal.HTTP.Timeout = 10
@@ -295,8 +368,10 @@ func (c *Config) validateInternal() {
 	if c.App.Internal.HTTP.Attempts == 0 {
 		c.App.Internal.HTTP.Attempts = 6
 	}
-	util.HTTPMaxAttempts = c.App.Internal.HTTP.Attempts
-	util.HTTPTimeout = c.App.Internal.HTTP.Timeout
+	if !offline {
+		util.HTTPMaxAttempts = c.App.Internal.HTTP.Attempts
+		util.HTTPTimeout = c.App.Internal.HTTP.Timeout
+	}
 }
 
 func (c *Config) validateFrigatePolling() []string {
@@ -331,7 +406,7 @@ func (c *Config) validateFrigatePolling() []string {
 	return pollingErrors
 }
 
-func (c *Config) validateFrigateServer() []string {
+func (c *Config) validateFrigateServer(offline bool) []string {
 	var err error
 	var connectivityErrors []string
 
@@ -367,12 +442,14 @@ func (c *Config) validateFrigateServer() []string {
 		// If Public URL not explicitly set, use local Frigate URL
 		c.Frigate.PublicURL = c.Frigate.Server
 	}
-	// Save Frigate server for auth checks
-	util.FrigateServer = c.Frigate.Server
-	util.FrigateInsecure = c.Frigate.Insecure
+	if !offline {
+		// Save Frigate server for auth checks
+		util.FrigateServer = c.Frigate.Server
+		util.FrigateInsecure = c.Frigate.Insecure
 
-	// Set HTTP User Agent
-	util.AppUserAgent = "Frigate-Notify-Plus/" + Internal.AppVersion
+		// Set HTTP User Agent
+		util.AppUserAgent = "Frigate-Notify-Plus/" + Internal.AppVersion
+	}
 
 	// Check username & password set
 	if c.Frigate.Username != "" && c.Frigate.Password == "" {
@@ -381,14 +458,21 @@ func (c *Config) validateFrigateServer() []string {
 	}
 	if c.Frigate.Username != "" && c.Frigate.Password != "" {
 		log.Debug().Msg("Frigate authentication: enabled")
-		util.AuthEnabled = true
-		util.FrigateUser = c.Frigate.Username
-		util.FrigatePass = c.Frigate.Password
+		if !offline {
+			util.AuthEnabled = true
+			util.FrigateUser = c.Frigate.Username
+			util.FrigatePass = c.Frigate.Password
+		}
 	}
 
 	// Check HTTP header template syntax
 	if msg := validateTemplate("Frigate HTTP Headers", c.Alerts.General.Title); msg != "" {
 		connectivityErrors = append(connectivityErrors, msg)
+	}
+
+	if offline {
+		// Static checks only: no probe, no status writes.
+		return connectivityErrors
 	}
 
 	// Test connectivity to Frigate
@@ -610,8 +694,32 @@ func (c *Config) normalizePointerDefaults() {
 			c.Alerts.General.LedgerRetention = models.IntPtr(2000)
 		}
 	}
+	for i := range c.Alerts.Bark {
+		if c.Alerts.Bark[i].UpdateInPlace == nil {
+			c.Alerts.Bark[i].UpdateInPlace = models.BoolPtr(true)
+		}
+		if c.Alerts.Bark[i].AckAction == "" {
+			c.Alerts.Bark[i].AckAction = "update"
+		}
+	}
+	for i := range c.Alerts.Ntfy {
+		if c.Alerts.Ntfy[i].ActionsEnabled == nil {
+			c.Alerts.Ntfy[i].ActionsEnabled = models.BoolPtr(false)
+		}
+	}
+	for i := range c.Alerts.Gotify {
+		if c.Alerts.Gotify[i].ActionsEnabled == nil {
+			c.Alerts.Gotify[i].ActionsEnabled = models.BoolPtr(false)
+		}
+	}
 	if c.Alerts.General.HistoryRetention == nil {
 		c.Alerts.General.HistoryRetention = models.IntPtr(100)
+	}
+	if c.Alerts.General.UpdateCheckEnabled == nil {
+		c.Alerts.General.UpdateCheckEnabled = models.BoolPtr(true)
+	}
+	if c.Alerts.General.MetricsEnabled == nil {
+		c.Alerts.General.MetricsEnabled = models.BoolPtr(false)
 	}
 	digest := &c.Alerts.General.StatsDigest
 	if digest.Enabled == nil {
@@ -727,6 +835,11 @@ func (c *Config) validateRouting() []string {
 	checkRange("pushover_suspicious", models.DerefInt(tp.PushoverSuspicious, 1), -2, 2)
 	checkRange("pushover_critical", models.DerefInt(tp.PushoverCritical, 2), -2, 2)
 
+	// No-match policy: absent means "all" (the historical behaviour).
+	if nm := c.Alerts.Routing.NoMatch; nm != "" && nm != "all" && nm != "none" {
+		routingErrors = append(routingErrors, fmt.Sprintf("alerts.routing.no_match: no_match must be \"all\" or \"none\", got %q", nm))
+	}
+
 	// Routing rules.
 	for i, rule := range c.Alerts.Routing.Rules {
 		name := rule.Name
@@ -735,6 +848,20 @@ func (c *Config) validateRouting() []string {
 		}
 		if models.DerefInt(rule.MinThreat, -1) < -1 || models.DerefInt(rule.MinThreat, -1) > 2 {
 			routingErrors = append(routingErrors, fmt.Sprintf("alerts.routing.rules.%d.min_threat: routing rule %q: min_threat must be between -1 and 2", i, name))
+		}
+		if models.DerefInt(rule.MaxThreat, -1) < -1 || models.DerefInt(rule.MaxThreat, -1) > 2 {
+			routingErrors = append(routingErrors, fmt.Sprintf("alerts.routing.rules.%d.max_threat: routing rule %q: max_threat must be between -1 and 2", i, name))
+		}
+		if minT, maxT := models.DerefInt(rule.MinThreat, -1), models.DerefInt(rule.MaxThreat, -1); minT != -1 && maxT != -1 && minT > maxT {
+			routingErrors = append(routingErrors, fmt.Sprintf("alerts.routing.rules.%d.max_threat: routing rule %q: min_threat %d is above max_threat %d, the rule can never match", i, name, minT, maxT))
+		}
+		if score := models.DerefFloat(rule.MinTriggerScore, 0); score < 0 || score > 1 {
+			routingErrors = append(routingErrors, fmt.Sprintf("alerts.routing.rules.%d.min_trigger_score: routing rule %q: min_trigger_score must be between 0 and 1", i, name))
+		}
+		for j, trigger := range rule.Triggers {
+			if trigger == "" {
+				routingErrors = append(routingErrors, fmt.Sprintf("alerts.routing.rules.%d.triggers.%d: routing rule %q: trigger name must not be empty", i, j, name))
+			}
 		}
 		for j, target := range rule.Targets {
 			count, ok := providerProfileCount(c, target.Provider)
@@ -1527,4 +1654,57 @@ func validateTemplate(provider, customTemplate string) string {
 		templateError = fmt.Sprintf("Failed to parse %s template: %s", provider, err.Error())
 	}
 	return templateError
+}
+
+// validateActions checks the unified action-button settings
+// (alerts.actions.callback_base_url and the per-profile
+// actions_enabled / action_buttons / bark update fields). All profiles
+// are checked, enabled or not, so a malformed value is caught at save
+// time. A missing callback base URL is not an error: ntfy/Gotify
+// buttons simply are not sent, and the console explains why.
+func (c *Config) validateActions() []string {
+	var errs []string
+	if base := strings.TrimSpace(c.Alerts.Actions.CallbackBaseURL); base != "" {
+		u, err := url.Parse(base)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			errs = append(errs, "alerts.actions.callback_base_url: must be an http:// or https:// address the phone can reach, e.g. http://192.0.2.10:8000")
+		} else if u.RawQuery != "" || u.Fragment != "" {
+			errs = append(errs, "alerts.actions.callback_base_url: must not carry a query string or fragment")
+		}
+	}
+	valid := map[string]bool{
+		models.ActionAck: true, models.ActionSnooze: true,
+		models.ActionSilence: true, models.ActionSilenceMorning: true,
+		models.ActionSilenceAll: true, models.ActionRestore: true,
+	}
+	checkButtons := func(path string, buttons []string, max int) {
+		if len(buttons) > max {
+			errs = append(errs, fmt.Sprintf("%s: at most %d action buttons", path, max))
+		}
+		seen := map[string]bool{}
+		for _, b := range buttons {
+			if !valid[b] {
+				errs = append(errs, fmt.Sprintf("%s: unknown action button %q (ack, snooze, silence, silence_morning, silence_all, restore)", path, b))
+			}
+			if seen[b] {
+				errs = append(errs, fmt.Sprintf("%s: duplicate action button %q", path, b))
+			}
+			seen[b] = true
+		}
+	}
+	for i, p := range c.Alerts.Ntfy {
+		checkButtons(fmt.Sprintf("alerts.ntfy.%d.action_buttons", i), p.ActionButtons, 3)
+	}
+	for i, p := range c.Alerts.Gotify {
+		checkButtons(fmt.Sprintf("alerts.gotify.%d.action_buttons", i), p.ActionButtons, 3)
+	}
+	for i, p := range c.Alerts.Telegram {
+		checkButtons(fmt.Sprintf("alerts.telegram.%d.action_buttons", i), p.ActionButtons, 4)
+	}
+	for i, p := range c.Alerts.Bark {
+		if p.AckAction != "" && p.AckAction != "update" && p.AckAction != "delete" {
+			errs = append(errs, fmt.Sprintf("alerts.bark.%d.ack_action: must be 'update' or 'delete'", i))
+		}
+	}
+	return errs
 }

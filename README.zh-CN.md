@@ -23,6 +23,12 @@
 | 配置改坏回不去 | 自动备份保留 20 份，一键恢复，失败回滚 |
 | 离家逐个翻开关 | 场景一键切换 + 开关定时计划，场景可作 HomeKit 自动化触发器 |
 | 发没发出去没数 | 投递状态、历史筛选导出、每日/每周统计摘要 |
+| 「为什么没通知我」无从查 | 投递账本：每次抑制（安静时段、区域/标签/分数、冷却、静音、开关关闭、无可用渠道）都记原因与门控链；单渠道失败按渠道可见，不再假装全发成功 |
+| 按钮只有 Telegram 有 | 确认/小睡/静默一套动作模型覆盖 Telegram、ntfy、Gotify——如实说清：ntfy/Gotify 点按是手机直连控制台，须同局域网、开 VPN 或有公网 HTTPS 反代；Gotify 按钮只在网页版 ≥3.2.0 显示，安卓 App 不显示 |
+| Bark 的 GenAI 更新又堆一条 | Bark 默认原地更新（稳定 id；需 Bark App ≥1.5.2、bark-server ≥2.2.5），别处确认后 Bark 副本同步变已确认 |
+| 路由说不出「低威胁只发安静渠道」 | 威胁区间（`min_threat`/`max_threat`，威胁未知不命中带上限的规则）、规则启停、严格 `no_match: none`、Frigate 语义触发器按名/分数路由 |
+| 恢复备份像开盲盒 | 先预演再恢复（完整性、离线配置校验、差异与拦截项，不触碰现状态）；另有脱敏导出供分享排查，脱敏包不能恢复 |
+| 不知道有新版本 | 控制台更新横幅（每 6 小时查一次 GitHub 发布、永不自动更新、可关）+ 可选 Prometheus `/metrics`（默认关） |
 
 ## 安装
 
@@ -32,8 +38,8 @@
 docker run -d --name frigate-notify-plus --network host \
   -v /srv/frigate-notify-plus:/data \
   -e TZ=Asia/Shanghai \
-  ghcr.io/izerok/frigate-notify-plus:v0.2.0
-# Docker Hub: zerozzcc/frigate-notify-plus:v0.2.0
+  ghcr.io/izerok/frigate-notify-plus:v0.3.0
+# Docker Hub: zerozzcc/frigate-notify-plus:v0.3.0
 ```
 
 打开 `http://<主机>:8000` 跟首次引导走三步。全部状态在挂载的 `/data` 里，升级换镜像 tag 即可。Compose 与离线 tar 包见[安装文档](docs/install.md)。

@@ -71,6 +71,12 @@ func TestSetPasswordLoginSessionAndMiddleware(t *testing.T) {
 	if rec.Code != 200 {
 		t.Fatalf("healthz status = %d", rec.Code)
 	}
+	// /metrics is gated like the API when a password is set.
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequest("GET", "/metrics", nil))
+	if rec.Code != 401 {
+		t.Fatalf("metrics no-session status = %d", rec.Code)
+	}
 	// Cookie session works.
 	req := httptest.NewRequest("GET", "/api/v1/config", nil)
 	req.AddCookie(&http.Cookie{Name: cookieName, Value: token})
