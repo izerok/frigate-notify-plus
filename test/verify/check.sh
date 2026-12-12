@@ -1822,7 +1822,10 @@ c["alerts"]["signals"] = {
     "audio": [{"types": ["smoke_alarm"], "cooldown_seconds": 0,
                "targets": [{"provider": "webhook", "index": 0}]}],
 }
-rules = c["alerts"].setdefault("routing", {}).setdefault("rules", [])
+# Phase 22 left strict routing (no_match=none); the signal review
+# must notify normally so the face follow-up has a parent entry.
+c["alerts"].setdefault("routing", {})["no_match"] = "all"
+rules = c["alerts"]["routing"].setdefault("rules", [])
 rules.append({"name": "family", "sublabels": ["alice"],
               "targets": [{"provider": "webhook", "index": 0}]})
 json.dump({"config": c}, open('/tmp/config-put.json', 'w'))
