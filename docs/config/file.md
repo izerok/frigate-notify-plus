@@ -333,7 +333,9 @@ All alert providers (Discord, Gotify, etc) also support optional filters & the a
         - **window** (Optional - Default: `today`) - Time window to summarize: `today` (midnight to run time) or `last_Nh` (N hours back, for example `last_11h` covers 20:00 to 07:00)
         - **targets** (Optional) - Provider profiles that receive the scheduled summary; if empty, every enabled provider receives it
         - **enabled** (Optional - Default: `true`) - Set to `false` to disable a schedule without removing it
-        - Each schedule can also be run on demand from the Web UI (status page, "立即执行")
+        - **include_ledger** (Optional - Default: `true`) - Merge the delivery-ledger narrative into the digest (sent/suppressed counts, top suppression reasons, acknowledgements, channel failures). Old schedules without the key get the richer digest after upgrading; set `false` for the previous activity-only digest
+        - **fallback** (Optional - Default: `stats`) - Last resort when GenAI chat (and Frigate's summarize for concern windows) fails: `stats` sends the statistics digest for the same window (then the event list when no counters exist), `list` sends the per-event list, `none` sends nothing. The ledger entry labels which rung produced the text (`digest_source=chat|summarize|stats|list`)
+        - Each schedule can also be run on demand from the Web UI ("立即执行"), or previewed without sending ("预览摘要", `POST /api/v1/digest/preview` with `{"index": N}` — it really calls Frigate's GenAI and caches repeats for 30 seconds)
 
 - **proxy** (Optional)
     - Outbound proxy used when delivering notifications. It applies to notification traffic (and the monitor check-in) only; connections to the Frigate server itself are never proxied.

@@ -169,6 +169,7 @@ type StatsAggregate struct {
 	ByResult   map[string]int
 	ByCamera   map[string]int
 	ByChannel  map[string]int
+	ByReason   map[string]int
 	ByHour     [24]int // local hour of day, for the busiest-hours line
 	Covered    bool    // counting covered the whole window
 	Since      time.Time
@@ -181,7 +182,7 @@ type StatsAggregate struct {
 func AggregateStats(from, to time.Time) StatsAggregate {
 	agg := StatsAggregate{
 		From: from, To: to,
-		ByResult: map[string]int{}, ByCamera: map[string]int{}, ByChannel: map[string]int{},
+		ByResult: map[string]int{}, ByCamera: map[string]int{}, ByChannel: map[string]int{}, ByReason: map[string]int{},
 	}
 	statsMu.Lock()
 	agg.Since = statsSince
@@ -205,6 +206,9 @@ func AggregateStats(from, to time.Time) StatsAggregate {
 		}
 		for k, v := range b.ByChannel {
 			agg.ByChannel[k] += v
+		}
+		for k, v := range b.ByReason {
+			agg.ByReason[k] += v
 		}
 	}
 	statsMu.Unlock()
@@ -261,11 +265,18 @@ func topCounts(m map[string]int, n int) []string {
 // history; channel/camera names are user data.
 func BuildStatsDigest(frequency string, now time.Time) string {
 	from, to := digestWindow(frequency, now)
-	agg := AggregateStats(from, to)
 	period := "过去 24 小时"
 	if frequency == "weekly" {
 		period = "过去 7 天"
 	}
+	return buildStatsDigestWindow(from, to, period)
+}
+
+// buildStatsDigestWindow renders the statistics digest for an arbitrary
+// window (the GenAI digest fallback uses the schedule's own window, so
+// the fallback text covers exactly the period the digest promised).
+func buildStatsDigestWindow(from, to time.Time, period string) string {
+	agg := AggregateStats(from, to)
 	var b strings.Builder
 	fmt.Fprintf(&b, "📊 通知统计（%s，%s – %s）\n", period,
 		from.Format("01-02 15:04"), to.Format("01-02 15:04"))
@@ -275,6 +286,9 @@ func BuildStatsDigest(frequency string, now time.Time) string {
 		fmt.Fprintf(&b, "共 %d 条：已发送 %d · 失败 %d · 已静音 %d · 已过滤 %d\n",
 			agg.Total, agg.ByResult[ResultSent], agg.ByResult[ResultFailed],
 			agg.ByResult[ResultMuted], agg.ByResult[ResultFiltered])
+		if reasons := topReasonLabels(agg.ByReason, 3); len(reasons) > 0 {
+			fmt.Fprintf(&b, "抑制/失败主因：%s\n", strings.Join(reasons, " · "))
+		}
 		if cams := topCounts(agg.ByCamera, 5); len(cams) > 0 {
 			fmt.Fprintf(&b, "相机排行：%s\n", strings.Join(cams, " · "))
 		}
@@ -355,7 +369,7 @@ func RunStatsDigest() []string {
 	label := "统计摘要 " + map[string]string{"daily": "每日", "weekly": "每周"}[frequency]
 	event := summaryEvent(text, now)
 	event.Extra.GenAITitle = "通知统计"
-	return dispatchSummary(event, d.Targets, label)
+	return dispatchSummaryWithArgs(event, d.Targets, label, map[string]string{"digest_source": DigestSourceStats})
 }
 
 // PreviewStatsDigest returns the digest text without sending it.

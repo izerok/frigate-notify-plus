@@ -149,13 +149,18 @@ func TestRunGenAIScheduleChatDigest(t *testing.T) {
 	}
 }
 
-// TestRunGenAIScheduleChatFailure: when the chat call fails the schedule
-// falls back to the per-event list instead of dropping the digest.
+// TestRunGenAIScheduleChatFailure: when the chat call fails and the
+// schedule's fallback is "list", the schedule falls back to the
+// per-event list instead of dropping the digest. (The default fallback
+// is the stats digest; see TestDigestFallbackStats.)
 func TestRunGenAIScheduleChatFailure(t *testing.T) {
 	summarizeCalled := false
 	var chatPrompt string
 	frigate := mockFrigate(t, &summarizeCalled, &chatPrompt, false)
 	posts := setupScheduleTest(t, frigate.URL)
+	config.ConfigData.Alerts.General.GenAI.Schedules = []models.GenAISchedule{
+		{Enabled: models.BoolPtr(true), Time: "20:00", Window: "today", Fallback: "list", IncludeLedger: models.BoolPtr(false)},
+	}
 	p := runScheduleAndCollect(t, posts)
 
 	if p.GenAI == nil || !strings.Contains(p.GenAI.Summary, "有人进入房间") || !strings.Contains(p.GenAI.Summary, "有人在厨房做饭") {
@@ -229,6 +234,9 @@ func TestRunGenAIScheduleChatLengthFallback(t *testing.T) {
 	}))
 	t.Cleanup(frigate.Close)
 	posts := setupScheduleTest(t, frigate.URL)
+	config.ConfigData.Alerts.General.GenAI.Schedules = []models.GenAISchedule{
+		{Enabled: models.BoolPtr(true), Time: "20:00", Window: "today", Fallback: "list", IncludeLedger: models.BoolPtr(false)},
+	}
 	p := runScheduleAndCollect(t, posts)
 
 	if summarizeCalled {

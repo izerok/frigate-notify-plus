@@ -264,7 +264,8 @@ func requestFrigateSummary(start, end time.Time) (string, error) {
 }
 
 func sendSummaryNotification(summary string, activityStart time.Time) {
-	dispatchSummary(summaryEvent(summary, activityStart), nil, "活动总结")
+	dispatchSummaryWithArgs(summaryEvent(summary, activityStart), nil, "活动总结",
+		map[string]string{"digest_source": DigestSourceSummarize})
 }
 
 // summaryEvent builds the synthetic event that carries a summary through the
@@ -295,12 +296,19 @@ func summaryEvent(summary string, windowStart time.Time) models.Event {
 // history as one entry whose detail names the kind (label). Returns the
 // provider names it was sent to.
 func dispatchSummary(event models.Event, targets []models.RoutingTarget, label string) []string {
+	return dispatchSummaryWithArgs(event, targets, label, nil)
+}
+
+// dispatchSummaryWithArgs is dispatchSummary with ledger reason_args
+// (the digest source label) merged into the recorded entry, on both
+// the sent and the gate-dropped paths.
+func dispatchSummaryWithArgs(event models.Event, targets []models.RoutingTarget, label string, args map[string]string) []string {
 	// Summaries bypass sendAlert (they carry no snapshot and no cooldown),
 	// so the global switch gate lives here directly. The hourly cap still
 	// applies below; the drop is recorded like any other summary outcome.
 	if !controls.GlobalEnabled() {
 		log.Info().Str("summary", label).Msg("Summary dropped - Global switch off")
-		recordSummaryEntry(event, nil, label+" · 全局通知已关闭", ReasonGlobalSwitchOff, nil)
+		recordSummaryEntry(event, nil, label+" · 全局通知已关闭", ReasonGlobalSwitchOff, args)
 		return nil
 	}
 	// The global timed mute (Telegram "全部静默" / console) silences
@@ -308,12 +316,12 @@ func dispatchSummary(event models.Event, targets []models.RoutingTarget, label s
 	// mutes do not apply — a summary covers all cameras.
 	if muted, until := GlobalMuted(); muted {
 		log.Info().Str("summary", label).Time("muted_until", until).Msg("Summary dropped - Global timed mute")
-		recordSummaryEntry(event, nil, label+" · 全部静音至 "+until.Format("15:04"), ReasonMutedGlobal, map[string]string{"muted_until": until.Format(time.RFC3339)})
+		recordSummaryEntry(event, nil, label+" · 全部静音至 "+until.Format("15:04"), ReasonMutedGlobal, mergeArgs(args, map[string]string{"muted_until": until.Format(time.RFC3339)}))
 		return nil
 	}
 	if !controls.ScheduledEnabled() {
 		log.Info().Str("summary", label).Msg("Summary dropped - Scheduled switch off")
-		recordSummaryEntry(event, nil, label+" · 定时通知已关闭", ReasonScheduledSwitchOff, nil)
+		recordSummaryEntry(event, nil, label+" · 定时通知已关闭", ReasonScheduledSwitchOff, args)
 		return nil
 	}
 	senders := allAlertSenders()
@@ -332,12 +340,12 @@ func dispatchSummary(event models.Event, targets []models.RoutingTarget, label s
 		senders = kept
 	}
 	if len(senders) == 0 {
-		recordSummaryEntry(event, nil, label+" · 没有可用渠道", ReasonNoEligibleProvider, nil)
+		recordSummaryEntry(event, nil, label+" · 没有可用渠道", ReasonNoEligibleProvider, args)
 		return nil
 	}
 	if !hourlyCap.allow(config.ConfigData.Alerts.General.MaxNotificationsPerHour) {
 		log.Info().Str("summary", label).Str("reason_code", ReasonHourlyCap).Msg("Summary dropped - Hourly cap reached")
-		recordSummaryEntry(event, nil, label+" · 已达每小时上限", ReasonHourlyCap, nil)
+		recordSummaryEntry(event, nil, label+" · 已达每小时上限", ReasonHourlyCap, args)
 		return nil
 	}
 	config.Internal.Status.LastNotification = time.Now()
@@ -347,7 +355,26 @@ func dispatchSummary(event models.Event, targets []models.RoutingTarget, label s
 	entry.Camera = "全部相机"
 	entry.Kind = KindSummary
 	entry.Detail = strings.Join(names, ", ") + " · " + label
+	if src := args["digest_source"]; src != "" {
+		entry.Detail += " · 来源 " + digestSourceLabel(src)
+	}
+	entry.ReasonArgs = args
 	entry.Gates = []GateOutcome{{Gate: "delivery", Outcome: deliveryGateOutcome(results), Detail: deliveryDetail(results)}}
 	recordDispatch(entry, results)
 	return names
+}
+
+// mergeArgs overlays extra onto a copy of base (nil-safe).
+func mergeArgs(base, extra map[string]string) map[string]string {
+	if len(base) == 0 {
+		return extra
+	}
+	out := make(map[string]string, len(base)+len(extra))
+	for k, v := range base {
+		out[k] = v
+	}
+	for k, v := range extra {
+		out[k] = v
+	}
+	return out
 }

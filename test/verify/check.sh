@@ -1484,4 +1484,83 @@ for needle in 'upd.banner' 'checkUpdateBanner' 'sys.versionTitle' 'sys.metricsEn
 done
 echo "update check + metrics phase ok"
 
+
+echo "== genai digest 2.0 phase (25): v0.4.0 WS-A =="
+# Config round trip for the new schedule fields.
+curl -fsS $API/api/v1/config > /tmp/config-got.json
+python3 - <<'PYEOF'
+import json
+c = json.load(open('/tmp/config-got.json'))["config"]
+sched = c["alerts"]["general"]["genai"]["schedules"][0]
+sched["include_ledger"] = True
+sched["fallback"] = "stats"
+json.dump({"config": c}, open('/tmp/config-put.json', 'w'))
+PYEOF
+curl -fsS -X PUT -H 'Content-Type: application/json' --data @/tmp/config-put.json $API/api/v1/config | grep -q '"status":"ok"'
+sleep 3
+curl -fsS $API/api/v1/config | python3 -c "
+import json,sys
+s = json.load(sys.stdin)['config']['alerts']['general']['genai']['schedules'][0]
+assert s['include_ledger'] is True and s['fallback'] == 'stats', s
+print('digest schedule fields round trip ok', s)
+"
+# Invalid fallback is a located config error, not a silent accept.
+curl -fsS $API/api/v1/config > /tmp/config-got.json
+python3 - <<'PYEOF'
+import json
+c = json.load(open('/tmp/config-got.json'))["config"]
+c["alerts"]["general"]["genai"]["schedules"][0]["fallback"] = "bogus"
+json.dump({"config": c}, open('/tmp/config-put.json', 'w'))
+PYEOF
+code=$(curl -s -o /tmp/digest-bad.json -w '%{http_code}' -X PUT -H 'Content-Type: application/json' --data @/tmp/config-put.json $API/api/v1/config)
+[ "$code" = "422" ] || { echo "FAIL: bogus fallback PUT returned $code: $(cat /tmp/digest-bad.json)"; exit 1; }
+grep -q 'fallback' /tmp/digest-bad.json || { echo "FAIL: bogus fallback error does not name the field: $(cat /tmp/digest-bad.json)"; exit 1; }
+echo "bogus fallback rejected ok"
+# Preview: mock Frigate has no /api/review, so the summarize rung
+# produces the text; facts ride along, nothing is sent, repeats cache.
+n_before=$(wc -l < /tmp/webhook-posts.jsonl)
+curl -fsS -X POST -H 'Content-Type: application/json' -d '{"index":0}' $API/api/v1/digest/preview > /tmp/digest-preview.json
+python3 - <<'PYEOF'
+import json
+d = json.load(open('/tmp/digest-preview.json'))
+assert "定时总结测试" in d["text"], d
+assert d["source"] == "summarize", d
+assert d["window"] and d["from"] and d["to"], d
+assert d["facts"] and d["facts"]["basis"] in ("ledger", "stats") and d["facts"]["total"] >= 1, d
+assert d["cached"] is False, d
+print("digest preview ok:", d["source"], d["window"], "facts total", d["facts"]["total"])
+PYEOF
+curl -fsS -X POST -H 'Content-Type: application/json' -d '{"index":0}' $API/api/v1/digest/preview | grep -q '"cached":true' || { echo "FAIL: second digest preview not cached"; exit 1; }
+echo "digest preview cache ok"
+code=$(curl -s -o /tmp/digest-bad.json -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"index":99}' $API/api/v1/digest/preview)
+[ "$code" = "422" ] || { echo "FAIL: bad digest preview index returned $code: $(cat /tmp/digest-bad.json)"; exit 1; }
+sleep 2
+n=$(wc -l < /tmp/webhook-posts.jsonl)
+[ "$n" -eq "$n_before" ] || { echo "FAIL: digest preview sent a notification (posts $n, want $n_before)"; exit 1; }
+echo "digest preview sends nothing ok"
+# Stats digest carries the suppression-reason line (ByReason aggregate).
+curl -fsS -X POST $API/api/v1/stats_digest/preview | python3 -c "
+import json,sys
+d = json.load(sys.stdin)
+assert '抑制/失败主因' in d['text'], d
+print('stats digest reason line ok')
+"
+# A real run labels its ledger entry with digest_source.
+curl -fsS -X POST -H 'Content-Type: application/json' -d '{"index":0}' $API/api/v1/genai_summarize/run | grep -q '"status":"ok"'
+wait_hook /tmp/webhook-posts.jsonl $((n_before + 1)) 30 || { echo "FAIL: no webhook post for digest run"; exit 1; }
+curl -fsS "$API/api/v1/history?kind=summary&limit=5" > /tmp/history.json
+python3 - <<'PYEOF'
+import json
+h = json.load(open('/tmp/history.json'))["history"]
+labelled = [e for e in h if (e.get("reason_args") or {}).get("digest_source")]
+assert labelled, h[:3]
+assert labelled[0]["reason_args"]["digest_source"] == "summarize", labelled[0]
+assert "来源" in labelled[0].get("detail", ""), labelled[0]
+print("digest_source ledger label ok:", labelled[0]["detail"])
+PYEOF
+for needle in 'previewDigest' 'sched.includeLedger' 'sched.fallback' 'sched.digestNote' '/api/v1/digest/preview' 'digestPreview'; do
+  grep -qF "$needle" /tmp/ui.html || { echo "FAIL: served UI lacks $needle"; exit 1; }
+done
+echo "genai digest 2.0 phase ok"
+
 echo "ALL CHECKS PASSED"

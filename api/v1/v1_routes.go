@@ -138,6 +138,17 @@ func Registerv1Routes(api huma.API) {
 		DefaultStatus: http.StatusOK,
 	}, RunGenAISchedule)
 
+	// POST /digest/preview
+	huma.Register(api, huma.Operation{
+		OperationID:   "post-digest-preview",
+		Method:        http.MethodPost,
+		Path:          V1_PREFIX + "/digest/preview",
+		Summary:       V1_PREFIX + "/digest/preview",
+		Description:   "Generate one scheduled GenAI digest without sending it (text, digest_source, window, ledger facts; really calls Frigate GenAI, 30s cache per schedule)",
+		Tags:          []string{"Control"},
+		DefaultStatus: http.StatusOK,
+	}, PreviewDigest)
+
 	// GET /history
 	huma.Register(api, huma.Operation{
 		OperationID: "get-history",

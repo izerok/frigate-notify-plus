@@ -197,6 +197,7 @@ func TestPointerDefaultsNormalize(t *testing.T) {
 	})
 	cfg.Alerts.General.GenAI.Schedules = append(cfg.Alerts.General.GenAI.Schedules, models.GenAISchedule{
 		Enabled: models.BoolPtr(false), Time: "07:00", Window: "today",
+		IncludeLedger: models.BoolPtr(false), Fallback: "list",
 		Targets: []models.RoutingTarget{{Provider: "webhook", Index: models.IntPtr(0)}},
 	})
 	if errs := cfg.Validate(); len(errs) != 0 {
@@ -240,6 +241,39 @@ func TestPointerDefaultsNormalize(t *testing.T) {
 	}
 	if got := models.DerefBool(cfg.Alerts.General.GenAI.Schedules[1].Enabled, true); got != false {
 		t.Errorf("explicit schedule Enabled false became %v", got)
+	}
+	// Digest 2.0 fields: absent include_ledger/fallback (old config)
+	// normalize to true/stats; explicit false/list survive.
+	if got := models.DerefBool(cfg.Alerts.General.GenAI.Schedules[0].IncludeLedger, false); got != true {
+		t.Errorf("nil schedule IncludeLedger = %v, want true", got)
+	}
+	if got := cfg.Alerts.General.GenAI.Schedules[0].Fallback; got != "stats" {
+		t.Errorf("empty schedule Fallback = %q, want stats", got)
+	}
+	if got := models.DerefBool(cfg.Alerts.General.GenAI.Schedules[1].IncludeLedger, true); got != false {
+		t.Errorf("explicit schedule IncludeLedger false became %v", got)
+	}
+	if got := cfg.Alerts.General.GenAI.Schedules[1].Fallback; got != "list" {
+		t.Errorf("explicit schedule Fallback = %q, want list", got)
+	}
+}
+
+// TestValidateGenAIScheduleFallback: an unknown fallback rung is a
+// located config error; stats/list/none/empty are accepted.
+func TestValidateGenAIScheduleFallback(t *testing.T) {
+	cfg := Config{}
+	cfg.Alerts.General.GenAI.Schedules = []models.GenAISchedule{
+		{Enabled: models.BoolPtr(true), Time: "20:00", Window: "today", Fallback: "bogus"},
+	}
+	errs := cfg.validateGenAISchedules()
+	if len(errs) != 1 || !strings.HasPrefix(errs[0], "alerts.general.genai.schedules.0.fallback:") {
+		t.Fatalf("bogus fallback errors = %v, want one located fallback error", errs)
+	}
+	for _, ok := range []string{"", "stats", "list", "none"} {
+		cfg.Alerts.General.GenAI.Schedules[0].Fallback = ok
+		if errs := cfg.validateGenAISchedules(); len(errs) != 0 {
+			t.Errorf("fallback %q: expected 0 errors, got %v", ok, errs)
+		}
 	}
 }
 

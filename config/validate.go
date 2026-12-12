@@ -678,6 +678,12 @@ func (c *Config) normalizePointerDefaults() {
 		if s.Enabled == nil {
 			s.Enabled = models.BoolPtr(true)
 		}
+		if s.IncludeLedger == nil {
+			s.IncludeLedger = models.BoolPtr(true)
+		}
+		if s.Fallback == "" {
+			s.Fallback = "stats"
+		}
 		for j := range s.Targets {
 			if s.Targets[j].Index == nil {
 				s.Targets[j].Index = models.IntPtr(-1)
@@ -1030,6 +1036,11 @@ func (c *Config) validateGenAISchedules() []string {
 		}
 		if _, _, err := ParseScheduleWindow(s.Window); err != nil {
 			scheduleErrors = append(scheduleErrors, base+".window: "+err.Error())
+		}
+		switch s.Fallback {
+		case "", "stats", "list", "none":
+		default:
+			scheduleErrors = append(scheduleErrors, fmt.Sprintf("%s.fallback: scheduled summary #%d: fallback must be stats, list or none, got %q", base, i, s.Fallback))
 		}
 		for j, target := range s.Targets {
 			count, ok := providerProfileCount(c, target.Provider)

@@ -317,6 +317,18 @@ type GenAISchedule struct {
 	Window  string          `koanf:"window" yaml:"window,omitempty" json:"window,omitempty" doc:"Time window to summarize: 'today' (midnight to run time) or 'last_Nh' (N hours back)" example:"today"`
 	Prompt  string          `koanf:"prompt" yaml:"prompt,omitempty" json:"prompt,omitempty" doc:"Prompt sent to Frigate's GenAI chat for this schedule; empty uses the default 'what happened in this window' prompt"`
 	Targets []RoutingTarget `koanf:"targets" yaml:"targets,omitempty" json:"targets,omitempty" doc:"Provider profiles that receive the scheduled summary; empty sends to every enabled provider"`
+	// IncludeLedger (v0.4.0 digest 2.0) merges the delivery-ledger
+	// narrative into the digest: sent/suppressed counts, top suppression
+	// reasons, acknowledgements and channel failures for the window.
+	// Pointer, default true; nil (old config) behaves as true and is
+	// normalized on validate. False restores the pre-0.4.0 digest.
+	IncludeLedger *bool `koanf:"include_ledger" yaml:"include_ledger,omitempty" json:"include_ledger,omitempty" doc:"Include the delivery-ledger narrative (sent/suppressed counts, top suppression reasons, acks, failures) in this digest" default:"true"`
+	// Fallback picks the last resort when GenAI chat (and Frigate's
+	// summarize, for concern windows) fails: "stats" sends the
+	// statistics digest for the window (then the event list when no
+	// counters exist), "list" sends the per-event list, "none" sends
+	// nothing. Empty means "stats".
+	Fallback string `koanf:"fallback" yaml:"fallback,omitempty" json:"fallback,omitempty" doc:"When GenAI fails: 'stats' (statistics digest, default), 'list' (per-event list) or 'none' (send nothing)" example:"stats"`
 }
 
 // StatsDigest configures the periodic notification statistics digest: a
