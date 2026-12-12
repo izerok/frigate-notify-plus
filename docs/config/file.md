@@ -269,6 +269,12 @@ All alert providers (Discord, Gotify, etc) also support optional filters & the a
     - Lowering it trims older entries immediately, on disk too; the statistics digest uses its own counters and is unaffected
     - The console ledger page filters and paginates server-side (`GET /api/v1/history?camera=&result=&decision=&reason=&kind=&channel=&q=&from=&to=&limit=&offset=`, `result` includes `partial`) and can export the filtered entries (`GET /api/v1/history/export?format=json|csv`); `GET /api/v1/ledger/summary?window=24h` returns decision/reason counts for a window
     - Legacy `history_retention` is still accepted: when `ledger_retention` is unset, its value becomes the ledger retention. Pre-ledger `history.jsonl` lines load unchanged and simply have no gate detail
+- **update_check_enabled** (Optional - Default: `true`)
+    - Env: `FN_ALERTS__GENERAL__UPDATE_CHECK_ENABLED`
+    - The console checks the public GitHub releases feed for a newer version (at most every 6 hours, cached server-side) and shows a banner with a release-notes link; it never self-updates, sends no user data, and failures are silent. Set to `false` for zero outbound update checks. Also on the console's Backup & security page （版本与指标 / Version & metrics); `GET /api/v1/version/check` reports `{current, enabled, latest, update_available, release_url, checked_at}`
+- **metrics_enabled** (Optional - Default: `false`)
+    - Env: `FN_ALERTS__GENERAL__METRICS_ENABLED`
+    - Exposes Prometheus text metrics at `GET /metrics`: `fn_notifications_total{decision,reason}`, `fn_suppressed_total{reason}`, `fn_deliveries_total{provider,status}`, `fn_frigate_up`, `fn_mqtt_up`, `fn_build_info{version}` — no camera label. Off means `/metrics` is a plain 404. Counters are in-process (reset on restart) and fed by the same ledger funnel, so they agree with the delivery ledger. When a console password is set, `/metrics` requires it like the API
 - **stats_digest** (Optional)
     - A daily/weekly plain-text digest of notification counts: by result, camera ranking, per-channel deliveries, busiest hours, recent failures
     - Aggregation runs on hourly counters in `stats.json` (test notifications excluded), so it is exact even when `ledger_retention` is small; a window that predates counting says so in the text
@@ -360,6 +366,9 @@ alerts:
     notify_once:
     notify_detections:
     audio_only:
+    ledger_retention: 2000
+    update_check_enabled: true
+    metrics_enabled: false
     genai:
       enabled: true
       update_notif: true
@@ -745,6 +754,10 @@ Bark sends iOS push notifications via a Bark server (the public server at `https
 - **level** (Optional)
     - Env: `FN_ALERTS__BARK__LEVEL`
     - Notification level: `active`, `timeSensitive`, or `passive`; empty sends the server default
+- **update_in_place** (Optional - Default: `true`)
+    - Sends a stable per-review `id` so the GenAI update replaces the initial notification instead of stacking a second one. On by default since v0.3.0; needs Bark app >= 1.5.2 and bark-server >= 2.2.5 (older versions ignore the id and stack as before). Set to `false` to keep the old stacking behaviour. See [Actions](#actions-notification-buttons)
+- **ack_action** (Optional - Default: `update`)
+    - What an acknowledgement on another channel does to this Bark copy: `update` rewrites it as acknowledged, `delete` removes it (deletion travels as a silent push and may arrive late)
 
 - **proxy** (Optional)
     - Env: `FN_ALERTS__BARK__PROXY`
@@ -757,6 +770,8 @@ alerts:
       server: https://api.day.app
       device_key: xxxxxxxxxxxxxxxx
       level: active
+      update_in_place: true
+      ack_action: update
 ```
 
 ### Discord
@@ -822,6 +837,11 @@ alerts:
     - Env: `FN_ALERTS__GOTIFY__TEMPLATE`
     - Optionally specify a custom notification template
     - For more information on template syntax, see [Alert Templates](./templates.md#alert-templates)
+- **actions_enabled** (Optional - Default: `false`)
+    - Attach acknowledge/silence action buttons (`client::action`). They render only in the Gotify web UI >= 3.2.0 — the Android app does not show them — and the browser must reach `alerts.actions.callback_base_url`. See [Actions](#actions-notification-buttons)
+- **action_buttons** (Optional)
+    - Which buttons to attach (at most 3 of `ack`, `snooze`, `silence`, `silence_morning`, `silence_all`, `restore`); empty means `ack` + `silence` + `silence_morning`
+- Tapping a Gotify notification opens the Frigate review (`client::notification.click.url`, added in v0.3.0), and the app token is sent in the `X-Gotify-Key` header instead of the URL query, so it no longer lands in proxy/access logs
 
 - **proxy** (Optional)
     - Env: `FN_ALERTS__GOTIFY__PROXY`
@@ -967,6 +987,10 @@ alerts:
     - Env: `FN_ALERTS__NTFY__TEMPLATE`
     - Optionally specify a custom notification template
     - For more information on template syntax, see [Alert Templates](./templates.md#alert-templates)
+- **actions_enabled** (Optional - Default: `false`)
+    - Attach up to 3 acknowledge/silence http action buttons, executed by the phone itself: the phone must reach `alerts.actions.callback_base_url` (same LAN, VPN, or public HTTPS reverse proxy); on mobile data without a VPN a LAN address does nothing. With buttons on, the view action demotes to the click URL and a `sequence_id` lets the GenAI update replace the notification in place. See [Actions](#actions-notification-buttons)
+- **action_buttons** (Optional)
+    - Which buttons to attach (at most 3 of `ack`, `snooze`, `silence`, `silence_morning`, `silence_all`, `restore`); empty means `ack` + `silence` + `silence_morning`
 
 - **proxy** (Optional)
     - Env: `FN_ALERTS__NTFY__PROXY`
@@ -1290,6 +1314,7 @@ alerts:
     clip_transcode_timeout: 120
     clip_transcode_vaapi_device:
     buttons_enabled:
+    action_buttons: [silence, silence_morning, silence_all]  # optional, at most 4; empty keeps this classic set
     token: 987654321:ABCDEFGHIJKLMNOP
     template:
 ```
@@ -1428,6 +1453,26 @@ restored config first, snapshots the current state as `pre-restore`,
 then applies the files and reloads. **Archives contain the same
 plaintext secrets as `config.yml`** — they are written with `0600`
 permissions; keep downloads somewhere private.
+
+**Restore rehearsal (v0.3.0).** Before restoring, the console can
+rehearse a stored or uploaded backup (`POST /api/v1/backups/{name}/rehearse`,
+`POST /api/v1/backups/rehearse` for an upload, which is never written
+to disk): archive integrity, offline config validation, and a diff
+against current state (files added/changed/same, config sections
+changed, switch counts, backup vs current version, whether secrets
+are present, warnings and blockers) — without touching live state.
+Restore itself now uses the same offline validation, so it is no
+longer blocked just because Frigate is unreachable at restore time
+(the reload after restore still probes Frigate as usual); a rehearsal
+that says "restorable" is not contradicted by a Frigate outage.
+
+**Redacted export (v0.3.0).** Downloading with `?redacted=1`
+(`GET /api/v1/backups/download?name=...&redacted=1`) strips secrets
+for sharing/diagnosis and marks the manifest `redacted`. A redacted
+export **cannot be restored** — this version refuses it and the
+rehearsal explains why. Warning: older versions do not know the
+marker and would restore a redacted archive as-is (with secrets
+missing), so never feed a redacted export to an older version.
 
 **Console password (optional, off by default).** The console is
 LAN-only and unauthenticated unless you set a password on the same

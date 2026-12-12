@@ -52,4 +52,34 @@ func TestProductionRouteTableRegisters(t *testing.T) {
 		!strings.Contains(w.Body.String(), "backup not found") {
 		t.Errorf("GET /api/v1/backups/download: HTTP %d (%s), want 404 backup not found", w.Code, w.Body.String())
 	}
+	// v0.3.0 endpoints (WS-A..E): each probe proves the pattern matched
+	// its handler rather than falling through to the UI catch-all.
+	// Point the update check at a dead local port first: the handler
+	// must answer from its silent-failure path, never live GitHub.
+	t.Setenv("FN_RELEASES_URL", "http://127.0.0.1:1/releases/latest")
+	if w := serve(http.MethodGet, "/api/v1/ledger/summary", ""); w.Code != http.StatusOK {
+		t.Errorf("GET /api/v1/ledger/summary: HTTP %d, want 200 (%s)", w.Code, w.Body.String())
+	}
+	if w := serve(http.MethodOptions, "/api/v1/actions/callback", ""); w.Code != http.StatusNoContent {
+		t.Errorf("OPTIONS /api/v1/actions/callback: HTTP %d, want 204 CORS preflight (%s)", w.Code, w.Body.String())
+	}
+	if w := serve(http.MethodGet, "/api/v1/actions/status", ""); w.Code != http.StatusOK {
+		t.Errorf("GET /api/v1/actions/status: HTTP %d, want 200 (%s)", w.Code, w.Body.String())
+	}
+	// Literal rehearsal upload under the /backups/{name} family: an
+	// empty upload is a handler 400, not a wildcard match or 405.
+	if w := serve(http.MethodPost, "/api/v1/backups/rehearse", ""); w.Code != http.StatusBadRequest {
+		t.Errorf("POST /api/v1/backups/rehearse: HTTP %d, want 400 no file (%s)", w.Code, w.Body.String())
+	}
+	if w := serve(http.MethodPost, "/api/v1/backups/nope/rehearse", ""); w.Code != http.StatusNotFound {
+		t.Errorf("POST /api/v1/backups/nope/rehearse: HTTP %d, want 404 (%s)", w.Code, w.Body.String())
+	}
+	if w := serve(http.MethodGet, "/api/v1/version/check", ""); w.Code != http.StatusOK ||
+		!strings.Contains(w.Body.String(), `"current"`) {
+		t.Errorf("GET /api/v1/version/check: HTTP %d (%s), want 200 with current", w.Code, w.Body.String())
+	}
+	// Metrics default off: a plain 404 from the handler itself.
+	if w := serve(http.MethodGet, "/metrics", ""); w.Code != http.StatusNotFound {
+		t.Errorf("GET /metrics (default off): HTTP %d, want 404 (%s)", w.Code, w.Body.String())
+	}
 }
