@@ -81,6 +81,11 @@ OpenAPI spec available at `:8000/openapi.json` or `:8000/openapi.yaml`.
  - (GET) `/api/v1/actions/status`
      - Callback-address configuration and per-channel button availability/limitations
 
+### GenAI digest 2.0 (v0.4.0)
+
+ - (POST) `/api/v1/digest/preview`
+     - Preview one scheduled GenAI digest without sending: `{index}` runs the real generation chain (ledger facts merged per `include_ledger`, fallback `chat|summarize|stats|list` labelled as `digest_source`) and returns `{text, source, window, facts, cached}`; it really calls Frigate's GenAI and caches repeats for 30 seconds. 422 when the index has no schedule or GenAI is off
+
 ### Feedback & noise (v0.4.0)
 
  - (POST) `/api/v1/feedback`
