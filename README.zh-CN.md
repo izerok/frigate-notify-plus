@@ -8,7 +8,7 @@
 
 **Frigate 检测到了，通知应该说清发生了什么。** Frigate Notify Plus 是 [Frigate](https://github.com/blakeblackshear/frigate)（0.18.x）的通知边车：把 GenAI 事件描述带进每条通知，发到你已经在用的 12 个渠道；开关、场景、移动传感器进 HomeKit 和 MQTT；全部在网页控制台里配置，不用手写 YAML，不需要 Home Assistant。
 
-![控制台总览（Carbon 浅色）](docs/screenshots/zh/status.png)
+![控制台总览（Carbon 浅色）](docs/screenshots/zh/dashboard.png)
 
 ## 它解决什么问题
 
@@ -32,6 +32,7 @@
 | 每日摘要只会复述事件 | 摘要 2.0：定时 GenAI 摘要合并投递账本叙事（发了几条、抑制几条及主因、确认数、渠道失败），回退链 chat → summarize → 统计 → 事件列表且标注来源，发送前可预览 |
 | 相机太吵、调参没依据 | 通知可标「有用 / 误报」（Telegram/ntfy/Gotify 按钮或控制台），出带标记覆盖率的噪音报告与确定性规则建议——**永不静默自动调参**，逐条人工批准，带备份与回滚 |
 | 「昨晚为什么这么多通知」 | 问通知：结构化账本查询给事实卡与依据条目，可选手动触发 GenAI 回答（只依据这些条目、明确标注来源） |
+| 设置散在三套地图、规则分五页 | v0.5.0 控制台 IA：四组导航（监控 / 控制 / 配置 / 系统），总览一屏、「需要处理」置顶，通知策略把路由/通用/GenAI/威胁/静默合并为四页签统一保存，开关与场景只做日常操作面、一次性配对/MQTT 说明收进备份与安全——旧书签经路由别名继续可用，后端与配置格式零变化 |
 | Frigate profile 没 HA 没法定时 | 控制台 profile 卡（当前状态、经 MQTT 切换/停用、无需 Frigate 管理员会话），场景可绑定 profile、场景定时即 profile 定时；状态分类与音频（烟雾报警、玻璃破碎…）规则作信号通知，人脸/车牌/对象分类回写账本条目 |
 
 ## 安装
@@ -42,8 +43,8 @@
 docker run -d --name frigate-notify-plus --network host \
   -v /srv/frigate-notify-plus:/data \
   -e TZ=Asia/Shanghai \
-  ghcr.io/izerok/frigate-notify-plus:v0.4.0
-# Docker Hub: zerozzcc/frigate-notify-plus:v0.4.0
+  ghcr.io/izerok/frigate-notify-plus:v0.5.0
+# Docker Hub: zerozzcc/frigate-notify-plus:v0.5.0
 ```
 
 打开 `http://<主机>:8000` 跟首次引导走三步。全部状态在挂载的 `/data` 里，升级换镜像 tag 即可。Compose 与离线 tar 包见[安装文档](docs/install.md)。
@@ -51,9 +52,22 @@ docker run -d --name frigate-notify-plus --network host \
 > [!WARNING]
 > 控制台默认无密码、仅限局域网（可选密码可开启）。不要把 8000 端口暴露到公网。
 
+## 控制台地图（v0.5.0）
+
+- **监控** — 总览（四数条、需要处理、最近通知、快捷控制）· 投递账本 · 反馈与噪音
+- **控制** — 开关与场景（场景、开关列表、定时静默、移动传感器）
+- **配置** — 通知渠道 · 通知策略（发送规则 / GenAI / 威胁优先级 / 安静与过滤，四页签统一保存）· Frigate 连接（含 profile 卡）· 消息模板
+- **系统** — 备份与安全（含 HomeKit 配对、MQTT 主题说明与 MQTT 演示）· 应用与外观
+
+旧设置目录页取消，状态摘要迁到导航副标，设置搜索改为全局；全部旧 hash 路由（`#/config/general`、`#/config/controls/homekit` 等）别名重定向到新家。移动底栏：总览 / 账本 / 反馈 / 开关与场景 / 配置。
+
 ## 截图
 
-![控制开关、场景与移动传感器（Carbon 浅色）](docs/screenshots/zh/controls.png)
+![通知策略四页签统一保存（Carbon 浅色）](docs/screenshots/zh/policy.png)
+
+![开关与场景操作面（Carbon 浅色）](docs/screenshots/zh/controls.png)
+
+![移动端总览（Carbon 浅色）](docs/screenshots/zh/mobile.png)
 
 七套主题 × 手动深色/浅色（上图 Carbon 浅色）。更多截图在 [docs/screenshots/zh/](docs/screenshots/zh/)。
 

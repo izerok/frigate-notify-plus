@@ -1,5 +1,38 @@
 # Changelog
 
+## [v0.5.0](https://github.com/izerok/frigate-notify-plus/releases/tag/v0.5.0) - Dec 12 2026
+
+「控制台信息架构重构」：按任务分层代替按功能出身分层——监控（看）/ 控制（动）/ 配置（改）/ 系统（管）四组十项，设置目录页取消。视觉体系不动（Carbon 默认、七主题×深浅保留），后端零改动、配置格式零变化、旧配置原样加载；旧书签 hash 路由全部别名重定向。
+
+"Console IA refactor": organised by task instead of by feature origin — Monitor / Control / Configure / System, four groups and ten items, settings directory page removed. The visual system is untouched (Carbon default, seven themes × light/dark kept), the backend is unchanged, the config format is unchanged and old configs load as-is; every old bookmark hash route redirects to its new home.
+
+### 四组导航与一屏总览 Four-group navigation & one-screen overview
+
+ - 侧栏十项四组、不再有展开子项：监控（总览 / 投递账本 / 反馈与噪音）、控制（开关与场景）、配置（通知渠道 / 通知策略 / Frigate 连接 / 消息模板）、系统（备份与安全 / 应用与外观）。设置目录页取消，其状态摘要迁为导航副标/徽标（今日已发送、投递失败数、待处理建议数、渠道/策略状态等）；设置搜索改为全局搜索，跳配置项。消息模板从目录卡提升为正式导航项，主题/深浅/语言收进应用与外观。
+ - 总览重构为一屏：顶部四数条（今日已发送 / 被抑制及主因 / 投递成功率 / 渠道健康）、「需要处理」区置顶聚合渠道失败、断连、待批准反馈建议与更新横幅（无事时整区消失）、最近通知紧凑行（点行深链账本对应条目 `#/history/entry/…`）、快捷控制卡（场景三键 + 常用开关 + 静默 1 小时）。移动底栏五项：总览 / 账本 / 反馈 / 开关与场景 / 配置（配置进二级列表）。
+ - The sidebar is ten items in four groups with no expandable sub-items: Monitor (Overview / Delivery ledger / Feedback & noise), Control (Switches & scenes), Configure (Channels / Notification policy / Frigate connection / Message templates), System (Backup & security / App & appearance). The settings directory page is gone; its status summaries moved into nav subtitles/badges (sent today, delivery failures, pending proposals, channel/policy state), settings search is global, Message templates is a first-class nav item, and theme/mode/language live in App & appearance.
+ - The Overview fits one screen: a four-number strip (sent today / suppressed with top reason / delivery success rate / channel health), a Needs-attention zone aggregating channel failures, disconnects, pending feedback proposals and the update banner (the whole zone disappears when there is nothing to do), compact recent-alert rows that deep-link into the ledger (`#/history/entry/…`), and a quick-controls card (scene keys, frequent switches, mute 1 hour). Mobile bottom bar: Overview / Ledger / Feedback / Switches & scenes / Configure (Configure opens a second-level list).
+
+### 通知策略 Notification policy
+
+ - 路由规则 + 通用提醒 + GenAI + 威胁优先级 + 静默与过滤五页合并为「通知策略」一页四页签：发送规则（路由规则在上、通用提醒在下）/ GenAI / 威胁优先级 / 安静与过滤。统一保存条吸底，未保存计数按页签显示，页签间切换不丢编辑；离开通知策略组时有未保存拦截（保存并离开 / 放弃 / 留下）。字段路径与保存通道不变——后端零改动、配置零迁移。
+ - Routing, general, GenAI, threat-priority and quiet-hours settings merge into one Notification policy page with four tabs: Sending rules (routing on top, general below) / GenAI / Threat priority / Quiet & filters. One sticky save bar counts unsaved edits per tab, tab switches keep edits in place, and leaving the policy group with unsaved changes is intercepted (save & leave / discard / stay). Field paths and the save channel are unchanged — zero backend change, zero config migration.
+
+### 开关与场景拆分 Switches & scenes split
+
+ - 原控制开关页（全站最长）拆分：开关与场景只留日常操作面——场景置顶（一键激活）、开关列表（每开关定时计划内联）、新增定时静默卡（按相机 / 全部静默，与总览快捷静默同一后端）、移动传感器；场景新建/编辑与新建开关表单折叠收起。一次性内容进备份与安全：HomeKit 配对二维码/配对码与桥接操作、MQTT 主题说明、MQTT 演示客户端、HomeKit 小贴士。Frigate profile 状态/切换卡迁到 Frigate 连接页。
+ - The old controls page (the longest in the console) splits: Switches & scenes keeps only the daily operation surface — scenes first with one-tap activate keys, the switch list (per-switch schedules inline), a new timed-mute card (per-camera and mute-all, same backend as the Overview quick mute) and motion sensors; scene create/edit and the new-switch form fold away. One-time content moves to Backup & security: HomeKit pairing QR/PIN and bridge actions, MQTT topic docs, the MQTT demo client and HomeKit tips. The Frigate profile status/switch card moves to the Frigate connection page.
+
+### 旧路由别名 Old-route aliases
+
+ - 全部旧 hash 路由别名重定向，书签不失效：`#/status` → 总览，`#/settings` / `#/config` → 配置列表，`#/config/<section>[/<leaf>]` → 对应新页（通知策略五节落到对应页签、深链 leaf 保留），`#/config/controls` → 开关与场景，`#/controls/{mqtt,homekit,demo,tips}` 与 `#/config/controls/{mqtt,homekit,demo,tips}` → 备份与安全对应 leaf，`#/controls/profile` → Frigate 连接 profile 卡。新规范路由：`#/dashboard`、`#/history`、`#/feedback`、`#/controls`、`#/channels`、`#/policy/{rules,genai,threat,quiet}`、`#/frigate`、`#/templates`、`#/system`、`#/app`。
+ - Every old hash route redirects, so bookmarks survive: `#/status` → Overview, `#/settings` / `#/config` → the Configure list, `#/config/<section>[/<leaf>]` → the matching new page (the five policy sections land on their tab, deep-link leaves kept), `#/config/controls` → Switches & scenes, `#/controls/{mqtt,homekit,demo,tips}` and `#/config/controls/{mqtt,homekit,demo,tips}` → the matching Backup & security leaf, `#/controls/profile` → the profile card on Frigate connection. Canonical routes: `#/dashboard`, `#/history`, `#/feedback`, `#/controls`, `#/channels`, `#/policy/{rules,genai,threat,quiet}`, `#/frigate`, `#/templates`, `#/system`, `#/app`.
+
+### 升级注意 Upgrade notes
+
+ - 纯控制台重构：后端 API、配置格式、通知行为、开关/HomeKit/MQTT 行为全部不变，升级即换镜像 tag，`/data` 不动，旧配置原样加载、无需迁移。唯一变化是东西的位置——找不到时用全局设置搜索，或直接打开旧书签（别名会带到新家）。
+ - Console-only refactor: backend API, config format, notification behaviour and switch/HomeKit/MQTT behaviour are all unchanged; upgrading is an image-tag swap, `/data` is untouched and old configs load with no migration. The only change is where things live — use the global settings search, or open an old bookmark and the alias takes you to the new home.
+
 ## [v0.4.0](https://github.com/izerok/frigate-notify-plus/releases/tag/v0.4.0) - Dec 12 2026
 
 「摘要与反馈」：摘要说清通知情况，误报有处标记、调参有据可依，账本可以直接提问，Frigate profile 与新信号进控制台。旧配置原样加载；默认行为变化见「升级注意」。

@@ -697,7 +697,7 @@ echo "== IA phase (7): four-group nav + leaf deep links in served UI (v0.5.0 WS1
 # (early) match, curl then dies with SIGPIPE (exit 23) and the pipeline
 # fails even though the needle is present.
 curl -fsS $API/ -o /tmp/ui.html
-for needle in 'NAV_GROUPS' 'nav.groupMonitor' 'nav.groupControl' 'nav.groupConfigure' 'nav.groupSystem' 'id="globalSearch"' 'searchIndex' 'dirGoLeaf' 'sub-controls-mqtt' 'sub-genai-schedules' 'dir.leaf.genaiSchedules' 'sub-flash' 'page.policy' 'page.controls' 'page.app'; do
+for needle in 'NAV_GROUPS' 'nav.groupMonitor' 'nav.groupControl' 'nav.groupConfigure' 'nav.groupSystem' 'id="globalSearch"' 'searchIndex' 'dirGoLeaf' 'sub-system-mqtt' 'sub-genai-schedules' 'dir.leaf.genaiSchedules' 'sub-flash' 'page.policy' 'page.controls' 'page.app'; do
   grep -qF "$needle" /tmp/ui.html || { echo "FAIL: served UI lacks $needle"; exit 1; }
 done
 # The settings directory + expandable sub-list are gone in v0.5.0.
@@ -1979,5 +1979,74 @@ print('global mute listed ok')
 "
 curl -fsS -X DELETE "$API/api/v1/mute?scope=global" | grep -q '"status":"ok"'
 echo "IA refactor phase ok: four-group nav, one-screen dashboard, aliases, mobile bar"
+
+echo "== IA refactor phase (30): v0.5.0 WS2 policy tabs + unified save =="
+curl -fsS $API/ -o /tmp/ui.html
+# Four policy tabs: 发送规则 (routing+general) / GenAI / 威胁优先级 / 安静与过滤.
+for needle in 'POLICY_TABS' 'policy.tab.rules' 'policy.tab.quiet' 'data-policytab' 'policyGo' "secs:['routing','general']" 'data-policy-count' 'policyDirtyCounts' 'id="dirtyTabs"' 'navigateGuardTarget' 'afterSaveTarget'; do
+  grep -qF "$needle" /tmp/ui.html || { echo "FAIL: served UI lacks $needle"; exit 1; }
+done
+# Canonical tab hashes + legacy section hashes both handled.
+for alias in "policyTabOf(b)" "POLICY_SECS.indexOf(b)>=0" "'#/policy/' + (policyTabForSec(cfgSection)"; do
+  grep -qF "$alias" /tmp/ui.html || { echo "FAIL: policy route handler missing: $alias"; exit 1; }
+done
+# No field loss: every old section still rendered, routing before general
+# in the 发送规则 tab (DOM order in renderConfig).
+for sec in routing general genai threat quiet; do
+  grep -qF "data-cfgsec=\"$sec\"" /tmp/ui.html || { echo "FAIL: policy section missing: $sec"; exit 1; }
+done
+python3 - <<'PYEOF'
+ui = open('/tmp/ui.html', encoding='utf-8').read()
+assert ui.index('data-cfgsec="routing"') < ui.index('data-cfgsec="general"'), 'routing must top the rules tab'
+for path in ['alerts.general.cooldown','alerts.general.genai.enabled',
+             'alerts.general.threat_priority.ntfy_','alerts.quiet.start',
+             'alerts.routing','alerts.actions.callback_base_url',
+             'alerts.feedback.enabled','alerts.profiles.enabled']:
+    assert path in ui, 'field path lost: ' + path
+print('policy sections + field paths ok')
+PYEOF
+echo "IA refactor phase ok: four policy tabs, unified save bar, guard targets"
+
+echo "== IA refactor phase (31): v0.5.0 WS3 controls split =="
+curl -fsS $API/ -o /tmp/ui.html
+# Operation surface on 开关与场景： scenes / switches / timed mute / sensors.
+for needle in 'id="sub-controls-scenes"' 'id="sub-controls-list"' 'id="sub-controls-mute"' 'id="sub-controls-sensors"' 'id="ctrlMuteList"' 'ctrlSetMute' 'scene-activate' 'id="ctrlSceneFold"' 'ctrl.muteTitle' 'ctrl.oneTimeHint'; do
+  grep -qF "$needle" /tmp/ui.html || { echo "FAIL: controls operation surface lacks $needle"; exit 1; }
+done
+# One-time content lives on 备份与安全； profile on Frigate 连接.
+for needle in 'id="sub-system-homekit"' 'id="sub-system-mqtt"' 'id="sub-system-demo"' 'id="sub-system-tips"' 'id="ctrlHkCard"' 'id="ctrlDemoSlug"' 'sub-frigate-profile' 'ctrlProfileCard'; do
+  grep -qF "$needle" /tmp/ui.html || { echo "FAIL: one-time/profile home lacks $needle"; exit 1; }
+done
+# The old controls-page card ids are gone (moved, not duplicated).
+for gone in 'id="sub-controls-mqtt"' 'id="sub-controls-homekit"' 'id="sub-controls-profile"' 'id="sub-controls-demo"' 'id="sub-controls-tips"'; do
+  grep -qF "$gone" /tmp/ui.html && { echo "FAIL: served UI still has $gone"; exit 1; }
+done
+# Old sub-anchors alias to the new homes; search leaves follow.
+for alias in 'controlsRoute' "dirGoLeaf('system'" "a==='system'" "'#/system' + leaf"; do
+  grep -qF "$alias" /tmp/ui.html || { echo "FAIL: WS3 alias/search handler missing: $alias"; exit 1; }
+done
+python3 - <<'PYEOF'
+ui = open('/tmp/ui.html', encoding='utf-8').read()
+# DOM order: one-time cards sit inside the system section, the mute card
+# inside controls, and scenes lead the operation surface.
+sys_i, hk_i = ui.index('id="page-system"'), ui.index('id="sub-system-homekit"')
+cfghome_i = ui.index('id="page-confighome"')
+assert sys_i < hk_i < cfghome_i, 'pairing card must live in the system section'
+ctrl_i, mute_i = ui.index('id="page-controls"'), ui.index('id="sub-controls-mute"')
+tpl_i = ui.index('id="page-templates"')
+assert ctrl_i < mute_i < tpl_i, 'timed mute must live on the controls page'
+assert ui.index('id="sub-controls-scenes"') < ui.index('id="sub-controls-list"'), 'scenes lead controls'
+print('WS3 card placement ok')
+PYEOF
+# Timed-mute backend path the new card uses (per-camera, then lift).
+curl -fsS -X POST -H 'Content-Type: application/json' -d '{"camera":"front_door","minutes":30}' $API/api/v1/mute | grep -q '"status":"ok"'
+curl -fsS $API/api/v1/mute | python3 -c "
+import json,sys
+mutes=json.load(sys.stdin)['mutes']
+assert any(m.get('camera')=='front_door' for m in mutes), mutes
+print('per-camera timed mute listed ok')
+"
+curl -fsS -X DELETE "$API/api/v1/mute?camera=front_door" | grep -q '"status":"ok"'
+echo "IA refactor phase ok: operation surface split, one-time content in system, profile in frigate, aliases"
 
 echo "ALL CHECKS PASSED"
