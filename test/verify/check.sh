@@ -1582,11 +1582,12 @@ c["alerts"]["routing"]["escalation"] = []
 c["alerts"]["routing"]["no_match"] = "all"
 c["alerts"]["general"]["cooldown"] = 0
 c["alerts"]["general"]["camera_cooldown"] = {}
-c["alerts"]["quiet"] = {"start": "", "end": ""}
+c["alerts"]["quiet"] = {"start": "00:00", "end": "00:00"}  # empty fails the schema pattern; equal times disable quiet
 json.dump({"config": c}, open('/tmp/config-put.json', 'w'))
 print("feedback defaults ok", fb)
 PYEOF
-curl -fsS -X PUT -H 'Content-Type: application/json' --data @/tmp/config-put.json $API/api/v1/config | grep -q '"status":"ok"'
+curl -sS -X PUT -H 'Content-Type: application/json' --data @/tmp/config-put.json $API/api/v1/config > /tmp/feedback-put.json
+grep -q '"status":"ok"' /tmp/feedback-put.json || { echo "FAIL: feedback phase config PUT"; cat /tmp/feedback-put.json; exit 1; }
 sleep 3
 curl -s -X DELETE "$API/api/v1/mute?camera=front_door" > /dev/null || true
 n_before=$(wc -l < /tmp/webhook-posts.jsonl)
