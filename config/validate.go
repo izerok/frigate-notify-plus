@@ -751,6 +751,11 @@ func (c *Config) validateRouting() []string {
 	checkRange("pushover_suspicious", models.DerefInt(tp.PushoverSuspicious, 1), -2, 2)
 	checkRange("pushover_critical", models.DerefInt(tp.PushoverCritical, 2), -2, 2)
 
+	// No-match policy: absent means "all" (the historical behaviour).
+	if nm := c.Alerts.Routing.NoMatch; nm != "" && nm != "all" && nm != "none" {
+		routingErrors = append(routingErrors, fmt.Sprintf("alerts.routing.no_match: no_match must be \"all\" or \"none\", got %q", nm))
+	}
+
 	// Routing rules.
 	for i, rule := range c.Alerts.Routing.Rules {
 		name := rule.Name
@@ -759,6 +764,20 @@ func (c *Config) validateRouting() []string {
 		}
 		if models.DerefInt(rule.MinThreat, -1) < -1 || models.DerefInt(rule.MinThreat, -1) > 2 {
 			routingErrors = append(routingErrors, fmt.Sprintf("alerts.routing.rules.%d.min_threat: routing rule %q: min_threat must be between -1 and 2", i, name))
+		}
+		if models.DerefInt(rule.MaxThreat, -1) < -1 || models.DerefInt(rule.MaxThreat, -1) > 2 {
+			routingErrors = append(routingErrors, fmt.Sprintf("alerts.routing.rules.%d.max_threat: routing rule %q: max_threat must be between -1 and 2", i, name))
+		}
+		if minT, maxT := models.DerefInt(rule.MinThreat, -1), models.DerefInt(rule.MaxThreat, -1); minT != -1 && maxT != -1 && minT > maxT {
+			routingErrors = append(routingErrors, fmt.Sprintf("alerts.routing.rules.%d.max_threat: routing rule %q: min_threat %d is above max_threat %d, the rule can never match", i, name, minT, maxT))
+		}
+		if score := models.DerefFloat(rule.MinTriggerScore, 0); score < 0 || score > 1 {
+			routingErrors = append(routingErrors, fmt.Sprintf("alerts.routing.rules.%d.min_trigger_score: routing rule %q: min_trigger_score must be between 0 and 1", i, name))
+		}
+		for j, trigger := range rule.Triggers {
+			if trigger == "" {
+				routingErrors = append(routingErrors, fmt.Sprintf("alerts.routing.rules.%d.triggers.%d: routing rule %q: trigger name must not be empty", i, j, name))
+			}
 		}
 		for j, target := range rule.Targets {
 			count, ok := providerProfileCount(c, target.Provider)

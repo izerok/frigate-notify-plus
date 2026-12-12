@@ -75,6 +75,8 @@ const (
 	ReasonThreatBelow         = "threat_below"
 	ReasonThreatAbove         = "threat_above"
 	ReasonTriggerNoRule       = "trigger_no_rule"
+	ReasonTriggerDuplicate    = "trigger_duplicate"
+	ReasonTriggerEventMissing = "trigger_event_missing"
 	ReasonProviderFailed      = "provider_failed"
 	ReasonAckedSuppressed     = "acked_suppressed"
 )
@@ -122,6 +124,10 @@ type RoutingExplain struct {
 	Targets      []string `json:"targets,omitempty"`
 	Trigger      string   `json:"trigger,omitempty"`
 	TriggerScore float64  `json:"trigger_score,omitempty"`
+	// NoMatch is the policy that decided the outcome when no rule
+	// matched ("all" sent to every eligible profile, "none" sent
+	// nowhere); empty when a rule matched or no rules are configured.
+	NoMatch string `json:"no_match,omitempty"`
 }
 
 // DeliveryResult is what every provider sender returns: OK, or the error
@@ -237,6 +243,24 @@ func RecordSuppressed(event models.Event, reason string, args map[string]string,
 	entry.ReasonCode = reason
 	entry.ReasonArgs = args
 	entry.Gates = gates
+	entry.OK = false
+	entry.Result = resultForDecision(DecisionSuppressed, reason)
+	entry.Detail = reason
+	return prependHistory(entry)
+}
+
+// RecordSuppressedKind is RecordSuppressed for a non-alert kind: the
+// semantic-trigger consumer records its duplicate / missing-event
+// decisions here so the ledger shows every trigger outcome, not only
+// the ones that reached the send funnel.
+func RecordSuppressedKind(event models.Event, kind, reason string, args map[string]string, gates []GateOutcome, routing *RoutingExplain) string {
+	entry := baseEntry(event)
+	entry.Kind = kind
+	entry.Decision = DecisionSuppressed
+	entry.ReasonCode = reason
+	entry.ReasonArgs = args
+	entry.Gates = gates
+	entry.Routing = routing
 	entry.OK = false
 	entry.Result = resultForDecision(DecisionSuppressed, reason)
 	entry.Detail = reason
