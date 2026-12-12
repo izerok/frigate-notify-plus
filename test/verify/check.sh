@@ -691,16 +691,20 @@ assert d['accessory_count'] == 2, d
 print('scheduled switch cleanup ok: accessory_count =', d['accessory_count'])
 "
 
-echo "== settings sidebar phase (7): sub-nav + leaf chips in served UI =="
+echo "== IA phase (7): four-group nav + leaf deep links in served UI (v0.5.0 WS1) =="
 # Download once and grep the file: `curl | grep -q` on this 380 KB page
 # is a false negative under `set -o pipefail` — grep exits on the first
 # (early) match, curl then dies with SIGPIPE (exit 23) and the pipeline
 # fails even though the needle is present.
 curl -fsS $API/ -o /tmp/ui.html
-for needle in 'id="sbSettingsSub"' 'id="sbSettingsChev"' 'dirGoLeaf' 'sub-controls-mqtt' 'sub-genai-schedules' 'dir.leaf.genaiSchedules' 'sub-flash'; do
-  grep -q "$needle" /tmp/ui.html || { echo "FAIL: served UI lacks $needle"; exit 1; }
+for needle in 'NAV_GROUPS' 'nav.groupMonitor' 'nav.groupControl' 'nav.groupConfigure' 'nav.groupSystem' 'id="globalSearch"' 'searchIndex' 'dirGoLeaf' 'sub-controls-mqtt' 'sub-genai-schedules' 'dir.leaf.genaiSchedules' 'sub-flash' 'page.policy' 'page.controls' 'page.app'; do
+  grep -qF "$needle" /tmp/ui.html || { echo "FAIL: served UI lacks $needle"; exit 1; }
 done
-echo "settings sidebar markers ok: sub-list, chevron, leaf chips, deep-link flash"
+# The settings directory + expandable sub-list are gone in v0.5.0.
+for gone in 'id="sbSettingsSub"' 'id="sbSettingsChev"' 'id="page-settings"' 'renderSettingsDir' 'toggleSbSettingsSub'; do
+  grep -qF "$gone" /tmp/ui.html && { echo "FAIL: served UI still has $gone"; exit 1; }
+done
+echo "IA markers ok: four-group nav, global search, leaf deep links, no settings directory"
 
 echo "== v0.1.7 phase (8): layout cleanup markers in served UI =="
 # /tmp/ui.html was downloaded by phase 7; the skin + layout markers are
@@ -712,9 +716,10 @@ done
 # Removed in v0.1.7: the templates sidebar row, the setup link, the
 # sidebar-bottom language switch, the dashboard result filter, and the
 # one dead CSS rule (F18 withdrawn).
-for gone in 'data-sbpage="templates"' 'sb-setup-link' 'lang-switch block' 'id="dashHistFilterResult"' 'prof-actions .btn-sm span'; do
+for gone in 'sb-setup-link' 'lang-switch block' 'id="dashHistFilterResult"' 'prof-actions .btn-sm span'; do
   grep -Fq "$gone" /tmp/ui.html && { echo "FAIL: served UI still has $gone"; exit 1; }
 done
+grep -qF "'templates'" /tmp/ui.html || { echo "FAIL: templates not in nav tree"; exit 1; }
 echo "v0.1.7 markers ok: theme x appearance axes, single nav tree, collapsible rail, control pairs, mute/guard modals, global density, 30s light poll"
 
 echo "== camera delete phase (9): camera switch DELETE + HomeKit removal =="
@@ -817,7 +822,7 @@ echo "homekit hide phase ok: accessory_count $acc_with -> $acc_hidden -> $acc_ba
 echo "== sidebar optimization phase (12): v0.2.0 markers in served UI =="
 # /tmp/ui.html was downloaded by phase 7; the sidebar changes are static
 # markup/CSS/JS in the served page, so marker greps are the check.
-for needle in 'id="verChip"' 'class="sb-sep"' 'sbFailBadge' 'sbChannelDot' 'sbSubDot' '#sbTip {' "tip.id = 'sbTip'" 'sb.failBadgeAria'; do
+for needle in 'id="verChip"' 'sbFailBadge' 'sbChannelDot' 'sbFeedbackBadge' 'sb-group-label' 'sb-item-sub' 'updateNavSubtitles' '#sbTip {' "tip.id = 'sbTip'" 'sb.failBadgeAria'; do
   grep -qF "$needle" /tmp/ui.html || { echo "FAIL: served UI lacks $needle"; exit 1; }
 done
 if grep -q 'sb-group' /tmp/ui.html && grep -q 'shell.groupMonitor' /tmp/ui.html; then
@@ -1941,5 +1946,38 @@ for needle in 'renderProfileCard' 'ctrlProfileSwitch' 'prof.toggleWarn' 'prof.sc
   grep -qF "$needle" /tmp/ui.html || { echo "FAIL: served UI lacks $needle"; exit 1; }
 done
 echo "signals + profile phase ok"
+
+echo "== IA refactor phase (29): v0.5.0 WS1 navigation + dashboard =="
+# Fresh copy: earlier phases downloaded /tmp/ui.html before any UI change
+# could land, and the dashboard markers must reflect the served page now.
+curl -fsS $API/ -o /tmp/ui.html
+for needle in 'id="dashStats"' 'id="dashNeeds"' 'id="dashNeedsBody"' 'id="dashQuickBody"' 'renderDashStats' 'renderNeedsAttention' 'renderQuickControls' 'dash.statSentToday' 'dash.needsTitle' 'dash.quickTitle' 'dash.mute1h' 'muteGlobal1h' "scope:'global'" 'openLedgerEntry' 'focusLedgerEntry' '#/history/entry/' 'id="page-confighome"' 'id="cfgHomeList"' 'renderConfigHome' 'id="appearanceCard"' 'POLICY_SECS' "'#/policy/'" "'#/channels/'" "'#/controls/'" 'routeFromHash' 'navSubtitle' 'quick-scene' 'recent-row'; do
+  grep -qF "$needle" /tmp/ui.html || { echo "FAIL: served UI lacks $needle"; exit 1; }
+done
+# Legacy hash aliases must all be handled by routeFromHash (bookmarks).
+for alias in "a==='settings'" "a==='status'" "a==='config'" "b==='controls'" "a==='channels'" "a==='policy'" "a==='app'" "a==='frigate'"; do
+  grep -qF "$alias" /tmp/ui.html || { echo "FAIL: legacy alias handler missing: $alias"; exit 1; }
+done
+# Mobile bottom bar: overview / ledger / feedback / switches / configure.
+for needle in "key:'confighome'" 'nav.historyShort' 'id="bottomBar"'; do
+  grep -qF "$needle" /tmp/ui.html || { echo "FAIL: mobile bottom bar lacks $needle"; exit 1; }
+done
+# The ledger summary endpoint backing the stat strip answers.
+curl -fsS "$API/api/v1/ledger/summary?window=60m" | python3 -c "
+import json,sys
+d=json.load(sys.stdin)
+assert 'by_decision' in d and 'top_reasons' in d, d
+print('ledger summary for stat strip ok:', d['by_decision'])
+"
+# Global timed mute round trip (quick-control 静默 1 小时 backend path).
+curl -fsS -X POST -H 'Content-Type: application/json' -d '{"scope":"global","camera":"","minutes":60}' $API/api/v1/mute | grep -q '"status":"ok"'
+curl -fsS $API/api/v1/mute | python3 -c "
+import json,sys
+mutes=json.load(sys.stdin)['mutes']
+assert any(m.get('scope')=='global' for m in mutes), mutes
+print('global mute listed ok')
+"
+curl -fsS -X DELETE "$API/api/v1/mute?scope=global" | grep -q '"status":"ok"'
+echo "IA refactor phase ok: four-group nav, one-screen dashboard, aliases, mobile bar"
 
 echo "ALL CHECKS PASSED"
