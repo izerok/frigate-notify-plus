@@ -577,6 +577,16 @@ func Registerv1Routes(api huma.API) {
 		Tags:        []string{"Backup"},
 	}, PostBackupRestore)
 
+	// POST /backups/{name}/rehearse
+	huma.Register(api, huma.Operation{
+		OperationID: "post-backup-rehearse",
+		Method:      http.MethodPost,
+		Path:        V1_PREFIX + "/backups/{name}/rehearse",
+		Summary:     V1_PREFIX + "/backups/{name}/rehearse",
+		Description: "Dry-run a restore: integrity, offline config validation and diff against current state; changes nothing",
+		Tags:        []string{"Backup"},
+	}, PostBackupRehearse)
+
 	// DELETE /backups/{name}
 	huma.Register(api, huma.Operation{
 		OperationID: "delete-backup",

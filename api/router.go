@@ -66,6 +66,7 @@ func newRouter(webuiFS fs.FS) *http.ServeMux {
 	// State backup download/import (plain handlers: file bodies).
 	router.HandleFunc("GET /api/v1/backups/download", apiv1.GetBackupDownload)
 	router.HandleFunc("POST /api/v1/backups/import", apiv1.PostBackupImport)
+	router.HandleFunc("POST /api/v1/backups/rehearse", apiv1.PostBackupRehearseUpload)
 
 	// Optional console auth (plain handlers: cookies). Off unless a
 	// password is set; the middleware below then gates /api/v1/*.

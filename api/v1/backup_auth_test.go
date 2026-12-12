@@ -113,3 +113,62 @@ func TestAuthEndpoints(t *testing.T) {
 	}
 	_ = http.StatusOK
 }
+
+// Rehearsal + redacted export endpoints (v0.3.0 WS-D). The fixture
+// config is not a valid full config, so rehearsal must report the
+// blocker instead of claiming restorable; the redacted download must
+// carry the redacted manifest and be refused by import/restore.
+func TestBackupRehearseAndRedactedEndpoints(t *testing.T) {
+	setupStateDir(t)
+	out, err := PostBackupCreate(context.Background(), &struct{}{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := out.Body.Backup.Name
+
+	rep, err := PostBackupRehearse(context.Background(), &BackupNameInput{Name: name})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Body.Report.Restorable {
+		t.Fatal("rehearsal claims invalid-config backup is restorable")
+	}
+	found := false
+	for _, b := range rep.Body.Report.Blockers {
+		if b.Code == "config_invalid" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("blockers = %v", rep.Body.Report.Blockers)
+	}
+	if _, err := PostBackupRehearse(context.Background(), &BackupNameInput{Name: "nope.zip"}); err == nil {
+		t.Fatal("rehearsal of missing backup accepted")
+	}
+
+	// Upload rehearsal (raw zip body) agrees and writes nothing.
+	rec := httptest.NewRecorder()
+	GetBackupDownload(rec, httptest.NewRequest("GET", "/api/v1/backups/download?name="+name, nil))
+	archive := rec.Body.Bytes()
+	rec = httptest.NewRecorder()
+	PostBackupRehearseUpload(rec, httptest.NewRequest("POST", "/api/v1/backups/rehearse", strings.NewReader(string(archive))))
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"restorable":false`) {
+		t.Fatalf("upload rehearsal = %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Redacted download: marked, renamed, and refused on import.
+	rec = httptest.NewRecorder()
+	GetBackupDownload(rec, httptest.NewRequest("GET", "/api/v1/backups/download?name="+name+"&redacted=1", nil))
+	if rec.Code != 200 {
+		t.Fatalf("redacted download = %d", rec.Code)
+	}
+	if cd := rec.Header().Get("Content-Disposition"); !strings.Contains(cd, "-redacted.zip") {
+		t.Fatalf("redacted filename = %q", cd)
+	}
+	redacted := rec.Body.Bytes()
+	rec = httptest.NewRecorder()
+	PostBackupImport(rec, httptest.NewRequest("POST", "/api/v1/backups/import", strings.NewReader(string(redacted))))
+	if rec.Code != 422 || !strings.Contains(rec.Body.String(), "redacted") {
+		t.Fatalf("import of redacted = %d %s", rec.Code, rec.Body.String())
+	}
+}

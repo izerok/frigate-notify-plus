@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/izerok/frigate-notify-plus/models"
+	yml "gopkg.in/yaml.v3"
 )
 
 func TestValidateAppMode(t *testing.T) {
@@ -14,14 +15,14 @@ func TestValidateAppMode(t *testing.T) {
 	// Check good config
 	config.App.Mode = "reviews"
 	Internal.FrigateVersion = 14
-	result := config.validateAppMode()
+	result := config.validateAppMode(false)
 	expected := 0
 	if len(result) != expected {
 		t.Errorf("Expected: %v error(s), Got: %v", expected, result)
 	}
 	// Check bad config
 	config.App.Mode = "asdf"
-	result = config.validateAppMode()
+	result = config.validateAppMode(false)
 	expected = 1
 	if len(result) != expected {
 		t.Errorf("Expected: error, Got: %v", result)
@@ -30,7 +31,7 @@ func TestValidateAppMode(t *testing.T) {
 	// Check incompatible version
 	config.App.Mode = "reviews"
 	Internal.FrigateVersion = 13
-	result = config.validateAppMode()
+	result = config.validateAppMode(false)
 	expected = 1
 	if len(result) != expected {
 		t.Errorf("Expected: error, Got: %v", result)
@@ -533,5 +534,41 @@ func TestValidateCooldown(t *testing.T) {
 				t.Errorf("got errors %v, want %d", errors, tc.want)
 			}
 		})
+	}
+}
+
+// ValidateOffline must not probe Frigate or touch runtime state: a
+// structurally sound config pointing at a dead Frigate passes, and the
+// live status/util globals are left exactly as they were. This is the
+// check backup rehearsal runs on an archived config.
+func TestValidateOfflineSkipsProbeAndSideEffects(t *testing.T) {
+	var c Config
+	raw := []byte(`
+app:
+  mode: reviews
+frigate:
+  server: http://127.0.0.1:1
+  mqtt:
+    enabled: true
+    server: 127.0.0.1
+alerts:
+  webhook:
+    - enabled: true
+      server: http://127.0.0.1:9/hook
+`)
+	if err := yml.Unmarshal(raw, &c); err != nil {
+		t.Fatal(err)
+	}
+	Internal.Status.Frigate.API = "sentinel"
+	Internal.FrigateVersion = 0 // reviews mode must not fail offline
+	before := len(Internal.Status.Notifications.Webhook)
+	if errs := c.ValidateOffline(); len(errs) > 0 {
+		t.Fatalf("offline validation errors: %v", errs)
+	}
+	if Internal.Status.Frigate.API != "sentinel" {
+		t.Errorf("offline validation touched Frigate status: %q", Internal.Status.Frigate.API)
+	}
+	if len(Internal.Status.Notifications.Webhook) != before {
+		t.Error("offline validation rebuilt notification status slices")
 	}
 }
