@@ -3,7 +3,7 @@
 
 Serves one fixed latest release so the update-check phase never
 depends on live GitHub. Point FN_RELEASES_URL at
-http://127.0.0.1:18083/releases/latest.
+http://127.0.0.1:18084/releases/latest.
 """
 import json
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -31,4 +31,4 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    HTTPServer(("127.0.0.1", 18083), Handler).serve_forever()
+    HTTPServer(("127.0.0.1", 18084), Handler).serve_forever()

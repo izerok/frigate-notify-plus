@@ -38,7 +38,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/fn-data"
           cp test/verify/verify_config.yml "$RUNNER_TEMP/fn-data/config.yml"
           docker run -d --name fn-verify --network host \
-            -e FN_RELEASES_URL=http://127.0.0.1:18083/releases/latest \
+            -e FN_RELEASES_URL=http://127.0.0.1:18084/releases/latest \
             -v "$RUNNER_TEMP/fn-data:/data" \
             frigate-notify-plus-verify
           for i in $(seq 1 30); do
