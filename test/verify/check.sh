@@ -1601,7 +1601,7 @@ for i in $(seq 1 24); do
   if curl -fsS "$API/api/v1/feedback/noise?window=14d" | python3 -c "
 import json,sys
 d = json.load(sys.stdin)
-g = [x for x in d['by_camera_label'] if x['camera'] == 'front_door' and x['label'] == 'person']
+g = [x for x in d['by_camera_label'] if x['camera'] == 'front_door' and x.get('label') == 'person']
 sys.exit(0 if g and g[0]['sent'] >= 12 else 1)
 "; then fb_ready=1; break; fi
   sleep 5
@@ -1619,7 +1619,7 @@ import json
 d = json.load(open('/tmp/feedback-noise.json'))
 assert d["enabled"] is True and d["sent"] >= 12 and d["marked"] >= 9, d
 assert 0 < d["coverage"] <= 1, d
-groups = [g for g in d["by_camera_label"] if g["camera"] == "front_door" and g["label"] == "person"]
+groups = [g for g in d["by_camera_label"] if g["camera"] == "front_door" and g.get("label") == "person"]
 assert groups and groups[0]["false_alarm"] >= 9 and groups[0]["false_rate"] >= 0.7, groups
 print("noise report ok: sent", d["sent"], "marked", d["marked"], "coverage", round(d["coverage"], 2))
 PYEOF
