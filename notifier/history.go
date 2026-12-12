@@ -97,6 +97,21 @@ type HistoryEntry struct {
 	// ParentID links held/escalation/GenAI-update entries to the entry
 	// they follow from.
 	ParentID string `json:"parent_id,omitempty"`
+	// Signals are classification/face/lpr results written back onto
+	// this entry when Frigate recognises the tracked object after the
+	// alert (v0.4.0 WS-D4). Older lines lack it and load unchanged.
+	Signals []SignalNote `json:"signals,omitempty"`
+}
+
+// SignalNote is one recognised-signal result attached to a ledger
+// entry: Type is classification|face|lpr, Value the sublabel / face
+// name / plate, Model the classification model when known.
+type SignalNote struct {
+	Type  string    `json:"type"`
+	Model string    `json:"model,omitempty"`
+	Value string    `json:"value"`
+	Score float64   `json:"score,omitempty"`
+	At    time.Time `json:"at"`
 }
 
 var (

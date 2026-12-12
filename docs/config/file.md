@@ -564,6 +564,90 @@ alerts:
       action_buttons: [ack, useful, false_alarm, silence]
 ```
 
+### Signals & Frigate profiles (v0.4.0)
+
+Two Frigate signal families and Frigate's own profile switching,
+all over the existing MQTT connection. **Defaults change nothing**:
+no signal rules means no signal notifications, and the profile card
+only displays state until you click a switch.
+
+**Frigate profiles** (Frigate 0.18+): a profile is a named camera
+configuration overlay, at most one active, switched at runtime
+without a restart. The console's controls page shows the active
+profile (from the retained `{prefix}/profile/state` topic) and the
+available list (Frigate `GET /api/profiles`; when that call fails
+the card degrades to typing a name). Switching publishes the name —
+or `none` to deactivate — to `{prefix}/profile/set`, so no Frigate
+admin HTTP session is needed. **Switching clears all Frigate
+runtime toggle overrides** (temporary detect/record/etc. switches
+reset). A scene can bind a profile (`frigate_profile` in the scene
+form; empty leaves it untouched, `none` deactivates): activation
+switches it, the scene reads active only once the profile echo
+matches, and scene schedules thereby double as the profile
+scheduler Frigate deliberately does not ship. Profile changes after
+the first sighting land in the ledger as `kind=system` with their
+source (this console/scene vs external). On Frigate < 0.18 the card
+is disabled with an explanation.
+
+- **profiles.enabled** (Optional, default `true`)
+    - Env: `FN_ALERTS__PROFILES__ENABLED`
+    - Display the active profile and allow switching. Off hides
+      control; nothing ever switches by itself either way.
+
+**State-classification rules** notify when a Frigate
+state-classification model changes state
+(`{prefix}/<camera>/classification/<model>`, plain text, published
+on change only). The topic is not retained, so before the first
+change the console honestly shows the state as unknown. Unconfigured
+models are tracked in memory for display only — no ledger entry, no
+notification.
+
+**Audio rules** notify on the ON edge of
+`{prefix}/<camera>/audio/<type>` (e.g. `smoke_alarm`,
+`glass_break`, `scream`; needs Frigate audio detection with an
+audio-role stream). The `dBFS`/`rms` numeric streams, the `all`
+aggregate and `transcription` are not event types. Audio
+transcription text is **never pushed**; a GenAI schedule can opt in
+with `include_transcription: true` (default off) to merge captured
+lines into its digest prompt — lines are only captured while some
+schedule opts in.
+
+Matched rules go through the instant-notification funnel (global,
+camera and instant switches, global/camera mute, hourly cap) and
+land in the ledger as `kind=signal`; a repeat inside the rule
+cooldown is recorded suppressed (`signal_cooldown`).
+
+**Object classification / face / plate write-back**: when Frigate
+recognises a tracked object after the alert
+(`tracked_object_update` types `classification`, `face`, `lpr`),
+the result is written back onto the event's ledger entry
+(`signals[]`, shown in the entry detail). When the recognised value
+matches a routing rule's `sublabels`, one follow-up alert goes to
+that rule's targets (at most once per event and rule) — the initial
+alert usually fires before recognition, so a "family only" rule
+could never match it. Unmatched updates only write back.
+
+```yaml title="Config File Snippet"
+alerts:
+  profiles:
+    enabled: true
+  signals:
+    classification:
+      - camera: front_door      # empty = all cameras
+        model: gate             # classification model name
+        states: [open]          # empty = any change
+        cooldown_seconds: 0
+        targets:
+          - provider: telegram
+            index: 0            # -1 = all profiles; empty targets = all channels
+    audio:
+      - types: [smoke_alarm, glass_break]
+        cooldown_seconds: 300   # default
+        targets:
+          - provider: telegram
+            index: -1
+```
+
 ### Quiet Hours
 
 Define a quiet period & supress alerts during this time.

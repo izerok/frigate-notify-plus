@@ -146,8 +146,9 @@ var (
 )
 
 func digestPreviewKey(index int, s models.GenAISchedule) string {
-	return fmt.Sprintf("%d|%s|%s|%s|%v|%s", index, s.Time, s.Window, s.Prompt,
-		includeLedger(s), digestFallbackMode(s))
+	return fmt.Sprintf("%d|%s|%s|%s|%v|%s|%v", index, s.Time, s.Window, s.Prompt,
+		includeLedger(s), digestFallbackMode(s),
+		models.DerefBool(s.IncludeTranscription, false))
 }
 
 // generateDigest produces the digest text for the window and names the
@@ -205,6 +206,11 @@ func generateDigest(s models.GenAISchedule, start, end time.Time) (string, strin
 		prompt += "\n\n事件列表（时间 相机: 描述）：\n" + digestRender(lines, digestPromptMaxLines)
 		if facts != nil {
 			prompt += "\n\n" + facts.promptBlock()
+		}
+		if models.DerefBool(s.IncludeTranscription, false) {
+			if block := transcriptionPromptBlock(start, end); block != "" {
+				prompt += "\n\n" + block
+			}
 		}
 		if summary, err := frigateChat(prompt); err != nil {
 			log.Warn().Err(err).Msg("Frigate chat summary failed, falling back")

@@ -206,17 +206,19 @@ type SceneSlugInput struct {
 
 type SceneCreateInput struct {
 	Body struct {
-		Name    string                 `json:"name" required:"true" doc:"Display name (e.g. 离家）"`
-		Slug    string                 `json:"slug" required:"true" doc:"URL-safe slug ([a-z0-9_], 1-64 chars)"`
-		Actions []controls.SceneAction `json:"actions" required:"true" doc:"Member switches: [{slug, on}]; at least one, no duplicates"`
+		Name           string                 `json:"name" required:"true" doc:"Display name (e.g. 离家）"`
+		Slug           string                 `json:"slug" required:"true" doc:"URL-safe slug ([a-z0-9_], 1-64 chars)"`
+		Actions        []controls.SceneAction `json:"actions" required:"true" doc:"Member switches: [{slug, on}]; at least one, no duplicates"`
+		FrigateProfile string                 `json:"frigate_profile,omitempty" doc:"Frigate profile to activate with the scene; empty leaves it untouched, none deactivates"`
 	}
 }
 
 type SceneUpdateInput struct {
 	SceneSlugInput
 	Body struct {
-		Name    string                 `json:"name" required:"true" doc:"Display name"`
-		Actions []controls.SceneAction `json:"actions" required:"true" doc:"Member switches: [{slug, on}]"`
+		Name           string                 `json:"name" required:"true" doc:"Display name"`
+		Actions        []controls.SceneAction `json:"actions" required:"true" doc:"Member switches: [{slug, on}]"`
+		FrigateProfile *string                `json:"frigate_profile,omitempty" doc:"Frigate profile binding; absent preserves it, empty clears it, none deactivates on activation"`
 	}
 }
 
@@ -236,7 +238,7 @@ func GetScenes(ctx context.Context, input *struct{}) (*ScenesListOutput, error) 
 
 // PostScenes creates a scene.
 func PostScenes(ctx context.Context, input *SceneCreateInput) (*SceneOutput, error) {
-	sc, err := controls.CreateScene(input.Body.Name, input.Body.Slug, input.Body.Actions)
+	sc, err := controls.CreateSceneWithProfile(input.Body.Name, input.Body.Slug, input.Body.Actions, input.Body.FrigateProfile)
 	if err != nil {
 		return nil, huma.Error422UnprocessableEntity(err.Error())
 	}
@@ -248,7 +250,13 @@ func PutScene(ctx context.Context, input *SceneUpdateInput) (*SceneOutput, error
 	if _, ok := controls.GetScene(input.Slug); !ok {
 		return nil, huma.Error404NotFound("unknown scene " + input.Slug)
 	}
-	sc, err := controls.UpdateScene(input.Slug, input.Body.Name, input.Body.Actions)
+	var sc controls.Scene
+	var err error
+	if input.Body.FrigateProfile != nil {
+		sc, err = controls.UpdateSceneWithProfile(input.Slug, input.Body.Name, input.Body.Actions, *input.Body.FrigateProfile)
+	} else {
+		sc, err = controls.UpdateScene(input.Slug, input.Body.Name, input.Body.Actions)
+	}
 	if err != nil {
 		return nil, huma.Error422UnprocessableEntity(err.Error())
 	}

@@ -326,4 +326,5 @@ func InitControlsMQTT() {
 	controls.RegisterChangeListener(onSwitchChanged)
 	controls.RegisterSceneListener(onSceneChanged)
 	controls.RegisterSensorListener(onSensorChanged)
+	InitSignals()
 }

@@ -4,6 +4,7 @@
 Serves:
   GET /api/version                 -> "0.18.2"
   GET /api/config                  -> Frigate config (mqtt + cameras/zones)
+  GET /api/profiles                -> profile list + active (WS-D)
   GET /api/events                  -> event list (sub_label values)
   GET /api/events/<id>             -> detection JSON
   GET /api/events/<id>/snapshot.jpg -> 1x1 JPEG bytes
@@ -105,6 +106,9 @@ class Handler(BaseHTTPRequestHandler):
         path = self.path.split("?")[0]
         if path == "/api/version":
             self._send(200, "text/plain", b"0.18.2")
+        elif path == "/api/profiles":
+            self._send(200, "application/json", json.dumps(
+                {"profiles": ["away", "night"], "active": "none"}).encode())
         elif path == "/api/config":
             self._send(200, "application/json", json.dumps(CONFIG).encode())
         elif path == "/api/events":

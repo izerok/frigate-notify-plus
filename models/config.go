@@ -83,7 +83,58 @@ type Alerts struct {
 	Feedback     FeedbackConfig `koanf:"feedback" yaml:"feedback,omitempty" json:"feedback,omitempty" doc:"Feedback loop: useful/false-alarm marking, the noise report and human-approved rule proposals (never applied automatically)"`
 	Routing      Routing        `koanf:"routing" yaml:"routing,omitempty" json:"routing,omitempty" doc:"Routing rules that narrow an alert to selected providers; with no rules, or no matching rule, every eligible provider receives the alert"`
 	Controls     ControlsConfig `koanf:"controls" yaml:"controls,omitempty" json:"controls,omitempty" doc:"Control-switch transports: generic MQTT publishing and the built-in HomeKit bridge"`
+	Profiles     ProfilesConfig `koanf:"profiles" yaml:"profiles,omitempty" json:"profiles,omitempty" doc:"Frigate profile (0.18+) state display and manual switching over MQTT; switching is always an explicit console/scene action"`
+	Signals      SignalsConfig  `koanf:"signals" yaml:"signals,omitempty" json:"signals,omitempty" doc:"State-classification and audio signal notification rules; empty (the default) means no signal notifications"`
 }
+
+// ProfilesConfig gates the Frigate profile card (v0.4.0 WS-D1).
+// Pointer: nil means absent and reads as true. Enabled only turns on
+// state display (the retained {prefix}/profile/state subscription)
+// and allows the explicit switch actions; nothing switches by itself.
+type ProfilesConfig struct {
+	Enabled *bool `koanf:"enabled" yaml:"enabled,omitempty" json:"enabled,omitempty" doc:"Show the active Frigate profile and allow switching it from the console/scenes (Frigate 0.18+; switching clears Frigate runtime toggle overrides)" default:"true"`
+}
+
+// ProfilesEnabled reports whether profile display/control is on.
+func (p ProfilesConfig) ProfilesEnabled() bool { return DerefBool(p.Enabled, true) }
+
+// SignalsConfig holds the signal notification rules (v0.4.0 WS-D2/D3).
+// Both lists default empty, which is exactly the pre-0.4.0 behaviour:
+// classification states are tracked in memory for the console only and
+// audio events are ignored.
+type SignalsConfig struct {
+	Classification []ClassificationSignalRule `koanf:"classification" yaml:"classification,omitempty" json:"classification,omitempty" doc:"Notify when a Frigate state-classification model changes state ({prefix}/<camera>/classification/<model>)"`
+	Audio          []AudioSignalRule          `koanf:"audio" yaml:"audio,omitempty" json:"audio,omitempty" doc:"Notify on Frigate audio events ({prefix}/<camera>/audio/<type> ON edge, e.g. smoke_alarm, glass_break, scream)"`
+}
+
+// ClassificationSignalRule notifies when one state-classification model
+// enters one of States (empty = any change). Camera empty matches all
+// cameras. Targets empty sends to every enabled provider.
+type ClassificationSignalRule struct {
+	Camera          string          `koanf:"camera" yaml:"camera,omitempty" json:"camera,omitempty" doc:"Camera this rule applies to; empty matches all cameras"`
+	Model           string          `koanf:"model" yaml:"model,omitempty" json:"model,omitempty" doc:"State-classification model name as configured in Frigate (the last topic segment)"`
+	States          []string        `koanf:"states" yaml:"states,omitempty" json:"states,omitempty" doc:"States that notify; empty notifies on any change"`
+	CooldownSeconds *int            `koanf:"cooldown_seconds" yaml:"cooldown_seconds,omitempty" json:"cooldown_seconds,omitempty" doc:"Minimum seconds between notifications from this rule for the same camera/model (0-86400)" minimum:"0" maximum:"86400" default:"0"`
+	Targets         []RoutingTarget `koanf:"targets" yaml:"targets,omitempty" json:"targets,omitempty" doc:"Provider profiles that receive this signal; empty sends to every enabled provider"`
+}
+
+// CooldownOrDefault reports the rule cooldown in seconds.
+func (r ClassificationSignalRule) CooldownOrDefault() int { return DerefInt(r.CooldownSeconds, 0) }
+
+// AudioSignalRule notifies on the ON edge of the listed audio types.
+// Camera empty matches all cameras; Types empty matches every audio
+// type (the dBFS/rms/transcription streams and the "all" aggregate are
+// never signal types). Targets empty sends to every enabled provider.
+type AudioSignalRule struct {
+	Camera          string          `koanf:"camera" yaml:"camera,omitempty" json:"camera,omitempty" doc:"Camera this rule applies to; empty matches all cameras"`
+	Types           []string        `koanf:"types" yaml:"types,omitempty" json:"types,omitempty" doc:"Audio types that notify, e.g. smoke_alarm, glass_break, scream; empty matches all types"`
+	CooldownSeconds *int            `koanf:"cooldown_seconds" yaml:"cooldown_seconds,omitempty" json:"cooldown_seconds,omitempty" doc:"Minimum seconds between notifications from this rule for the same camera/type (0-86400)" minimum:"0" maximum:"86400" default:"300"`
+	Targets         []RoutingTarget `koanf:"targets" yaml:"targets,omitempty" json:"targets,omitempty" doc:"Provider profiles that receive this signal; empty sends to every enabled provider"`
+}
+
+// CooldownOrDefault reports the rule cooldown in seconds (default 300:
+// audio is a level signal and would otherwise repeat while ON).
+func (r AudioSignalRule) CooldownOrDefault() int { return DerefInt(r.CooldownSeconds, 300) }
 
 // ControlsConfig holds the control-switch transports. Switch definitions
 // and states live in switches.json, not here; these settings only decide
@@ -365,7 +416,13 @@ type GenAISchedule struct {
 	// statistics digest for the window (then the event list when no
 	// counters exist), "list" sends the per-event list, "none" sends
 	// nothing. Empty means "stats".
-	Fallback string `koanf:"fallback" yaml:"fallback,omitempty" json:"fallback,omitempty" doc:"When GenAI fails: 'stats' (statistics digest, default), 'list' (per-event list) or 'none' (send nothing)" example:"stats"`
+	// IncludeTranscription (v0.4.0 WS-D3 stretch) merges captured
+	// audio-transcription lines from the window into the digest chat
+	// prompt. Pointer, default false: transcription is raw speech, so
+	// it is never pushed and only enters a digest on explicit opt-in.
+	// Lines are only captured at all while some schedule opts in.
+	IncludeTranscription *bool  `koanf:"include_transcription" yaml:"include_transcription,omitempty" json:"include_transcription,omitempty" doc:"Include captured audio-transcription lines in this digest prompt (raw speech text; default off, never pushed as-is)" default:"false"`
+	Fallback             string `koanf:"fallback" yaml:"fallback,omitempty" json:"fallback,omitempty" doc:"When GenAI fails: 'stats' (statistics digest, default), 'list' (per-event list) or 'none' (send nothing)" example:"stats"`
 }
 
 // StatsDigest configures the periodic notification statistics digest: a

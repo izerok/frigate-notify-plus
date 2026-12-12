@@ -180,6 +180,32 @@ alerts:
   #         - provider: telegram
   #           index: -1
 
+  # Frigate profile display/switching (Frigate 0.18+, console controls
+  # page + scene binding). Display only until you click; switching
+  # clears Frigate runtime toggle overrides. (Default: true)
+  # profiles:
+  #   enabled: true
+
+  # Signal rules (optional, default none = no signal notifications):
+  # state-classification changes and audio events, through the instant
+  # funnel, recorded in the ledger as kind=signal. Empty targets send
+  # to every enabled channel.
+  # signals:
+  #   classification:
+  #     - camera: front_door    # empty = all cameras
+  #       model: gate
+  #       states: [open]        # empty = any change
+  #       cooldown_seconds: 0
+  #       targets:
+  #         - provider: telegram
+  #           index: 0
+  #   audio:
+  #     - types: [smoke_alarm, glass_break]   # empty = all types
+  #       cooldown_seconds: 300
+  #       targets:
+  #         - provider: telegram
+  #           index: -1
+
   # If configured, ignore events between times below
   quiet:
     # Start / end times in 24 hour format (ex. 4:00 or 22:30)
