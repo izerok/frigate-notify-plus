@@ -1682,4 +1682,75 @@ for needle in 'loadFeedbackPage' 'fb.coverage' 'page-feedback' 'markFeedback' 'a
 done
 echo "feedback loop phase ok"
 
+echo "== ask the notifications phase (27): v0.4.0 WS-C =="
+# Structured query over the ledger the feedback phase just filled:
+# facts + evidence, no GenAI involved. Then the manually triggered
+# GenAI answer against the mock chat, then ask_genai_enabled=false
+# degrading to structured + genai_error=disabled.
+curl -fsS $API/api/v1/config | python3 -c "
+import json,sys
+g = json.load(sys.stdin)['config']['alerts']['general']
+assert g.get('ask_genai_enabled') is True, g
+print('ask_genai_enabled default ok')
+"
+curl -fsS -X POST -H 'Content-Type: application/json' \
+  -d '{"question":"front_door 发了多少？","filters":{"camera":"front_door"}}' \
+  $API/api/v1/ask > /tmp/ask-structured.json
+python3 - <<'PYEOF'
+import json
+d = json.load(open('/tmp/ask-structured.json'))
+assert d["source"] == "structured" and not d.get("answer") and not d.get("genai_error"), d
+assert d["entry_count"] >= 12 and len(d["entries"]) >= 12, d["entry_count"]
+assert d["facts"]["sent"] >= 12 and d["facts"]["by_camera"].get("front_door", 0) >= 12, d["facts"]
+assert d["facts"]["feedback_false_alarm"] >= 9, d["facts"]
+assert d["genai_available"] is True, d
+print("ask structured ok: entries", d["entry_count"], "sent", d["facts"]["sent"])
+PYEOF
+curl -fsS -X POST -H 'Content-Type: application/json' \
+  -d '{"question":"昨晚 front_door 为什么有几条没发？","filters":{"camera":"front_door"},"use_genai":true,"lang":"zh"}' \
+  $API/api/v1/ask > /tmp/ask-genai.json
+python3 - <<'PYEOF'
+import json
+d = json.load(open('/tmp/ask-genai.json'))
+assert d["source"] == "genai" and "MOCK-ASK-ANSWER" in d["answer"], d
+assert d["entry_count"] >= 12 and d["facts"]["sent"] >= 12, d
+print("ask genai ok:", d["answer"])
+PYEOF
+code=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' \
+  -d '{"filters":{"decision":"bogus"}}' $API/api/v1/ask)
+[ "$code" = "422" ] || { echo "FAIL: bogus ask decision returned $code"; exit 1; }
+echo "ask validation ok"
+curl -fsS $API/api/v1/config > /tmp/config-got.json
+python3 - <<'PYEOF'
+import json
+c = json.load(open('/tmp/config-got.json'))["config"]
+c["alerts"]["general"]["ask_genai_enabled"] = False
+json.dump({"config": c}, open('/tmp/config-put.json', 'w'))
+PYEOF
+curl -fsS -X PUT -H 'Content-Type: application/json' --data @/tmp/config-put.json $API/api/v1/config | grep -q '"status":"ok"'
+sleep 3
+curl -fsS -X POST -H 'Content-Type: application/json' \
+  -d '{"question":"昨晚 front_door？","filters":{"camera":"front_door"},"use_genai":true}' \
+  $API/api/v1/ask | python3 -c "
+import json,sys
+d = json.load(sys.stdin)
+assert d['source'] == 'structured' and d['genai_error'] == 'disabled', d
+assert d['genai_available'] is False and d['facts']['sent'] >= 12, d
+print('ask disabled degradation ok')
+"
+# Restore the default for the restart checks that follow.
+curl -fsS $API/api/v1/config > /tmp/config-got.json
+python3 - <<'PYEOF'
+import json
+c = json.load(open('/tmp/config-got.json'))["config"]
+c["alerts"]["general"]["ask_genai_enabled"] = True
+json.dump({"config": c}, open('/tmp/config-put.json', 'w'))
+PYEOF
+curl -fsS -X PUT -H 'Content-Type: application/json' --data @/tmp/config-put.json $API/api/v1/config | grep -q '"status":"ok"'
+sleep 3
+for needle in 'runAsk' 'ask.title' 'ask.genaiBadge' 'ask.privacy' '/api/v1/ask' 'askPanel' 'alerts.general.ask_genai_enabled' 'updateAskGenAIBtn' 'locateAskEntry'; do
+  grep -qF "$needle" /tmp/ui.html || { echo "FAIL: served UI lacks $needle"; exit 1; }
+done
+echo "ask the notifications phase ok"
+
 echo "ALL CHECKS PASSED"

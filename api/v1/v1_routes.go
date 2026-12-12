@@ -212,6 +212,18 @@ func Registerv1Routes(api huma.API) {
 		DefaultStatus: http.StatusOK,
 	}, PostProposalDismiss)
 
+	// POST /ask
+	huma.Register(api, huma.Operation{
+		OperationID:   "post-ask",
+		Method:        http.MethodPost,
+		Path:          V1_PREFIX + "/ask",
+		Summary:       V1_PREFIX + "/ask",
+		Description:   "Ask the notifications: structured ledger query (facts + evidence entries, always available) with an optional manually triggered GenAI answer grounded in the matched entries; GenAI failures degrade to the structured result with a genai_error code, GenAI mode rate-limited per IP",
+		Tags:          []string{"Status"},
+		DefaultStatus: http.StatusOK,
+		Middlewares:   huma.Middlewares{askIPMiddleware},
+	}, PostAsk)
+
 	// GET /ledger/summary
 	huma.Register(api, huma.Operation{
 		OperationID: "get-ledger-summary",
