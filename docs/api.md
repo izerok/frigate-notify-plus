@@ -99,6 +99,14 @@ OpenAPI spec available at `:8000/openapi.json` or `:8000/openapi.yaml`.
  - (POST) `/api/v1/ask`
      - Structured ledger query with an optional GenAI answer: `{question?, filters{camera,result,channel,q,reason,kind,decision,from,to}, use_genai, lang}` returns `{facts, entries, entry_count, entries_truncated, answer?, source: structured|genai, genai_error?, genai_available, window}`. Facts and evidence entries (newest 200) are deterministic and always returned; the GenAI answer is manually triggered only, grounded in the matched entries (at most 200 lines, truncation stated), and any GenAI failure degrades to the structured result with a `genai_error` code (`disabled`, `genai_disabled`, `rate_limited`, `chat_failed: …`). GenAI mode is rate-limited to 10 asks/minute per IP. Only retained ledger entries are visible
 
+### Signals & Frigate profiles (v0.4.0)
+
+ - (GET) `/api/v1/frigate/profiles`
+     - `{enabled, active, known, available[], source: api|manual|unsupported|disabled, frigate_minor_version, classification_states[]}`: active profile from the retained MQTT `profile/state` topic, available list from Frigate `GET /api/profiles` (manual-entry degradation when it fails), `unsupported` on Frigate < 0.18, plus tracked state-classification values (absent = unknown, the topic is not retained)
+ - (POST) `/api/v1/frigate/profile`
+     - Switch profile: `{name}` publishes to the MQTT `profile/set` topic (`none` deactivates); 422 invalid name, 409 disabled or Frigate < 0.18, 503 MQTT disabled/disconnected. Switching clears Frigate runtime toggle overrides
+ - Scene create/update accept `frigate_profile` (empty = untouched on activation, `none` = deactivate; absent on update preserves the binding)
+
 ### Backups (v0.3.0)
 
  - (POST) `/api/v1/backups/{name}/rehearse` and (POST) `/api/v1/backups/rehearse`

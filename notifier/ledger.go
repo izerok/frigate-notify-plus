@@ -31,6 +31,7 @@ const (
 	KindSummary     = "summary"
 	KindTest        = "test"
 	KindAction      = "action"
+	KindSignal      = "signal"
 )
 
 // Entry decisions.
@@ -79,6 +80,7 @@ const (
 	ReasonTriggerEventMissing = "trigger_event_missing"
 	ReasonProviderFailed      = "provider_failed"
 	ReasonAckedSuppressed     = "acked_suppressed"
+	ReasonSignalCooldown      = "signal_cooldown"
 )
 
 // GateOutcome is one gate in an entry's decision chain, in evaluation

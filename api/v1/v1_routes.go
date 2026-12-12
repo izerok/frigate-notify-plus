@@ -224,6 +224,27 @@ func Registerv1Routes(api huma.API) {
 		Middlewares:   huma.Middlewares{askIPMiddleware},
 	}, PostAsk)
 
+	// GET /frigate/profiles
+	huma.Register(api, huma.Operation{
+		OperationID: "get-frigate-profiles",
+		Method:      http.MethodGet,
+		Path:        V1_PREFIX + "/frigate/profiles",
+		Summary:     V1_PREFIX + "/frigate/profiles",
+		Description: "Frigate profile state: active profile from the retained MQTT profile/state topic, available list from Frigate /api/profiles (manual-entry degradation), unsupported on Frigate < 0.18, plus tracked classification states",
+		Tags:        []string{"Status"},
+	}, GetFrigateProfiles)
+
+	// POST /frigate/profile
+	huma.Register(api, huma.Operation{
+		OperationID:   "post-frigate-profile",
+		Method:        http.MethodPost,
+		Path:          V1_PREFIX + "/frigate/profile",
+		Summary:       V1_PREFIX + "/frigate/profile",
+		Description:   "Switch the Frigate profile by publishing {name} (or none) to the MQTT profile/set topic; switching clears Frigate runtime toggle overrides",
+		Tags:          []string{"Control"},
+		DefaultStatus: http.StatusOK,
+	}, PostFrigateProfile)
+
 	// GET /ledger/summary
 	huma.Register(api, huma.Operation{
 		OperationID: "get-ledger-summary",

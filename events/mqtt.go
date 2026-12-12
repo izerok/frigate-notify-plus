@@ -11,6 +11,7 @@ import (
 	mqtt "github.com/eclipse/paho.mqtt.golang"
 	"github.com/izerok/frigate-notify-plus/config"
 	"github.com/izerok/frigate-notify-plus/models"
+	"github.com/izerok/frigate-notify-plus/notifier"
 )
 
 var mqtt_topic string
@@ -134,6 +135,18 @@ func connectHandler(client mqtt.Client) {
 		log.Info().Msgf("Subscribed to MQTT topic: %s", mqtt_triggers_topic)
 	}
 
+	// Frigate profile state + classification/audio signals (WS-D):
+	// subscribed unconditionally, handlers check the config per
+	// message. The retained profile/state arrives right after
+	// subscribing, which seeds the console card.
+	for _, topic := range signalTopics() {
+		if subscription := client.Subscribe(topic, 0, handleMQTTMsg); subscription.Wait() && subscription.Error() != nil {
+			log.Warn().Msgf("Failed to subscribe to topic: %s", topic)
+		} else {
+			log.Info().Msgf("Subscribed to MQTT topic: %s", topic)
+		}
+	}
+
 	// Control switches: paho does not re-subscribe after a reconnect, so
 	// the birth message, every retained state and every set subscription
 	// are republished here on every (re)connect.
@@ -144,6 +157,12 @@ func connectHandler(client mqtt.Client) {
 func handleMQTTMsg(client mqtt.Client, msg mqtt.Message) {
 	components := strings.Split(msg.Topic(), "/")
 	topic := components[len(components)-1]
+
+	// Profile/classification/audio topics have plain-text payloads;
+	// route them before the JSON trace below.
+	if handleSignalTopic(msg.Topic(), msg.Payload()) {
+		return
+	}
 
 	log.Trace().
 		RawJSON("payload", msg.Payload()).
@@ -206,11 +225,17 @@ func handleMQTTMsg(client mqtt.Client, msg mqtt.Message) {
 		var update models.MQTTTrackedObjectUpdate
 		json.Unmarshal(msg.Payload(), &update)
 
-		if update.Type == "description" {
+		switch update.Type {
+		case "description":
 			log.Debug().
 				Str("event_id", update.ID).
 				Str("camera", update.Camera).
 				Msg("Tracked object description update received")
+		case "classification", "face", "lpr":
+			// Recognised after the alert: write back onto the
+			// ledger entry and follow up when a routing sublabel
+			// rule matches (WS-D4). Previously dropped.
+			notifier.HandleTrackedObjectSignal(update)
 		}
 	}
 }

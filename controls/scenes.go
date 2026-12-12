@@ -24,6 +24,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -36,24 +37,32 @@ type SceneAction struct {
 }
 
 // Scene is one scene as served by the API and the console. Active is
-// computed at read time (all actions match), never persisted.
+// computed at read time (all actions match, and the bound Frigate
+// profile — when set — is the active one), never persisted.
+// FrigateProfile binds the scene to a Frigate profile (v0.4.0 WS-D1):
+// empty leaves the profile untouched on activation, "none"
+// deactivates it, anything else activates that profile. Scene
+// schedules thereby double as the profile scheduler Frigate
+// deliberately does not ship.
 type Scene struct {
-	Slug          string        `json:"slug"`
-	Name          string        `json:"name"`
-	Actions       []SceneAction `json:"actions"`
-	Active        bool          `json:"active"`
-	AID           uint64        `json:"aid"`
-	HomeKitHidden bool          `json:"homekit_hidden"`
-	UpdatedAt     time.Time     `json:"updated_at"`
+	Slug           string        `json:"slug"`
+	Name           string        `json:"name"`
+	Actions        []SceneAction `json:"actions"`
+	FrigateProfile string        `json:"frigate_profile,omitempty"`
+	Active         bool          `json:"active"`
+	AID            uint64        `json:"aid"`
+	HomeKitHidden  bool          `json:"homekit_hidden"`
+	UpdatedAt      time.Time     `json:"updated_at"`
 }
 
 // sceneRow is the persisted form of one scene (the slug is the map key).
 type sceneRow struct {
-	Name          string        `json:"name"`
-	Actions       []SceneAction `json:"actions"`
-	AID           uint64        `json:"aid,omitempty"`
-	HomeKitHidden bool          `json:"homekit_hidden,omitempty"`
-	UpdatedAt     time.Time     `json:"updated_at"`
+	Name           string        `json:"name"`
+	Actions        []SceneAction `json:"actions"`
+	FrigateProfile string        `json:"frigate_profile,omitempty"`
+	AID            uint64        `json:"aid,omitempty"`
+	HomeKitHidden  bool          `json:"homekit_hidden,omitempty"`
+	UpdatedAt      time.Time     `json:"updated_at"`
 }
 
 // MaxSceneActions bounds one scene's member list.
@@ -64,7 +73,33 @@ var (
 	// state reads switch rows, and both persist in one file.
 	scenes         = map[string]sceneRow{}
 	sceneListeners []func(sc Scene, kind ChangeKind, source string)
+	// sceneActivateListeners run after a scene's switch actions are
+	// applied (the events package publishes the bound Frigate
+	// profile there). frigateProfileProvider reports the active
+	// Frigate profile for the reflective Active computation; both
+	// are registered by the events package so controls stays free
+	// of MQTT/notifier imports.
+	sceneActivateListeners []func(sc Scene, source string)
+	frigateProfileProvider func() (string, bool)
+	sceneActivateMu        sync.RWMutex
 )
+
+// RegisterSceneActivateListener adds a fan-out listener run after a
+// scene activation applies its switch actions.
+func RegisterSceneActivateListener(fn func(sc Scene, source string)) {
+	sceneActivateMu.Lock()
+	sceneActivateListeners = append(sceneActivateListeners, fn)
+	sceneActivateMu.Unlock()
+}
+
+// SetFrigateProfileProvider registers the active-profile reader used
+// by the reflective scene state. The provider must not call back
+// into controls (it runs under swMu).
+func SetFrigateProfileProvider(fn func() (string, bool)) {
+	sceneActivateMu.Lock()
+	frigateProfileProvider = fn
+	sceneActivateMu.Unlock()
+}
 
 // RegisterSceneListener adds a fan-out listener for scene structure
 // changes (create/update/delete/hide use the same ChangeKind values as
@@ -98,14 +133,40 @@ func sceneActiveLocked(row sceneRow) bool {
 			return false
 		}
 	}
+	if row.FrigateProfile != "" {
+		sceneActivateMu.RLock()
+		provider := frigateProfileProvider
+		sceneActivateMu.RUnlock()
+		if provider == nil {
+			return false // bound but profile state unknown: not active
+		}
+		active, known := provider()
+		if !known || active != row.FrigateProfile {
+			return false
+		}
+	}
 	return true
+}
+
+// ValidateFrigateProfile checks a scene's profile binding: empty
+// (untouched) or a plain profile name / "none" with no topic
+// wildcards or separators.
+func ValidateFrigateProfile(profile string) error {
+	if profile == "" {
+		return nil
+	}
+	if len(profile) > 128 || strings.ContainsAny(profile, "/+#\x00") {
+		return fmt.Errorf("frigate_profile %q is not a valid profile name", profile)
+	}
+	return nil
 }
 
 func toScene(slug string, row sceneRow) Scene {
 	// Caller holds swMu.
 	return Scene{
 		Slug: slug, Name: row.Name, Actions: row.Actions,
-		Active: sceneActiveLocked(row), AID: row.AID,
+		FrigateProfile: row.FrigateProfile,
+		Active:         sceneActiveLocked(row), AID: row.AID,
 		HomeKitHidden: row.HomeKitHidden, UpdatedAt: row.UpdatedAt,
 	}
 }
@@ -158,9 +219,18 @@ func ValidateSceneActions(actions []SceneAction) error {
 	return nil
 }
 
-// CreateScene adds a scene, assigns it a never-reused aid from the
-// custom pool, persists it and notifies the transports.
+// CreateScene adds a scene without a Frigate profile binding.
 func CreateScene(name, slug string, actions []SceneAction) (Scene, error) {
+	return CreateSceneWithProfile(name, slug, actions, "")
+}
+
+// CreateSceneWithProfile adds a scene, assigns it a never-reused aid
+// from the custom pool, persists it and notifies the transports.
+func CreateSceneWithProfile(name, slug string, actions []SceneAction, frigateProfile string) (Scene, error) {
+	frigateProfile = strings.TrimSpace(frigateProfile)
+	if err := ValidateFrigateProfile(frigateProfile); err != nil {
+		return Scene{}, err
+	}
 	if strings.TrimSpace(name) == "" {
 		return Scene{}, fmt.Errorf("name must not be empty")
 	}
@@ -176,8 +246,8 @@ func CreateScene(name, slug string, actions []SceneAction) (Scene, error) {
 		return Scene{}, fmt.Errorf("scene %q already exists", slug)
 	}
 	row := sceneRow{
-		Name: name, Actions: actions, AID: nextCustomAID,
-		UpdatedAt: time.Now(),
+		Name: name, Actions: actions, FrigateProfile: frigateProfile,
+		AID: nextCustomAID, UpdatedAt: time.Now(),
 	}
 	nextCustomAID++
 	scenes[slug] = row
@@ -189,9 +259,27 @@ func CreateScene(name, slug string, actions []SceneAction) (Scene, error) {
 	return sc, nil
 }
 
-// UpdateScene replaces a scene's name and actions (slug and aid are
-// stable, so MQTT topics and the HomeKit identity survive).
+// UpdateScene replaces a scene's name and actions, preserving its
+// Frigate profile binding.
 func UpdateScene(slug, name string, actions []SceneAction) (Scene, error) {
+	return updateScene(slug, name, actions, nil)
+}
+
+// UpdateSceneWithProfile replaces a scene's name, actions and
+// Frigate profile binding (slug and aid are stable, so MQTT topics
+// and the HomeKit identity survive).
+func UpdateSceneWithProfile(slug, name string, actions []SceneAction, frigateProfile string) (Scene, error) {
+	return updateScene(slug, name, actions, &frigateProfile)
+}
+
+func updateScene(slug, name string, actions []SceneAction, frigateProfile *string) (Scene, error) {
+	if frigateProfile != nil {
+		trimmed := strings.TrimSpace(*frigateProfile)
+		if err := ValidateFrigateProfile(trimmed); err != nil {
+			return Scene{}, err
+		}
+		frigateProfile = &trimmed
+	}
 	if strings.TrimSpace(name) == "" {
 		return Scene{}, fmt.Errorf("name must not be empty")
 	}
@@ -207,6 +295,9 @@ func UpdateScene(slug, name string, actions []SceneAction) (Scene, error) {
 	renamed := row.Name != name
 	row.Name = name
 	row.Actions = actions
+	if frigateProfile != nil {
+		row.FrigateProfile = *frigateProfile
+	}
 	row.UpdatedAt = time.Now()
 	scenes[slug] = row
 	sc := toScene(slug, row)
@@ -284,5 +375,15 @@ func ActivateScene(slug, source string) (Scene, error) {
 	}
 	log.Info().Str("scene", slug).Str("source", source).Msg("Scene activated")
 	sc, _ := GetScene(slug)
+	sceneActivateMu.RLock()
+	listeners := append([]func(Scene, string){}, sceneActivateListeners...)
+	sceneActivateMu.RUnlock()
+	for _, fn := range listeners {
+		fn(sc, source)
+	}
+	// The profile publish is asynchronous (state echo arrives over
+	// MQTT), so the returned Active may still read false for a
+	// profile-bound scene until the echo lands.
+	sc, _ = GetScene(slug)
 	return sc, nil
 }

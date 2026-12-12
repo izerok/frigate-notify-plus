@@ -101,11 +101,34 @@ type MQTTTrigger struct {
 	Score   float64 `json:"score"`
 }
 
-// MQTTTrackedObjectUpdate stores incoming MQTT payloads for tracked object updates
+// MQTTTrackedObjectUpdate stores incoming MQTT payloads for tracked
+// object updates ({prefix}/tracked_object_update). Type is one of
+// description (GenAI object description), classification (object
+// classification reached consensus: Model + SubLabel or Attribute +
+// Score), face (recognised face: Name + Score) and lpr (recognised
+// plate: Name/Plate + Score). Fields a given type does not carry stay
+// zero.
 type MQTTTrackedObjectUpdate struct {
-	ID          string `json:"id"`
-	Camera      string `json:"camera"`
-	Label       string `json:"label"`
-	Type        string `json:"type"`
-	Description string `json:"description"`
+	ID          string  `json:"id"`
+	Camera      string  `json:"camera"`
+	Label       string  `json:"label"`
+	Type        string  `json:"type"`
+	Description string  `json:"description"`
+	Model       string  `json:"model"`
+	SubLabel    string  `json:"sub_label"`
+	Attribute   string  `json:"attribute"`
+	Name        string  `json:"name"`
+	Plate       string  `json:"plate"`
+	Score       float64 `json:"score"`
+}
+
+// SignalValue is the recognised value a classification/face/lpr update
+// carries (the sublabel, face name or plate), or "" when it has none.
+func (u MQTTTrackedObjectUpdate) SignalValue() string {
+	for _, v := range []string{u.SubLabel, u.Attribute, u.Name, u.Plate} {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
 }

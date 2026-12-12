@@ -1753,4 +1753,193 @@ for needle in 'runAsk' 'ask.title' 'ask.genaiBadge' 'ask.privacy' '/api/v1/ask' 
 done
 echo "ask the notifications phase ok"
 
+
+echo "== signals + Frigate profile phase (28): v0.4.0 WS-D =="
+# Defaults: profiles on (display only), no signal rules = no signal
+# notifications. The mock Frigate serves /api/profiles.
+curl -fsS $API/api/v1/config | python3 -c "
+import json,sys
+a = json.load(sys.stdin)['config']['alerts']
+assert a['profiles']['enabled'] is True, a.get('profiles')
+sig = a.get('signals') or {}
+assert not sig.get('classification') and not sig.get('audio'), sig
+print('signals/profiles defaults ok')
+"
+curl -fsS $API/api/v1/frigate/profiles | python3 -c "
+import json,sys
+d = json.load(sys.stdin)
+assert d['source'] == 'api' and d['available'] == ['away','night'], d
+assert d['enabled'] is True and d['frigate_minor_version'] == 18, d
+print('profiles list ok:', d['available'])
+"
+# Retained profile/state seeds the card; first sighting is not a
+# ledger change. Switching publishes profile/set (probe listens),
+# the state echo then records kind=system with source=local.
+python3 test/verify/publish_mqtt.py profile-state-none
+sleep 2
+curl -fsS $API/api/v1/frigate/profiles | python3 -c "
+import json,sys
+d = json.load(sys.stdin)
+assert d['known'] is True and d['active'] == 'none', d
+print('profile state seed ok')
+"
+python3 test/verify/mqtt_probe.py sub frigate/profile/set 15 > /tmp/profile-set.txt &
+PROBE_PID=$!
+sleep 1
+curl -fsS -X POST -H 'Content-Type: application/json' -d '{"name":"away"}' \
+  $API/api/v1/frigate/profile | grep -q '"status":"ok"'
+wait $PROBE_PID
+[ "$(cat /tmp/profile-set.txt)" = "away" ] || { echo "FAIL: profile/set payload: $(cat /tmp/profile-set.txt)"; exit 1; }
+echo "profile/set publish ok"
+python3 test/verify/publish_mqtt.py profile-state-away
+sleep 2
+curl -fsS $API/api/v1/frigate/profiles | python3 -c "
+import json,sys
+d = json.load(sys.stdin)
+assert d['active'] == 'away' and d['known'] is True, d
+print('profile active after echo ok')
+"
+curl -fsS "$API/api/v1/history?kind=system" | python3 -c "
+import json,sys
+h = json.load(sys.stdin)['history']
+mine = [e for e in h if (e.get('reason_args') or {}).get('profile') == 'away']
+assert mine and mine[0]['reason_args']['source'] == 'local', h[:3]
+assert mine[0]['reason_args']['previous_profile'] == 'none', mine[0]
+print('profile change ledger ok')
+"
+code=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"name":"bad/name"}' $API/api/v1/frigate/profile)
+[ "$code" = "422" ] || { echo "FAIL: bad profile name returned $code"; exit 1; }
+echo "profile name validation ok"
+# Signal rules + a sublabel routing rule for the D4 follow-up.
+curl -fsS $API/api/v1/config > /tmp/config-got.json
+python3 - <<'PYEOF'
+import json
+c = json.load(open('/tmp/config-got.json'))["config"]
+c["alerts"]["signals"] = {
+    "classification": [{"camera": "front_door", "model": "gate",
+                        "states": ["open"], "cooldown_seconds": 0,
+                        "targets": [{"provider": "webhook", "index": 0}]}],
+    "audio": [{"types": ["smoke_alarm"], "cooldown_seconds": 0,
+               "targets": [{"provider": "webhook", "index": 0}]}],
+}
+# Earlier phases left strict routing (no_match=none, phase 22) and an
+# approved feedback proposal rule narrowing front_door/person to a
+# quiet channel (phase 26); reset routing so the signal review
+# notifies the webhook and the face follow-up has a parent entry.
+c["alerts"]["routing"] = {"no_match": "all", "rules": [
+    {"name": "family", "sublabels": ["alice"],
+     "targets": [{"provider": "webhook", "index": 0}]}]}
+json.dump({"config": c}, open('/tmp/config-put.json', 'w'))
+PYEOF
+curl -fsS -X PUT -H 'Content-Type: application/json' --data @/tmp/config-put.json $API/api/v1/config | grep -q '"status":"ok"'
+sleep 3
+n_before=$(wc -l < /tmp/webhook-posts.jsonl)
+python3 test/verify/publish_mqtt.py classification-closed
+sleep 2
+python3 test/verify/publish_mqtt.py classification-open
+wait_hook /tmp/webhook-posts.jsonl $((n_before + 1)) 30 || { echo "FAIL: no webhook post for classification signal"; exit 1; }
+python3 test/verify/publish_mqtt.py classification-open
+python3 test/verify/publish_mqtt.py audio-speech-on
+sleep 2
+n=$(wc -l < /tmp/webhook-posts.jsonl)
+[ "$n" -eq $((n_before + 1)) ] || { echo "FAIL: repeat/unlisted signal notified ($n_before -> $n)"; exit 1; }
+echo "classification edge + state filter ok"
+python3 test/verify/publish_mqtt.py audio-smoke-on
+wait_hook /tmp/webhook-posts.jsonl $((n_before + 2)) 30 || { echo "FAIL: no webhook post for audio signal"; exit 1; }
+python3 test/verify/publish_mqtt.py audio-smoke-on
+sleep 2
+n=$(wc -l < /tmp/webhook-posts.jsonl)
+[ "$n" -eq $((n_before + 2)) ] || { echo "FAIL: audio level repeat notified ($n_before -> $n)"; exit 1; }
+python3 test/verify/publish_mqtt.py audio-smoke-off
+python3 test/verify/publish_mqtt.py audio-smoke-on
+wait_hook /tmp/webhook-posts.jsonl $((n_before + 3)) 30 || { echo "FAIL: no webhook post for audio re-edge"; exit 1; }
+echo "audio ON edge ok"
+curl -fsS "$API/api/v1/history?kind=signal" | python3 -c "
+import json,sys
+h = json.load(sys.stdin)['history']
+assert len(h) == 3, [(e.get('detail'), e.get('decision')) for e in h]
+assert all(e['decision'] == 'sent' for e in h), h
+print('signal ledger entries ok:', len(h))
+"
+curl -fsS $API/api/v1/frigate/profiles | python3 -c "
+import json,sys
+d = json.load(sys.stdin)
+states = {(s['camera'], s['model']): s['state'] for s in d['classification_states']}
+assert states.get(('front_door','gate')) == 'open', d
+print('classification state table ok:', states)
+"
+# D4: face recognition after the alert writes back onto the entry
+# and follows up once through the sublabel rule.
+n_before=$(wc -l < /tmp/webhook-posts.jsonl)
+python3 test/verify/publish_mqtt.py signal-review
+wait_hook /tmp/webhook-posts.jsonl $((n_before + 1)) 30 || { echo "FAIL: no webhook post for signal review"; exit 1; }
+# The parent alert entry must exist before the face update so the
+# write-back and parent_id link have something to attach to.
+for i in $(seq 1 30); do
+  if curl -fsS "$API/api/v1/history?limit=50" | python3 -c "
+import json,sys
+h = json.load(sys.stdin)['history']
+sys.exit(0 if any(e.get('event_id') == 'evt-sig-1' and e.get('kind') == 'alert' for e in h) else 1)
+"; then break; fi
+  if [ "$i" = 30 ]; then
+    echo "FAIL: no parent alert entry for evt-sig-1; recent entries:"
+    curl -fsS "$API/api/v1/history?limit=10" | python3 -c "
+import json,sys
+for e in json.load(sys.stdin)['history']:
+    print(e.get('time'), e.get('kind'), e.get('event_id'), e.get('review_id'), e.get('camera'), e.get('decision'))
+"
+    exit 1
+  fi
+  sleep 1
+done
+echo "signal review parent entry ok"
+python3 test/verify/publish_mqtt.py tracked-face
+wait_hook /tmp/webhook-posts.jsonl $((n_before + 2)) 30 || { echo "FAIL: no webhook post for face follow-up"; exit 1; }
+python3 test/verify/publish_mqtt.py tracked-face
+sleep 2
+n=$(wc -l < /tmp/webhook-posts.jsonl)
+[ "$n" -eq $((n_before + 2)) ] || { echo "FAIL: duplicate face follow-up ($n_before -> $n)"; exit 1; }
+curl -fsS "$API/api/v1/history?limit=50" | python3 -c "
+import json,sys
+h = json.load(sys.stdin)['history']
+parent = [e for e in h if e.get('event_id') == 'evt-sig-1' and e.get('kind') == 'alert']
+assert parent, h[:5]
+sigs = parent[0].get('signals') or []
+assert len(sigs) == 1 and sigs[0]['type'] == 'face' and sigs[0]['value'] == 'alice', parent[0]
+follow = [e for e in h if e.get('kind') == 'signal' and (e.get('reason_args') or {}).get('value') == 'alice']
+assert len(follow) == 1 and follow[0].get('parent_id') == parent[0]['id'], follow
+print('tracked-object write-back + follow-up ok')
+"
+# Scene binding: activation publishes the bound profile; the scene
+# reads active only once the profile echo matches.
+curl -fsS -X POST -H 'Content-Type: application/json' \
+  -d '{"name":"夜间信号","slug":"verify_night_profile","actions":[{"slug":"global","on":true}],"frigate_profile":"night"}' \
+  $API/api/v1/controls/scenes | python3 -c "
+import json,sys
+sc = json.load(sys.stdin)
+assert sc['frigate_profile'] == 'night' and sc['active'] is False, sc
+print('scene profile binding created ok')
+"
+python3 test/verify/mqtt_probe.py sub frigate/profile/set 15 > /tmp/profile-set.txt &
+PROBE_PID=$!
+sleep 1
+curl -fsS -X POST -H 'Content-Type: application/json' -d '{"source":"控制台"}' \
+  $API/api/v1/controls/scenes/verify_night_profile/activate > /dev/null
+wait $PROBE_PID
+[ "$(cat /tmp/profile-set.txt)" = "night" ] || { echo "FAIL: scene profile/set payload: $(cat /tmp/profile-set.txt)"; exit 1; }
+echo "scene activation profile publish ok"
+python3 test/verify/publish_mqtt.py profile-state-night
+sleep 2
+curl -fsS $API/api/v1/controls/scenes | python3 -c "
+import json,sys
+scenes = {s['slug']: s for s in json.load(sys.stdin)['scenes']}
+sc = scenes['verify_night_profile']
+assert sc['active'] is True and sc['frigate_profile'] == 'night', sc
+print('scene reflective active with profile ok')
+"
+for needle in 'renderProfileCard' 'ctrlProfileSwitch' 'prof.toggleWarn' 'prof.sceneBind' 'signalsHtml' 'addSignalRule' 'alerts.signals' 'alerts.profiles.enabled' 'include_transcription' 'hist.kind.signal' '/api/v1/frigate/profiles'; do
+  grep -qF "$needle" /tmp/ui.html || { echo "FAIL: served UI lacks $needle"; exit 1; }
+done
+echo "signals + profile phase ok"
+
 echo "ALL CHECKS PASSED"

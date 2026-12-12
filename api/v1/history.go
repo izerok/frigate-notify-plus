@@ -21,7 +21,7 @@ type HistoryInput struct {
 	Camera   string `query:"camera" doc:"Only entries for this camera."`
 	Result   string `query:"result" doc:"Only entries with this result: sent, partial, failed, muted or filtered."`
 	Reason   string `query:"reason" doc:"Only entries with this ledger reason code (e.g. cooldown, quiet_global, zone_blocked)."`
-	Kind     string `query:"kind" doc:"Only entries of this kind: alert, genai_update, escalation, held, system, summary, test."`
+	Kind     string `query:"kind" doc:"Only entries of this kind: alert, genai_update, escalation, held, trigger, system, summary, test, action, signal."`
 	Decision string `query:"decision" doc:"Only entries with this decision: sent, partial, failed, suppressed or held."`
 	Channel  string `query:"channel" doc:"Only entries delivered via this provider (e.g. telegram)."`
 	Search   string `query:"q" doc:"Case-insensitive substring match over title, summary, description, detail, camera, labels and providers."`
