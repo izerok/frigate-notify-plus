@@ -232,7 +232,7 @@ func requestFrigateSummary(start, end time.Time) (string, error) {
 	)
 
 	log.Debug().
-		Str("url", url).
+		Str("url", util.RedactURL(url)).
 		Msg("Requesting GenAI summary from Frigate")
 
 	response, err := postSummaryRequest(url, config.ConfigData.Frigate.Insecure, config.ConfigData.Frigate.Headers...)

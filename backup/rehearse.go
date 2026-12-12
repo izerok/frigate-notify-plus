@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/izerok/frigate-notify-plus/config"
+	"github.com/izerok/frigate-notify-plus/util"
 	"gopkg.in/yaml.v3"
 )
 
@@ -183,7 +184,7 @@ func (p Paths) Rehearse(data []byte) RehearseReport {
 
 	// Version comparison is advisory: the archive format is versioned
 	// separately and already enforced by Validate.
-	switch cmp := compareVersions(manifest.AppVersion, config.Internal.AppVersion); {
+	switch cmp := util.CompareVersions(manifest.AppVersion, config.Internal.AppVersion); {
 	case manifest.AppVersion == "":
 		r.Warnings = append(r.Warnings, Note{Code: "version_unknown"})
 	case cmp > 0:
@@ -275,55 +276,4 @@ func canonicalYAML(node *yaml.Node) string {
 		return ""
 	}
 	return string(b)
-}
-
-// compareVersions compares dotted numeric versions ("v0.2.2",
-// "0.3.0"); non-numeric suffixes are ignored per component. Returns
-// -1, 0 or 1. Unparseable input compares equal (advisory only).
-func compareVersions(a, b string) int {
-	pa, pb := versionParts(a), versionParts(b)
-	if pa == nil || pb == nil {
-		return 0
-	}
-	for i := 0; i < len(pa) || i < len(pb); i++ {
-		var x, y int
-		if i < len(pa) {
-			x = pa[i]
-		}
-		if i < len(pb) {
-			y = pb[i]
-		}
-		if x != y {
-			if x < y {
-				return -1
-			}
-			return 1
-		}
-	}
-	return 0
-}
-
-func versionParts(v string) []int {
-	v = strings.TrimSpace(strings.TrimPrefix(v, "v"))
-	if v == "" {
-		return nil
-	}
-	parts := strings.Split(v, ".")
-	out := make([]int, 0, len(parts))
-	for _, p := range parts {
-		n := 0
-		digits := 0
-		for _, c := range p {
-			if c < '0' || c > '9' {
-				break
-			}
-			n = n*10 + int(c-'0')
-			digits++
-		}
-		if digits == 0 {
-			return nil
-		}
-		out = append(out, n)
-	}
-	return out
 }

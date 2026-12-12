@@ -40,7 +40,7 @@ func frigateChat(prompt string) (string, error) {
 		return "", fmt.Errorf("failed to marshal chat request: %w", err)
 	}
 
-	log.Debug().Str("url", url).Msg("Requesting summary from Frigate GenAI chat")
+	log.Debug().Str("url", util.RedactURL(url)).Msg("Requesting summary from Frigate GenAI chat")
 
 	// Go through the shared Frigate HTTP path (cookie jar + login session,
 	// ignoressl, configured headers) like every other Frigate call; the
