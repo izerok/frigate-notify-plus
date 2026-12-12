@@ -1188,10 +1188,13 @@ assert actions.count('http,') == 3, actions
 assert 'view,' not in actions, actions
 assert h.get('x-click'), h
 assert h.get('x-sequence-id', '').startswith('fn-'), h
-# Extract the ack token for the callback step.
+# Extract the ack token for the callback step. Ack is the first
+# default button and the only one with clear=true; match on that
+# rather than the label, whose UTF-8 bytes the catcher reads as
+# latin-1.
 ack_token = ''
 for part in actions.split('; '):
-    if '确认' in part:
+    if part.rstrip().endswith('clear=true'):
         for field in part.split(', '):
             if field.startswith('headers.X-FN-Action-Token='):
                 ack_token = field.split('=', 1)[1]
