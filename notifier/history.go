@@ -43,18 +43,22 @@ const (
 
 // HistoryEntry is one dispatched notification as shown on the Web UI history page.
 type HistoryEntry struct {
-	Time          time.Time `json:"time"`
-	EventID       string    `json:"event_id,omitempty"`
-	ReviewID      string    `json:"review_id,omitempty"`
-	Camera        string    `json:"camera"`
-	Labels        []string  `json:"labels,omitempty"`
-	GenAITitle    string    `json:"genai_title,omitempty"`
-	GenAISummary  string    `json:"genai_summary,omitempty"`
-	GenAIThreat   string    `json:"genai_threat,omitempty"`
-	Description   string    `json:"description,omitempty"`
-	Providers     []string  `json:"providers,omitempty"`
-	IsGenAIUpdate bool      `json:"is_genai_update,omitempty"`
-	IsTest        bool      `json:"is_test,omitempty"`
+	Time     time.Time `json:"time"`
+	EventID  string    `json:"event_id,omitempty"`
+	ReviewID string    `json:"review_id,omitempty"`
+	Camera   string    `json:"camera"`
+	Labels   []string  `json:"labels,omitempty"`
+	// Zones the event was associated with (current + entered), recorded
+	// since v0.4.0 so feedback snapshots and the noise report can group
+	// by zone; older lines lack it and load unchanged.
+	Zones         []string `json:"zones,omitempty"`
+	GenAITitle    string   `json:"genai_title,omitempty"`
+	GenAISummary  string   `json:"genai_summary,omitempty"`
+	GenAIThreat   string   `json:"genai_threat,omitempty"`
+	Description   string   `json:"description,omitempty"`
+	Providers     []string `json:"providers,omitempty"`
+	IsGenAIUpdate bool     `json:"is_genai_update,omitempty"`
+	IsTest        bool     `json:"is_test,omitempty"`
 	// Held marks the "waiting for GenAI" entry recorded when a
 	// send_after_genai profile holds its notification. It is a state
 	// note, not a dispatch: the stats counters skip it, and the eventual
@@ -81,6 +85,12 @@ type HistoryEntry struct {
 	Acked    bool       `json:"acked,omitempty"`
 	AckedAt  *time.Time `json:"acked_at,omitempty"`
 	AckedVia string     `json:"acked_via,omitempty"`
+	// Feedback verdict (v0.4.0 WS-B): useful|false_alarm, empty =
+	// unmarked. Written back by the feedback layer like the ack state;
+	// independent of it (ack = handled, feedback = quality judgement).
+	Feedback    string     `json:"feedback,omitempty"`
+	FeedbackAt  *time.Time `json:"feedback_at,omitempty"`
+	FeedbackVia string     `json:"feedback_via,omitempty"`
 	// Coalesced counts repeat suppressions of the same review for the
 	// same reason folded into this entry (the entry itself is the first).
 	Coalesced int `json:"coalesced,omitempty"`
@@ -278,6 +288,7 @@ func prependHistory(entry HistoryEntry) string {
 	if entry.Result == "" {
 		entry.Result = ResultOf(entry)
 	}
+	stampFeedbackOnEntry(&entry)
 	if DecisionOf(entry) == DecisionSuppressed && entry.ReasonCode != "" {
 		key := entry.ReviewID
 		if key == "" {

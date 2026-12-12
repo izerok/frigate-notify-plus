@@ -143,11 +143,11 @@ func SendNtfyPush(event models.Event, snapshot io.Reader, provider notifMeta) De
 // Returns "" when no button could be signed (the caller then falls
 // back to the view action — buttons must never break the alert).
 func ntfyActionHeader(profile models.Ntfy, event models.Event) string {
-	buttons := actionButtonsFor(profile.ActionButtons, DefaultActionButtons, 3)
+	buttons := dropDisabledFeedbackKinds(actionButtonsFor(profile.ActionButtons, DefaultActionButtons, 3))
 	var parts []string
 	for _, kind := range buttons {
-		if kind == ActionAck && event.Extra.ReviewID == "" {
-			continue // nothing to acknowledge without a review
+		if (kind == ActionAck || kind == ActionUseful || kind == ActionFalseAlarm) && event.Extra.ReviewID == "" {
+			continue // nothing to acknowledge or mark without a review
 		}
 		token, err := SignActionToken(Action{Kind: kind, Camera: event.Camera, ReviewID: event.Extra.ReviewID, Via: "ntfy"})
 		if err != nil {

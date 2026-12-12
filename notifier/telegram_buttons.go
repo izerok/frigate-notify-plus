@@ -26,6 +26,8 @@ import (
 //
 // callback_data is compact ASCII, hard-capped by Telegram at 64 bytes:
 //   fn1:a:<review_id>     acknowledge the review
+//   fn1:u:<review_id>     mark the review useful (feedback, v0.4.0 WS-B)
+//   fn1:f:<review_id>     mark the review a false alarm (feedback)
 //   fn1:m:c:30m:<camera>  snooze camera 30 minutes
 //   fn1:m:c:1h:<camera>   mute camera 1 hour
 //   fn1:m:c:am:<camera>   mute camera until tomorrow morning (07:00 local)
@@ -96,7 +98,7 @@ func telegramKeyboard(profile models.Telegram, event models.Event) *tgbotapi.Inl
 		markup := tgbotapi.NewInlineKeyboardMarkup(tgbotapi.NewInlineKeyboardRow(btn))
 		return &markup
 	}
-	kinds := actionButtonsFor(profile.ActionButtons, DefaultTelegramButtons, 4)
+	kinds := dropDisabledFeedbackKinds(actionButtonsFor(profile.ActionButtons, DefaultTelegramButtons, 4))
 	custom := len(profile.ActionButtons) > 0
 	var buttons []tgbotapi.InlineKeyboardButton
 	for _, kind := range kinds {
@@ -154,6 +156,18 @@ func telegramActionButton(kind, camera, reviewID string) (text, data string, ok 
 		return actionLabel(kind), "fn1:m:g:1h", true
 	case ActionRestore:
 		return actionLabel(kind), "fn1:r:c:" + camera, true
+	case ActionUseful, ActionFalseAlarm:
+		if reviewID == "" {
+			return "", "", false
+		}
+		code := "u"
+		if kind == ActionFalseAlarm {
+			code = "f"
+		}
+		if rec, ok := FeedbackFor(reviewID); ok && rec.Verdict == kind {
+			return "✓ " + actionLabel(kind), "fn1:" + code + ":" + reviewID, true
+		}
+		return actionLabel(kind), "fn1:" + code + ":" + reviewID, true
 	}
 	return "", "", false
 }
@@ -180,7 +194,7 @@ func telegramKeyboardForCamera(camera string) *tgbotapi.InlineKeyboardMarkup {
 
 // telegramCallback is one parsed, validated button tap.
 type telegramCallback struct {
-	action   string // "m" mute, "r" restore, "a" ack, "t" test
+	action   string // "m" mute, "r" restore, "a" ack, "u"/"f" feedback, "t" test
 	scope    string // "c" camera, "g" global (empty for test/ack)
 	dur      string // "30m", "1h", "am" (mute only)
 	camera   string // camera scope only
@@ -193,6 +207,10 @@ func (cb telegramCallback) toAction() (Action, bool) {
 	switch cb.action {
 	case "a":
 		return Action{Kind: ActionAck, ReviewID: cb.reviewID}, true
+	case "u":
+		return Action{Kind: ActionUseful, ReviewID: cb.reviewID}, true
+	case "f":
+		return Action{Kind: ActionFalseAlarm, ReviewID: cb.reviewID}, true
 	case "m":
 		switch {
 		case cb.scope == "g":
@@ -219,6 +237,15 @@ func parseTelegramCallback(data string) (telegramCallback, error) {
 		return telegramCallback{}, fmt.Errorf("unknown callback")
 	}
 	switch parts[1] {
+	case "u", "f":
+		if len(parts) < 3 {
+			return telegramCallback{}, fmt.Errorf("bad feedback callback")
+		}
+		reviewID := strings.Join(parts[2:], ":")
+		if reviewID == "" {
+			return telegramCallback{}, fmt.Errorf("empty review id")
+		}
+		return telegramCallback{action: parts[1], reviewID: reviewID}, nil
 	case "a":
 		if len(parts) < 3 {
 			return telegramCallback{}, fmt.Errorf("bad ack callback")
@@ -288,6 +315,28 @@ func applyTelegramCallback(cb telegramCallback) (string, *tgbotapi.InlineKeyboar
 		return "操作失败：" + err.Error(), nil
 	}
 	switch action.Kind {
+	case ActionUseful, ActionFalseAlarm:
+		// Swap to the two feedback buttons with the current verdict
+		// checked, so a mis-tap can be corrected in place.
+		var row []tgbotapi.InlineKeyboardButton
+		for _, k := range []string{ActionUseful, ActionFalseAlarm} {
+			text, data, ok := telegramActionButton(k, cb.camera, cb.reviewID)
+			if !ok {
+				continue
+			}
+			if btn, fits := telegramButton(text, data); fits {
+				row = append(row, btn)
+			}
+		}
+		var markup *tgbotapi.InlineKeyboardMarkup
+		if len(row) > 0 {
+			m := tgbotapi.NewInlineKeyboardMarkup(tgbotapi.NewInlineKeyboardRow(row...))
+			markup = &m
+		}
+		if res.Already {
+			return "已经标为" + actionLabel(action.Kind) + "了", markup
+		}
+		return "已标记为" + actionLabel(action.Kind) + "，计入噪音报告", markup
 	case ActionAck:
 		btn, _ := telegramButton("✓ 已确认", "fn1:a:"+cb.reviewID)
 		markup := tgbotapi.NewInlineKeyboardMarkup(tgbotapi.NewInlineKeyboardRow(btn))

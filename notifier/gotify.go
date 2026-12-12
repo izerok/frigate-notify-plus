@@ -159,10 +159,10 @@ func SendGotifyPush(event models.Event, provider notifMeta) DeliveryResult {
 // per-button signed token. Returns nil when no button could be
 // signed (buttons must never break the alert).
 func gotifyActionButtons(profile models.Gotify, event models.Event) []gotifyActionButton {
-	kinds := actionButtonsFor(profile.ActionButtons, DefaultActionButtons, 3)
+	kinds := dropDisabledFeedbackKinds(actionButtonsFor(profile.ActionButtons, DefaultActionButtons, 3))
 	var buttons []gotifyActionButton
 	for _, kind := range kinds {
-		if kind == ActionAck && event.Extra.ReviewID == "" {
+		if (kind == ActionAck || kind == ActionUseful || kind == ActionFalseAlarm) && event.Extra.ReviewID == "" {
 			continue
 		}
 		token, err := SignActionToken(Action{Kind: kind, Camera: event.Camera, ReviewID: event.Extra.ReviewID, Via: "gotify"})

@@ -1563,4 +1563,106 @@ for needle in 'previewDigest' 'sched.includeLedger' 'sched.fallback' 'sched.dige
 done
 echo "genai digest 2.0 phase ok"
 
+
+echo "== feedback loop phase (26): v0.4.0 WS-B =="
+# Feedback defaults materialize on the served config; routing/cooldown/
+# quiet are reset so the twelve fresh reviews all send. Marking nine of
+# them false_alarm through the console API must produce a noise report
+# with coverage and one approvable proposal; approving it writes the
+# routing rule, takes a backup (without feedback state inside), and
+# the proposal disappears. Re-approving the stale id is a 409.
+curl -fsS $API/api/v1/config > /tmp/config-got.json
+python3 - <<'PYEOF'
+import json
+c = json.load(open('/tmp/config-got.json'))["config"]
+fb = c["alerts"].get("feedback") or {}
+assert fb.get("enabled") is True and fb.get("min_samples") == 5 and fb.get("window_days") == 14, fb
+c["alerts"].setdefault("routing", {})["rules"] = []
+c["alerts"]["routing"]["escalation"] = []
+c["alerts"]["routing"]["no_match"] = "all"
+c["alerts"]["general"]["cooldown"] = 0
+c["alerts"]["general"]["camera_cooldown"] = {}
+c["alerts"]["quiet"] = {"start": "", "end": ""}
+json.dump({"config": c}, open('/tmp/config-put.json', 'w'))
+print("feedback defaults ok", fb)
+PYEOF
+curl -fsS -X PUT -H 'Content-Type: application/json' --data @/tmp/config-put.json $API/api/v1/config | grep -q '"status":"ok"'
+sleep 3
+curl -s -X DELETE "$API/api/v1/mute?camera=front_door" > /dev/null || true
+n_before=$(wc -l < /tmp/webhook-posts.jsonl)
+python3 test/verify/publish_mqtt.py feedback
+wait_hook /tmp/webhook-posts.jsonl $((n_before + 12)) 60 || { echo "FAIL: feedback reviews did not all send"; exit 1; }
+for i in 0 1 2 3 4 5 6 7 8; do
+  curl -fsS -X POST -H 'Content-Type: application/json' \
+    -d "{\"review_id\":\"rev-fb-$i\",\"verdict\":\"false_alarm\"}" \
+    $API/api/v1/feedback | grep -q '"verdict":"false_alarm"' || { echo "FAIL: mark rev-fb-$i"; exit 1; }
+done
+echo "console marking ok"
+curl -fsS "$API/api/v1/feedback/noise?window=14d" > /tmp/feedback-noise.json
+python3 - <<'PYEOF'
+import json
+d = json.load(open('/tmp/feedback-noise.json'))
+assert d["enabled"] is True and d["sent"] >= 12 and d["marked"] >= 9, d
+assert 0 < d["coverage"] <= 1, d
+groups = [g for g in d["by_camera_label"] if g["camera"] == "front_door" and g["label"] == "person"]
+assert groups and groups[0]["false_alarm"] >= 9 and groups[0]["false_rate"] >= 0.7, groups
+print("noise report ok: sent", d["sent"], "marked", d["marked"], "coverage", round(d["coverage"], 2))
+PYEOF
+curl -fsS $API/api/v1/feedback/proposals > /tmp/feedback-proposals.json
+python3 - <<'PYEOF'
+import json
+d = json.load(open('/tmp/feedback-proposals.json'))
+cands = [p for p in d["proposals"] if p["camera"] == "front_door" and p.get("patch")]
+assert cands, d
+p = cands[0]
+assert p["kind"] in ("quiet_channel", "max_threat"), p
+assert p["evidence"]["false_alarm"] >= 9 and p["patch"]["rule"]["cameras"] == ["front_door"], p
+open('/tmp/feedback-proposal-id.txt', 'w').write(p["id"])
+print("proposal ok:", p["kind"], p["id"], "->", p["patch"]["rule"]["targets"])
+PYEOF
+PID=$(cat /tmp/feedback-proposal-id.txt)
+curl -fsS -X POST $API/api/v1/feedback/proposals/$PID/approve > /tmp/feedback-approve.json
+python3 - <<'PYEOF'
+import json
+d = json.load(open('/tmp/feedback-approve.json'))
+assert d["status"] == "ok" and d["backup"], d
+open('/tmp/feedback-backup.txt', 'w').write(d["backup"])
+print("approve ok, backup", d["backup"])
+PYEOF
+sleep 2
+curl -fsS $API/api/v1/config | python3 -c "
+import json,sys
+rules = json.load(sys.stdin)['config']['alerts']['routing']['rules']
+mine = [r for r in rules if r.get('cameras') == ['front_door'] and r.get('labels') == ['person']]
+assert mine, rules
+print('approved routing rule live ok:', mine[0])
+"
+if [ -n "${DATA_DIR:-}" ]; then
+  BNAME=$(cat /tmp/feedback-backup.txt)
+  test -f "$DATA_DIR/backups/$BNAME" || { echo "FAIL: approve backup $BNAME missing"; ls "$DATA_DIR/backups" || true; exit 1; }
+  test -f "$DATA_DIR/feedback.jsonl" || { echo "FAIL: feedback.jsonl missing from data dir"; exit 1; }
+  python3 - "$DATA_DIR/backups/$BNAME" <<'PYEOF'
+import sys, zipfile
+names = zipfile.ZipFile(sys.argv[1]).namelist()
+assert "config.yml" in names, names
+for banned in ("feedback.jsonl", "proposals.json", "history.jsonl", "ack.json"):
+    assert banned not in names, (banned, names)
+print("approve backup contents ok:", names)
+PYEOF
+fi
+curl -fsS $API/api/v1/feedback/proposals | python3 -c "
+import json,sys
+pid = open('/tmp/feedback-proposal-id.txt').read().strip()
+ids = [p['id'] for p in json.load(sys.stdin)['proposals']]
+assert pid not in ids, ids
+print('proposal gone after approve ok')
+"
+code=$(curl -s -o /dev/null -w '%{http_code}' -X POST $API/api/v1/feedback/proposals/$PID/approve)
+[ "$code" = "409" ] || { echo "FAIL: stale approve returned $code, want 409"; exit 1; }
+echo "stale approve refused ok"
+for needle in 'loadFeedbackPage' 'fb.coverage' 'page-feedback' 'markFeedback' 'approveProposal' 'alerts.feedback.enabled' 'sbFeedbackBadge'; do
+  grep -qF "$needle" /tmp/ui.html || { echo "FAIL: served UI lacks $needle"; exit 1; }
+done
+echo "feedback loop phase ok"
+
 echo "ALL CHECKS PASSED"

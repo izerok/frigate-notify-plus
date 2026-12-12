@@ -16,6 +16,10 @@
 //   - actions_secret / ack.json: restoring must not resurrect old
 //     action buttons — buttons issued before a restore stop working
 //     afterwards (the console says so next to the restore button);
+//   - feedback.jsonl / proposals.json: event/audit logs like history;
+//     restoring must not resurrect old verdicts or dismissed noise
+//     proposals (a dismissed proposal reappearing after a restore is
+//     harmless and the console says so);
 //   - logs/.
 //
 // Archives contain the same plaintext secrets as config.yml itself;
