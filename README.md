@@ -24,7 +24,7 @@ English | [简体中文](README.zh-CN.md)
 | Leaving home means flipping five switches | One-tap scenes + per-switch schedules; scenes trigger HomeKit automations |
 | No idea if alerts went out | Delivery state, filterable/exportable history, daily/weekly statistics digests |
 | “Why didn't it notify me?” | Delivery ledger: every suppression (quiet, zone/label/score, cooldown, mute, switch off, no channel) is recorded with its reason and the gate chain; partial channel failures show per channel |
-| Buttons only on Telegram | One ack/snooze/silence model on Telegram, ntfy and Gotify — honestly: ntfy/Gotify taps call the console from the phone, so they need the same LAN, a VPN, or a public HTTPS reverse proxy, and Gotify buttons show only in its web UI ≥ 3.2.0, not the Android app |
+| Buttons only on Telegram | One ack/snooze/mute model on Telegram, ntfy and Gotify — honestly: ntfy/Gotify taps call the console from the phone, so they need the same LAN, a VPN, or a public HTTPS reverse proxy, and Gotify buttons show only in its web UI ≥ 3.2.0, not the Android app |
 | Bark stacks a second push for GenAI | Bark updates in place by default (stable id; needs Bark app ≥ 1.5.2, bark-server ≥ 2.2.5), and an ack elsewhere syncs the Bark copy |
 | Routing can't say “low threat, quiet channel only” | Threat bands (`min_threat`/`max_threat`, unknown threat never matches a capped rule), rule on/off, strict `no_match: none`, and Frigate semantic triggers routed by name/score |
 | Restoring a backup is a leap of faith | Restore rehearsal first (integrity, offline config validation, diff, blockers — nothing touched), plus a redacted export for sharing that cannot be restored |
@@ -33,6 +33,7 @@ English | [简体中文](README.zh-CN.md)
 | Noisy camera, no evidence to tune with | Mark alerts useful/false-alarm (Telegram/ntfy/Gotify buttons or the console), get a noise report with marking coverage, and deterministic rule proposals — **never applied silently**: you approve each one, with backup and rollback |
 | “Why so many alerts last night?” | Ask the notifications: structured ledger queries with facts and evidence entries, plus an optional manually triggered GenAI answer grounded in those entries and labelled as such |
 | Settings sprawled over three maps, rules in five pages | v0.5.0 console IA: four groups (Monitor / Control / Configure / System), one-screen Overview with Needs attention on top, Notification policy merges routing/general/GenAI/threat/quiet into four tabs with one save bar, Switches & scenes is the daily operation surface while one-time pairing/MQTT setup lives in Backup & security — old bookmarks keep working via route aliases, backend and config format unchanged |
+| Clicked, but did it happen? | v0.6.0 usability polish: toast queue with Undo, optimistic controls with rollback, plain-language errors + stale-data banner when the backend dies, Ctrl/Cmd+K search with full keyboard flow, dead clicks wired to ledger filters, ≥44px mobile touch targets, compact density that is really compact — and the Yexun light sidebar finally flips with the rest of the shell |
 | Frigate profiles need Home Assistant to schedule | Profile card in the console (active state, switch/deactivate over MQTT, no Frigate admin session), scenes can bind a profile so scene schedules double as profile schedules; state-classification and audio (smoke alarm, glass break…) rules notify as signals, and face/plate/object classification writes back onto the ledger entry |
 
 ## Install
@@ -43,8 +44,8 @@ You need Frigate 0.18.x reachable on your LAN and Docker. GenAI features need a 
 docker run -d --name frigate-notify-plus --network host \
   -v /srv/frigate-notify-plus:/data \
   -e TZ=Asia/Shanghai \
-  ghcr.io/izerok/frigate-notify-plus:v0.5.0
-# Docker Hub: zerozzcc/frigate-notify-plus:v0.5.0
+  ghcr.io/izerok/frigate-notify-plus:v0.6.0
+# Docker Hub: zerozzcc/frigate-notify-plus:v0.6.0
 ```
 
 Open `http://<host>:8000` and follow the three-step first-run guide. All state lives in the mounted `/data`; upgrading is an image-tag swap. Compose and offline tarball: see the [install docs](docs/install.md).
@@ -52,7 +53,7 @@ Open `http://<host>:8000` and follow the three-step first-run guide. All state l
 > [!WARNING]
 > The console has no password by default and is LAN-only (an optional password can be enabled). Do not expose port 8000 to the internet.
 
-## Console map (v0.5.0)
+## Console map (v0.6.0)
 
 - **Monitor** — Overview (stat strip, Needs attention, recent alerts, quick controls) · Delivery ledger · Feedback & noise
 - **Control** — Switches & scenes (scenes, switch list, timed mute, motion sensors)

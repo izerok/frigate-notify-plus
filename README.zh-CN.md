@@ -33,6 +33,7 @@
 | 相机太吵、调参没依据 | 通知可标「有用 / 误报」（Telegram/ntfy/Gotify 按钮或控制台），出带标记覆盖率的噪音报告与确定性规则建议——**永不静默自动调参**，逐条人工批准，带备份与回滚 |
 | 「昨晚为什么这么多通知」 | 问通知：结构化账本查询给事实卡与依据条目，可选手动触发 GenAI 回答（只依据这些条目、明确标注来源） |
 | 设置散在三套地图、规则分五页 | v0.5.0 控制台 IA：四组导航（监控 / 控制 / 配置 / 系统），总览一屏、「需要处理」置顶，通知策略把路由/通用/GenAI/威胁/静默合并为四页签统一保存，开关与场景只做日常操作面、一次性配对/MQTT 说明收进备份与安全——旧书签经路由别名继续可用，后端与配置格式零变化 |
+| 点了不知道发生没 | v0.6.0 好用打磨：toast 队列带撤销、核心控制乐观翻转失败回滚、人话错误+后端挂了有陈旧横幅、Ctrl/Cmd+K 全局搜索键盘全通、死点击接账本筛选、移动触控 ≥44px、紧凑密度真紧凑，夜巡浅色侧栏终于跟整壳一起变浅 |
 | Frigate profile 没 HA 没法定时 | 控制台 profile 卡（当前状态、经 MQTT 切换/停用、无需 Frigate 管理员会话），场景可绑定 profile、场景定时即 profile 定时；状态分类与音频（烟雾报警、玻璃破碎…）规则作信号通知，人脸/车牌/对象分类回写账本条目 |
 
 ## 安装
@@ -43,8 +44,8 @@
 docker run -d --name frigate-notify-plus --network host \
   -v /srv/frigate-notify-plus:/data \
   -e TZ=Asia/Shanghai \
-  ghcr.io/izerok/frigate-notify-plus:v0.5.0
-# Docker Hub: zerozzcc/frigate-notify-plus:v0.5.0
+  ghcr.io/izerok/frigate-notify-plus:v0.6.0
+# Docker Hub: zerozzcc/frigate-notify-plus:v0.6.0
 ```
 
 打开 `http://<主机>:8000` 跟首次引导走三步。全部状态在挂载的 `/data` 里，升级换镜像 tag 即可。Compose 与离线 tar 包见[安装文档](docs/install.md)。
@@ -52,7 +53,7 @@ docker run -d --name frigate-notify-plus --network host \
 > [!WARNING]
 > 控制台默认无密码、仅限局域网（可选密码可开启）。不要把 8000 端口暴露到公网。
 
-## 控制台地图（v0.5.0）
+## 控制台地图（v0.6.0）
 
 - **监控** — 总览（四数条、需要处理、最近通知、快捷控制）· 投递账本 · 反馈与噪音
 - **控制** — 开关与场景（场景、开关列表、定时静默、移动传感器）

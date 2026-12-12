@@ -230,7 +230,7 @@ func TestLedgerRetention(t *testing.T) {
 func TestLedgerOldLinesLoad(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "history.jsonl")
 	old := `{"time":"2026-12-01T08:00:00Z","event_id":"evt-old-1","camera":"front","labels":["person"],"providers":["webhook"],"ok":true,"result":"sent","detail":"webhook"}
-{"time":"2026-12-01T08:05:00Z","event_id":"evt-old-2","camera":"front","ok":false,"result":"muted","detail":"已静音至 09:00"}
+{"time":"2026-12-01T08:05:00Z","event_id":"evt-old-2","camera":"front","ok":false,"result":"muted","detail":"已静默至 09:00"}
 {"time":"2026-12-01T08:10:00Z","camera":"garage","ok":false,"detail":"相机通知已关闭"}
 `
 	if err := os.WriteFile(path, []byte(old), 0o644); err != nil {

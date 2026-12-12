@@ -9,11 +9,11 @@ Most configuration can also be done through the built-in Web UI console — see 
 The image is published on the GitHub Container Registry (GHCR). Pull it and run it with the host network so it can reach Frigate and MQTT on the LAN:
 
 ```bash
-docker pull ghcr.io/izerok/frigate-notify-plus:v0.5.0
+docker pull ghcr.io/izerok/frigate-notify-plus:v0.6.0
 docker run -d --name frigate-notify-plus --network host \
   -v /srv/frigate-notify-plus:/data \
   -e TZ=Asia/Shanghai \
-  ghcr.io/izerok/frigate-notify-plus:v0.5.0
+  ghcr.io/izerok/frigate-notify-plus:v0.6.0
 ```
 
 Mount a host directory on `/data` (replace `/srv/frigate-notify-plus` with your path). The data directory holds `config.yml`, `logs/`, and `mute.json`, so the config and logs survive container recreation — deleting the container does not delete the data. No `config.yml` file mount is needed.
@@ -23,7 +23,7 @@ Or with compose:
 ```yaml
 services:
   frigate-notify-plus:
-    image: ghcr.io/izerok/frigate-notify-plus:v0.5.0
+    image: ghcr.io/izerok/frigate-notify-plus:v0.6.0
     container_name: frigate-notify-plus
     network_mode: host
     environment:
@@ -50,7 +50,7 @@ The data directory can be changed with the `FN_DATA_DIR` environment variable (o
 ```yaml
 services:
   frigate-notify-plus:
-    image: ghcr.io/izerok/frigate-notify-plus:v0.5.0
+    image: ghcr.io/izerok/frigate-notify-plus:v0.6.0
     network_mode: host
     environment:
       FN_CONFIGFILE: /app/config/config.yml
@@ -70,7 +70,7 @@ services:
     ```yaml
     services:
       frigate-notify-plus:
-        image: ghcr.io/izerok/frigate-notify-plus:v0.5.0
+        image: ghcr.io/izerok/frigate-notify-plus:v0.6.0
         environment:
           FN_FRIGATE__MQTT__PASSWORD: /run/secrets/mqtt_password
     ```

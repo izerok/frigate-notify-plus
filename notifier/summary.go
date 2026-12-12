@@ -316,7 +316,7 @@ func dispatchSummaryWithArgs(event models.Event, targets []models.RoutingTarget,
 	// mutes do not apply — a summary covers all cameras.
 	if muted, until := GlobalMuted(); muted {
 		log.Info().Str("summary", label).Time("muted_until", until).Msg("Summary dropped - Global timed mute")
-		recordSummaryEntry(event, nil, label+" · 全部静音至 "+until.Format("15:04"), ReasonMutedGlobal, mergeArgs(args, map[string]string{"muted_until": until.Format(time.RFC3339)}))
+		recordSummaryEntry(event, nil, label+" · 全部静默至 "+until.Format("15:04"), ReasonMutedGlobal, mergeArgs(args, map[string]string{"muted_until": until.Format(time.RFC3339)}))
 		return nil
 	}
 	if !controls.ScheduledEnabled() {
