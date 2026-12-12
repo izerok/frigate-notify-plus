@@ -53,7 +53,7 @@ client.connect("127.0.0.1", 1883, 60)
 client.loop_start()
 
 which = sys.argv[1]
-if which in ("new2", "new3"):
+if which in ("new2", "new3", "new4"):
     # Fresh review/detection ids: the zone cache and already-notified
     # tracking key on them, so ledger suppression scenarios need new ones.
     n = which[-1]

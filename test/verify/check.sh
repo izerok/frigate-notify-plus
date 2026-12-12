@@ -1086,21 +1086,22 @@ assert e['gates'] and e['gates'][-1]['gate'] == 'delivery', e['gates']
 print('ledger partial ok', d)
 "
 ledger_put unpartial
-# (2) Quiet hours suppression, recorded with its reason.
+# (2) Quiet hours suppression, recorded with its reason. Quiet is an
+# event-layer gate, so it needs a fresh review (GenAI updates bypass it).
 ledger_put quiet
-python3 test/verify/publish_mqtt.py genai
+python3 test/verify/publish_mqtt.py new2
 wait_ledger "reason=quiet_global"
 ledger_put unquiet
 echo "ledger quiet suppression ok"
 # (3) Zone filter suppression on a fresh review (mock detection has no zones).
 ledger_put zone
-python3 test/verify/publish_mqtt.py new2
+python3 test/verify/publish_mqtt.py new3
 wait_ledger "reason=zone_unzoned"
 ledger_put unzone
 echo "ledger zone suppression ok"
 # (4) Cooldown suppression: a fresh review inside the cooldown window.
 ledger_put cooldown
-python3 test/verify/publish_mqtt.py new3
+python3 test/verify/publish_mqtt.py new4
 wait_ledger "reason=cooldown"
 ledger_put uncooldown
 echo "ledger cooldown suppression ok"

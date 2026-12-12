@@ -78,9 +78,9 @@ type HistoryEntry struct {
 	Routing    *RoutingExplain   `json:"routing,omitempty"`
 	// Ack state, written by the action layer (WS-B) onto the original
 	// entry; reserved here so the shape is stable.
-	Acked    bool      `json:"acked,omitempty"`
-	AckedAt  time.Time `json:"acked_at,omitempty"`
-	AckedVia string    `json:"acked_via,omitempty"`
+	Acked    bool       `json:"acked,omitempty"`
+	AckedAt  *time.Time `json:"acked_at,omitempty"`
+	AckedVia string     `json:"acked_via,omitempty"`
 	// Coalesced counts repeat suppressions of the same review for the
 	// same reason folded into this entry (the entry itself is the first).
 	Coalesced int `json:"coalesced,omitempty"`
