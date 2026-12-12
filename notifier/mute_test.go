@@ -189,8 +189,8 @@ func TestSendAlertMutedDrop(t *testing.T) {
 	if entry.Camera != "front_door" {
 		t.Errorf("muted-drop camera = %q, want front_door", entry.Camera)
 	}
-	if !strings.HasPrefix(entry.Detail, "已静音至") {
-		t.Errorf("muted-drop detail = %q, want it to start with 已静音至", entry.Detail)
+	if !strings.HasPrefix(entry.Detail, "已静默至") {
+		t.Errorf("muted-drop detail = %q, want it to start with 已静默至", entry.Detail)
 	}
 	if len(entry.Providers) != 0 {
 		t.Errorf("muted-drop providers = %v, want none", entry.Providers)

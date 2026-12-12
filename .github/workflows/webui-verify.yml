@@ -58,6 +58,16 @@ jobs:
           cd "$GITHUB_WORKSPACE"
           NODE_PATH=/tmp/fn-verify-node/node_modules FN_UI_URL=http://127.0.0.1:8000/ node test/verify/appearance.mjs
 
+      - name: Accessibility phase (real clicks/keys, desktop + mobile)
+        run: |
+          cd "$GITHUB_WORKSPACE"
+          NODE_PATH=/tmp/fn-verify-node/node_modules FN_UI_URL=http://127.0.0.1:8000/ node test/verify/accessibility.mjs
+
+      - name: Rhythm phase (P2 sweep, zh/en desktop/mobile)
+        run: |
+          cd "$GITHUB_WORKSPACE"
+          NODE_PATH=/tmp/fn-verify-node/node_modules FN_UI_URL=http://127.0.0.1:8000/ node test/verify/rhythm.mjs
+
       - name: Template persistence across restart
         run: |
           docker restart fn-verify

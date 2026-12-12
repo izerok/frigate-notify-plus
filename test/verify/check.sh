@@ -169,7 +169,7 @@ h = json.load(open('/tmp/history.json'))["history"]
 assert h, h
 newest = h[0]
 assert newest["ok"] is False, newest
-assert "已静音" in newest.get("detail", ""), newest
+assert "已静默" in newest.get("detail", ""), newest
 print("muted drop history ok:", newest["detail"])
 EOF
 curl -fsS -X DELETE "$API/api/v1/mute?camera=front_door" | grep -q '"status":"ok"'
@@ -2072,5 +2072,22 @@ PYINNER
 code=$(curl -s -o /dev/null -w '%{http_code}' -X POST $API/api/v1/feedback/proposals/fb-nonexistent/undismiss)
 [ "$code" = "409" ] || { echo "FAIL: undismiss unknown -> $code, want 409"; exit 1; }
 echo "feedback layer phase ok"
+
+echo "== accessibility phase (33): v0.6.0 WS2 P1 =="
+curl -fsS $API/ -o /tmp/ui.html
+for needle in 'skipToMain' 'toggleMobileSearch' 'id="mobileSearch"' 'id="mobileSearchBtn"' 'goLedgerFilter' 'clearHistFilters' 'id="histClearFilters"' 'toggleHistPanel' 'prof-test-btn' 'prof-test-status' 'invalidFocus' 'wizGuideTo' 'skeletonHtml' 'setBusyBox' 'aria-busy' 'toggleRuleCard' 'rule-summary' 'errHint' 'plainErrMsg' 'hist.clearFilters' 'test.progressSending' 'form.nameRequired' 'policy.ruleExpand' 'recent-fb{opacity:.68'; do
+  grep -qF -- "$needle" /tmp/ui.html || { echo "FAIL: accessibility marker missing: $needle"; exit 1; }
+done
+python3 - <<'PYINNER'
+ui = open('/tmp/ui.html', encoding='utf-8').read()
+# Sidebar roving nav must not include the search box (keyboard hijack).
+assert "'#sbMiniStatus, #globalSearch," not in ui, 'sidebar still hijacks search arrows'
+# Ctrl+K handler + decision mapping for suppressed/held deep links.
+assert "e.key==='k'" in ui and "p.set('decision', fr)" in ui
+# Mobile touch/input floor.
+assert 'font-size:16px;min-height:44px' in ui
+print('accessibility markers ok: search keyboard, deep links, clear filters, test-send, validation, skeleton, rule collapse')
+PYINNER
+echo "accessibility phase ok"
 
 echo "ALL CHECKS PASSED"

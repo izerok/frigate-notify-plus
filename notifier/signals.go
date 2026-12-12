@@ -342,12 +342,12 @@ func dispatchSignal(camera, title, body string, targets []models.RoutingTarget, 
 		return drop(ReasonInstantSwitchOff, title+" · 即时通知已关闭", nil)
 	}
 	if muted, until := GlobalMuted(); muted {
-		return drop(ReasonMutedGlobal, title+" · 全部静音至 "+until.Format("15:04"),
+		return drop(ReasonMutedGlobal, title+" · 全部静默至 "+until.Format("15:04"),
 			map[string]string{"muted_until": until.Format(time.RFC3339)})
 	}
 	if camera != "" {
 		if muted, until := IsMuted(camera); muted {
-			return drop(ReasonMutedCamera, title+" · 相机静音至 "+until.Format("15:04"),
+			return drop(ReasonMutedCamera, title+" · 相机静默至 "+until.Format("15:04"),
 				map[string]string{"muted_until": until.Format(time.RFC3339)})
 		}
 	}

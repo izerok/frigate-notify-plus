@@ -283,7 +283,7 @@ func buildStatsDigestWindow(from, to time.Time, period string) string {
 	if agg.Total == 0 {
 		b.WriteString("这段时间没有通知记录。")
 	} else {
-		fmt.Fprintf(&b, "共 %d 条：已发送 %d · 失败 %d · 已静音 %d · 已过滤 %d\n",
+		fmt.Fprintf(&b, "共 %d 条：已发送 %d · 失败 %d · 已静默 %d · 已过滤 %d\n",
 			agg.Total, agg.ByResult[ResultSent], agg.ByResult[ResultFailed],
 			agg.ByResult[ResultMuted], agg.ByResult[ResultFiltered])
 		if reasons := topReasonLabels(agg.ByReason, 3); len(reasons) > 0 {

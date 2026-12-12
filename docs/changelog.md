@@ -1,5 +1,50 @@
 # Changelog
 
+## [v0.6.0](https://github.com/izerok/frigate-notify-plus/releases/tag/v0.6.0) - Dec 13 2026
+
+「好用打磨」第一轮：修浅/深切换感知 bug，反馈层、可达性、视觉节奏三波一次做完。旧配置原样加载，后端 API 与配置格式不变（仅新增忽略建议撤销端点）。
+
+"Usability polish" round 1: the light/dark perceived bug fixed, and the feedback layer, accessibility and visual rhythm waves land together. Old configs load unchanged; backend API and config format are unchanged (one new undismiss endpoint).
+
+### 外观与反馈层 Appearance & feedback layer
+
+ - 夜巡主题浅色模式侧栏改浅色系（深墨只留深色模式），切浅色整壳一起变浅；七主题×深浅对比度逐对 ≥4.5 复测，CI 新增 appearance 真点击阶段。
+ - Toast 改队列：最多 3 条、独立定时器不再互杀、级别配色、可关闭、悬停暂停、低风险操作带「撤销」（静默、忽略建议）；长提示按字数延长停留，读得完。
+ - 核心控制乐观更新+忙碌态：开关/场景/静默/通知丸点击即翻转，失败回滚+人话错误；双击不再重复提交。
+ - 统一错误组件（人话+下一步+技术详情折叠+重试）替换永久「加载中…」与原始 JSON/Go 错误；后端断连有全局陈旧横幅与数据时间戳，不再假装「系统正常」，恢复自动提示。
+ - 幻影脏修复：旧配置缺字段不再报「N 处修改」拦截导航；弹窗焦点管理（聚焦/Tab 陷阱/还原）；20 处原生 confirm 与改名 prompt 换主题化确认弹窗。
+ - Yexun light mode gets a light sidebar (deep ink is dark-only); switching to light flips the whole shell. All seven themes × light/dark contrast-checked ≥4.5, with a new real-click appearance phase in CI.
+ - Toasts are a queue: max 3 visible, independent timers, kind colours, close, hover-pause, and Undo on low-risk actions (mute, dismiss proposal); long messages stay longer so they can be read.
+ - Core controls flip optimistically with busy state (switches/scenes/mute/pill), roll back with a plain-language error on failure, and double-clicks no longer double-submit.
+ - A unified error component (plain language + next step + folded details + retry) replaces permanent "Loading…" and raw JSON/Go errors; a stale-data banner with timestamp appears when the backend dies instead of a lying "system normal", with a recovery toast.
+ - Phantom-dirty fixed (missing fields in old configs no longer report phantom edits or block navigation); modal focus management (focus in, Tab trap, restore); all 20 native confirms and the rename prompt become themed dialogs.
+
+### 可达性 Accessibility
+
+ - 全局搜索键盘：侧栏方向键不再劫持搜索框，↑/↓/Enter/Esc 全通，Ctrl/Cmd+K 任意处唤起，移动端顶栏搜索入口；skip-link 真移焦点、不污染 hash。
+ - 死点击接线：总览统计卡、账本汇总 chips、账本行、反馈时段图全部深链到对应筛选；账本一键清除筛选；移动端问通知/筛选折叠，记录进首屏。
+ - 发送测试常驻渠道卡并显示进度；有用/误报常驻弱化不再悬停才现；表单客户端校验（空名/坏 slug/短密码就地标红聚焦）；引导被拦高亮下一步；模板预览进页即渲染、保存条不串页。
+ - 骨架屏+aria-busy；移动触控目标 ≥44px、输入框 ≥16px 不再 iOS 放大；通知策略规则卡折叠为摘要行；错误文案人话分层。
+ - Search keyboard: sidebar arrows no longer hijack the search box; ↑/↓/Enter/Esc work, Ctrl/Cmd+K opens from anywhere, mobile gets a topbar search entry; the skip link really moves focus without polluting the hash.
+ - Dead clicks wired: dashboard stat cards, ledger chips, ledger rows and the feedback hour chart deep-link into matching filters; one-tap clear-filters; mobile ask/filters collapse so records reach the first screen.
+ - Test-send is persistent in the channel card with visible progress; useful/false-alarm buttons are always visible (weakened); client-side form validation marks and focuses the problem; wizard blocks highlight the next step; template preview renders on entry and the save bar stays on its page.
+ - Skeletons + aria-busy; mobile touch targets ≥44px and inputs ≥16px (no iOS zoom); policy rule cards collapse to summary lines; error copy is layered plain-language first.
+
+### 节奏细节 Rhythm details
+
+ - hover 补齐（开关/场景键/静默键/统计卡）；按钮高度令牌收敛 36/30 两档（移动 44）；卡片内边距两档令牌；侧栏副标题不再常驻截断；开关行 toggle 固定右列对齐；紧凑密度真紧凑（账本行高约 -43%）；账本状态去重（状态只在 pill 出现一次，决策行只留原因/失败渠道）；MQTT 主题每行复制按钮；HomeKit QR 缩到 140px；术语统一：静默（不再静音）、相机（不再摄像头）、配置/设置分工，英文 Mute 一词到底；空状态给下一步动作（发测试通知/添加渠道）；未建场景键显示「+ 未建」，移动端不再靠 tooltip 猜。
+ - Hover states everywhere they were missing (switches/scene keys/mute/stat cards); button heights converge on 36/30 tokens (44 on mobile); two card-padding tiers; sidebar subtitles no longer truncate; switch toggles align in a fixed right column; compact density is really compact (ledger rows ≈43% shorter); ledger status de-duplicated (status lives in the pill only, the decision line keeps reason/failed channels); copy button on every MQTT topic row; HomeKit QR down to 140px; terminology unified （静默 not 静音， 相机 not 摄像头， 配置/设置 split, English "Mute" throughout); empty states offer the next action (send test / add channel); unbuilt scene keys read "+ Not set up" instead of relying on a tooltip mobile cannot show.
+
+### Frigate 0.18.4 兼容 Frigate 0.18.4 compatibility
+
+ - 核查结论：Frigate 0.18.3 与 0.18.4 官方发布说明均为安全修复（NGINX2Root CVE-2026-123007、请求走私鉴权绕过 GHSA-mfpr-ww27-42p4、nginx-vod-module 更新）+ 文档，无 API/MQTT 字段或主题的破坏性变更；本项目使用的 `/api/events`、`/api/review`、`/api/config`、`/api/stats`、`/api/profile(s)` 与 `frigate/events`、`frigate/reviews`、`frigate/profile/*`、audio/classification 主题均不受影响，无需改代码。建议 Frigate 升到 0.18.4（安全修复），升级与本版本无关、可独立进行。注：此为发布说明级核查，未在真机 0.18.4 上实测。
+ - Verified against the official Frigate 0.18.3/0.18.4 release notes: both are security fixes (NGINX2Root CVE-2026-123007, request-smuggling auth bypass GHSA-mfpr-ww27-42p4, nginx-vod-module bump) plus docs, with no breaking API/MQTT field or topic changes. The endpoints and topics this project uses (`/api/events`, `/api/review`, `/api/config`, `/api/stats`, `/api/profile(s)`, `frigate/events`, `frigate/reviews`, `frigate/profile/*`, audio/classification) are unaffected; no code change needed. Upgrading Frigate to 0.18.4 is recommended for the security fixes and is independent of this release. Note: this is a release-notes-level check, not a live 0.18.4 test.
+
+### 升级注意 Upgrade notes
+
+ - 纯控制台打磨：配置格式、通知行为、开关/HomeKit/MQTT 行为不变，升级即换镜像 tag，`/data` 不动。术语变化：界面「静音」统一为「静默」、「摄像头」统一为「相机」，功能不变。
+ - Console-only polish: config format, notification behaviour and switch/HomeKit/MQTT behaviour are unchanged; upgrading is an image-tag swap, `/data` untouched. Wording only: 静音→静默 and 摄像头→相机 in the UI, same features.
+
 ## [v0.5.0](https://github.com/izerok/frigate-notify-plus/releases/tag/v0.5.0) - Dec 12 2026
 
 「控制台信息架构重构」：按任务分层代替按功能出身分层——监控（看）/ 控制（动）/ 配置（改）/ 系统（管）四组十项，设置目录页取消。视觉体系不动（Carbon 默认、七主题×深浅保留），后端零改动、配置格式零变化、旧配置原样加载；旧书签 hash 路由全部别名重定向。

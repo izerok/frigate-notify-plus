@@ -470,7 +470,7 @@ func heldEntry(event models.Event, providers []string, phase string) HistoryEntr
 		entry.OK = false
 		entry.Decision = DecisionSuppressed
 		entry.ReasonCode = ReasonChannelSwitchOff
-		entry.Detail = detail + "GenAI 等待后未发送（开关/静音/渠道已关闭）"
+		entry.Detail = detail + "GenAI 等待后未发送（开关/静默/渠道已关闭）"
 	}
 	entry.Result = resultForDecision(entry.Decision, entry.ReasonCode)
 	return entry
@@ -490,7 +490,7 @@ func RecordMutedDropReason(event models.Event, until time.Time, reason string) s
 	}
 	return recordSuppressedEntry(entry, reason,
 		map[string]string{"muted_until": until.Format(time.RFC3339)},
-		"已静音至 "+until.Format("15:04"))
+		"已静默至 "+until.Format("15:04"))
 }
 
 // RecordSwitchOffDrop records an alert dropped by a control switch.
@@ -639,7 +639,7 @@ func ResultOf(e HistoryEntry) string {
 	d := e.Detail
 	dl := strings.ToLower(d)
 	switch {
-	case strings.Contains(d, "已静音") || strings.Contains(d, "冷却") ||
+	case strings.Contains(d, "已静默") || strings.Contains(d, "已静音") || strings.Contains(d, "冷却") ||
 		strings.Contains(dl, "muted") || strings.Contains(dl, "cooldown") ||
 		strings.Contains(dl, "cooled down"):
 		return ResultMuted
