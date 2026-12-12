@@ -1355,4 +1355,70 @@ for needle in 'routing.semanticEnabled' 'routing.noMatch' 'routing.maxThreatHead
 done
 echo "semantic triggers + strict routing phase ok"
 
+echo "== backup rehearsal + redacted export phase (23): v0.3.0 WS-D =="
+# Create a fresh backup, rehearse it (restorable, diff vs current,
+# secret fields listed by path only), rehearse the upload twin, then
+# download the redacted export: manifest marked, secrets stripped,
+# restore/import refused, rehearsal explains why. Nothing may change
+# live state along the way.
+curl -fsS -X POST $API/api/v1/backups > /tmp/backup-created.json
+python3 - <<'EOF'
+import json
+d = json.load(open('/tmp/backup-created.json'))
+open('/tmp/backup-name.txt','w').write(d['backup']['name'])
+print('backup for rehearsal:', d['backup']['name'])
+EOF
+BNAME=$(cat /tmp/backup-name.txt)
+curl -fsS -X POST "$API/api/v1/backups/$BNAME/rehearse" > /tmp/rehearse.json
+python3 - <<'EOF'
+import json
+r = json.load(open('/tmp/rehearse.json'))['report']
+assert r['restorable'] is True, r
+assert r['config']['present'] and r['config']['valid'], r['config']
+changes = {f['path']: f['change'] for f in r['files']}
+assert changes.get('config.yml') in ('same','changed'), changes
+assert r['secrets']['state'] in ('present','none'), r['secrets']
+codes = [w['code'] for w in r['warnings']]
+assert 'action_buttons_invalidated' in codes, codes
+assert r['version']['current'], r['version']
+print('stored rehearsal ok:', changes, 'secrets', r['secrets']['state'], r['secrets'].get('fields'))
+EOF
+curl -fsS "$API/api/v1/backups/download?name=$BNAME" -o /tmp/backup.zip
+curl -fsS -X POST -F "file=@/tmp/backup.zip" $API/api/v1/backups/rehearse > /tmp/rehearse-upload.json
+python3 - <<'EOF'
+import json
+a = json.load(open('/tmp/rehearse.json'))['report']
+b = json.load(open('/tmp/rehearse-upload.json'))['report']
+assert b['restorable'] is True, b
+assert b['manifest']['created_at'] == a['manifest']['created_at'], (a['manifest'], b['manifest'])
+print('upload rehearsal ok')
+EOF
+curl -fsS "$API/api/v1/backups/download?name=$BNAME&redacted=1" -o /tmp/backup-redacted.zip
+python3 - <<'EOF'
+import zipfile, json
+z = zipfile.ZipFile('/tmp/backup-redacted.zip')
+m = json.loads(z.read('manifest.json'))
+assert m.get('redacted') is True, m
+cfg = z.read('config.yml').decode()
+# Phase 21 left channel secrets in the live config; none may survive.
+for secret in ('verify-token', 'verify-device'):
+    assert secret not in cfg, (secret, cfg)
+print('redacted export ok, manifest marked, secrets stripped')
+EOF
+code=$(curl -s -o /tmp/redacted-import.json -w '%{http_code}' -X POST -F "file=@/tmp/backup-redacted.zip" $API/api/v1/backups/import)
+[ "$code" = "422" ] || { echo "FAIL: redacted import got $code"; cat /tmp/redacted-import.json; exit 1; }
+grep -q redacted /tmp/redacted-import.json || { echo "FAIL: redacted import error does not explain"; cat /tmp/redacted-import.json; exit 1; }
+curl -fsS -X POST -F "file=@/tmp/backup-redacted.zip" $API/api/v1/backups/rehearse | python3 -c "
+import json,sys
+r = json.load(sys.stdin)['report']
+assert r['restorable'] is False, r
+assert any(b['code']=='redacted' for b in r['blockers']), r['blockers']
+assert r['secrets']['state'] == 'redacted', r['secrets']
+print('redacted rehearsal blocks with explanation ok')
+"
+for needle in 'sys.rehearseBtn' 'sys.redactedDownloadBtn' 'renderRehearse' 'sys.backupActionNote' 'sys.note.action_buttons_invalidated'; do
+  grep -qF "$needle" /tmp/ui.html || { echo "FAIL: served UI lacks $needle"; exit 1; }
+done
+echo "backup rehearsal + redacted export phase ok"
+
 echo "ALL CHECKS PASSED"
