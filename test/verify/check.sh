@@ -1822,12 +1822,13 @@ c["alerts"]["signals"] = {
     "audio": [{"types": ["smoke_alarm"], "cooldown_seconds": 0,
                "targets": [{"provider": "webhook", "index": 0}]}],
 }
-# Phase 22 left strict routing (no_match=none); the signal review
-# must notify normally so the face follow-up has a parent entry.
-c["alerts"].setdefault("routing", {})["no_match"] = "all"
-rules = c["alerts"]["routing"].setdefault("rules", [])
-rules.append({"name": "family", "sublabels": ["alice"],
-              "targets": [{"provider": "webhook", "index": 0}]})
+# Earlier phases left strict routing (no_match=none, phase 22) and an
+# approved feedback proposal rule narrowing front_door/person to a
+# quiet channel (phase 26); reset routing so the signal review
+# notifies the webhook and the face follow-up has a parent entry.
+c["alerts"]["routing"] = {"no_match": "all", "rules": [
+    {"name": "family", "sublabels": ["alice"],
+     "targets": [{"provider": "webhook", "index": 0}]}]}
 json.dump({"config": c}, open('/tmp/config-put.json', 'w'))
 PYEOF
 curl -fsS -X PUT -H 'Content-Type: application/json' --data @/tmp/config-put.json $API/api/v1/config | grep -q '"status":"ok"'
