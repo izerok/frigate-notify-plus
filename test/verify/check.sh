@@ -2052,7 +2052,7 @@ echo "IA refactor phase ok: operation surface split, one-time content in system,
 echo "== feedback layer phase (32): v0.6.0 WS1 appearance + feedback =="
 curl -fsS $API/ -o /tmp/ui.html
 for needle in 'toastQueue' 'pumpToasts' 'withBusy' 'confirmDialog' 'id="confirmModal"' 'errorHtml' 'id="connBanner"' 'renderConnBanner' 'pruneMissingDefaults' 'DEFAULT_FILL' 'openModal' 'closeModal' 'undismiss' '--fn-sidebar: #f4f6f9' 'data-mode="light"] .sidebar' 'conn.sideDown' 'err.network'; do
-  grep -qF "$needle" /tmp/ui.html || { echo "FAIL: feedback layer marker missing: $needle"; exit 1; }
+  grep -qF -- "$needle" /tmp/ui.html || { echo "FAIL: feedback layer marker missing: $needle"; exit 1; }
 done
 python3 - <<'PYINNER'
 import re
