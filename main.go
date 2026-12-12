@@ -172,6 +172,11 @@ func main() {
 	}
 	notifier.SetActionsStateDir(actionsDir)
 
+	// Feedback loop state (feedback.jsonl + proposals.json) lives next
+	// to the action secret and is likewise excluded from backups:
+	// restoring must not resurrect old verdicts or dismissed proposals.
+	notifier.SetFeedbackStateDir(actionsDir)
+
 	// Load control switches (switches.json next to the config file). The
 	// store is the single source of truth for the global, per-camera and
 	// custom switches; a missing file starts with the global switch ON.

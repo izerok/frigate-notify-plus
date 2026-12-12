@@ -81,6 +81,19 @@ OpenAPI spec available at `:8000/openapi.json` or `:8000/openapi.yaml`.
  - (GET) `/api/v1/actions/status`
      - Callback-address configuration and per-channel button availability/limitations
 
+### Feedback & noise (v0.4.0)
+
+ - (POST) `/api/v1/feedback`
+     - Mark one review from the console: `{review_id, verdict}` with verdict `useful`, `false_alarm`, or empty to revoke; independent of ack
+ - (GET) `/api/v1/feedback/noise?window=14d`
+     - Noise report over a trailing window (`Nd` or a Go duration, 1-90 days; default `alerts.feedback.window_days`): sent/marked/useful/false-alarm with marking coverage, by camera x label, camera x zone and hour of day
+ - (GET) `/api/v1/feedback/proposals`
+     - Deterministic rule proposals recomputed from current data, each with evidence counts and either an expressible config patch or a report-only rationale. Suggestions only — nothing applies without approval
+ - (POST) `/api/v1/feedback/proposals/{id}/approve`
+     - Human-approved application: recompute-validate the proposal still holds (409 when stale), validate the patched config, take a state backup, reload, verify, roll back wholesale on failure. Report-only proposals are refused (422)
+ - (POST) `/api/v1/feedback/proposals/{id}/dismiss`
+     - Dismiss one proposal for 30 days
+
 ### Backups (v0.3.0)
 
  - (POST) `/api/v1/backups/{name}/rehearse` and (POST) `/api/v1/backups/rehearse`

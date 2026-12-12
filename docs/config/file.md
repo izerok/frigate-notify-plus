@@ -457,8 +457,11 @@ this review — stops GenAI escalation, cancels a pending
 `send_after_genai` hold, syncs the Bark/ntfy copies, and is recorded
 in the delivery ledger), **snooze** (30 minutes), **silence** (1
 hour), **silence_morning** (until 07:00), **silence_all** (everything,
-1 hour) and **restore**. Silence actions land on the timed-mute
-layer, never on the control switches.
+1 hour), **restore**, and the feedback verdicts **useful** /
+**false_alarm** (quality judgements for the noise report, independent
+of ack; see [Feedback](#feedback-noise-report-and-proposals)).
+Silence actions land on the timed-mute layer, never on the control
+switches.
 
 - **callback_base_url** (Optional)
     - Env: `FN_ALERTS__ACTIONS__CALLBACK_BASE_URL`
@@ -508,6 +511,55 @@ alerts:
       action_buttons: [ack, snooze, silence]
 ```
 
+
+### Feedback (noise report and proposals)
+
+Mark notifications **useful** or **false_alarm** (Telegram
+`fn1:u:` / `fn1:f:` buttons, ntfy/Gotify signed callback buttons, or
+the console ledger row) and the console's Feedback & noise page
+aggregates them by camera x label, camera x zone and hour of day —
+always with the marking coverage next to the false-alarm rate, so a
+rate from three marks cannot read as a conclusion. A deterministic
+proposal engine (no ML) suggests rule changes in five families:
+quiet-channel routing for a noisy camera x label, a `max_threat=0`
+variant when threat stayed Normal/unknown, single-zone false-alarm
+concentration, raising a camera cooldown, and useful-but-suppressed
+reviews. **Proposals are never applied automatically**: approving one
+recomputes and revalidates it server-side, backs up state, reloads,
+verifies, and rolls back wholesale on failure. Fixes the config model
+cannot express (routing zones are an allow-list; there is no
+"everywhere except") degrade to report text with no patch. Dismissing
+hides a proposal for 30 days.
+
+The useful/false-alarm buttons appear only where a profile explicitly
+selects them in `action_buttons` — default button sets are unchanged.
+Marks append to `feedback.jsonl` with a dimension snapshot (camera,
+labels, zones, threat) and are kept 180 days; `feedback.jsonl` and
+`proposals.json` are event/audit logs and are **not** part of state
+backups, so a dismissed proposal may reappear after a restore.
+
+- **enabled** (Optional, default `true`)
+    - Env: `FN_ALERTS__FEEDBACK__ENABLED`
+    - Record marks and build the report. Off stops recording and
+      hides proposals; existing marks stay on disk.
+- **min_samples** (Optional, default `5`, 1-100)
+    - Env: `FN_ALERTS__FEEDBACK__MIN_SAMPLES`
+    - Minimum marked notifications before a proposal may fire.
+- **window_days** (Optional, default `14`, 7-90)
+    - Env: `FN_ALERTS__FEEDBACK__WINDOW_DAYS`
+    - Trailing window for the noise report and proposals.
+
+```yaml title="Config File Snippet"
+alerts:
+  feedback:
+    enabled: true
+    min_samples: 5
+    window_days: 14
+  telegram:
+    - enabled: true
+      buttons_enabled: true
+      action_buttons: [ack, useful, false_alarm, silence]
+```
 
 ### Quiet Hours
 

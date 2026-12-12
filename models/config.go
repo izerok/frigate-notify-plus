@@ -79,7 +79,8 @@ type Alerts struct {
 	SMTP         []SMTP         `koanf:"smtp" yaml:"smtp,omitempty" json:"smtp,omitempty" doc:"SMTP notification settings"`
 	Telegram     []Telegram     `koanf:"telegram" yaml:"telegram,omitempty" json:"telegram,omitempty" doc:"Telegram notification settings"`
 	Webhook      []Webhook      `koanf:"webhook" yaml:"webhook,omitempty" json:"webhook,omitempty" doc:"Webhook notification settings"`
-	Actions      ActionsConfig  `koanf:"actions" yaml:"actions,omitempty" json:"actions,omitempty" doc:"Notification action buttons (acknowledge / snooze / silence) and the callback address phones use to reach this console"`
+	Actions      ActionsConfig  `koanf:"actions" yaml:"actions,omitempty" json:"actions,omitempty" doc:"Notification action buttons (acknowledge / snooze / silence / useful / false alarm) and the callback address phones use to reach this console"`
+	Feedback     FeedbackConfig `koanf:"feedback" yaml:"feedback,omitempty" json:"feedback,omitempty" doc:"Feedback loop: useful/false-alarm marking, the noise report and human-approved rule proposals (never applied automatically)"`
 	Routing      Routing        `koanf:"routing" yaml:"routing,omitempty" json:"routing,omitempty" doc:"Routing rules that narrow an alert to selected providers; with no rules, or no matching rule, every eligible provider receives the alert"`
 	Controls     ControlsConfig `koanf:"controls" yaml:"controls,omitempty" json:"controls,omitempty" doc:"Control-switch transports: generic MQTT publishing and the built-in HomeKit bridge"`
 }
@@ -116,7 +117,32 @@ const (
 	ActionSilenceMorning = "silence_morning"
 	ActionSilenceAll     = "silence_all"
 	ActionRestore        = "restore"
+	// Feedback verdicts (v0.4.0 WS-B): quality judgements, independent
+	// of ack (ack = handled, useful/false_alarm = was it worth sending).
+	ActionUseful     = "useful"
+	ActionFalseAlarm = "false_alarm"
 )
+
+// FeedbackConfig holds the feedback-loop settings (v0.4.0 WS-B).
+// Pointer fields (see models/pointers.go): nil means absent and reads
+// as the documented default; Validate normalizes nil to the default.
+// Enabled only gates recording + the report: the useful/false-alarm
+// buttons still appear solely on profiles that explicitly select them
+// in action_buttons, so turning this on changes no notification.
+type FeedbackConfig struct {
+	Enabled    *bool `koanf:"enabled" yaml:"enabled,omitempty" json:"enabled,omitempty" doc:"Record useful/false-alarm feedback and build the noise report with rule proposals (proposals are never applied without human approval)" default:"true"`
+	MinSamples *int  `koanf:"min_samples" yaml:"min_samples,omitempty" json:"min_samples,omitempty" doc:"Minimum marked notifications before a noise proposal may fire (1-100)" minimum:"1" maximum:"100" default:"5"`
+	WindowDays *int  `koanf:"window_days" yaml:"window_days,omitempty" json:"window_days,omitempty" doc:"Trailing window in days for the noise report and proposals (7-90)" minimum:"7" maximum:"90" default:"14"`
+}
+
+// FeedbackEnabled reports whether feedback recording/reporting is on.
+func (f FeedbackConfig) FeedbackEnabled() bool { return DerefBool(f.Enabled, true) }
+
+// FeedbackMinSamples reports the proposal sample floor.
+func (f FeedbackConfig) FeedbackMinSamples() int { return DerefInt(f.MinSamples, 5) }
+
+// FeedbackWindowDays reports the noise/proposal window in days.
+func (f FeedbackConfig) FeedbackWindowDays() int { return DerefInt(f.WindowDays, 14) }
 
 // MQTTEnabled reports whether switch state is published to MQTT.
 func (c ControlsConfig) MQTTEnabled() bool { return DerefBool(c.MqttEnabled, true) }
@@ -461,7 +487,7 @@ type Gotify struct {
 	// ActionsEnabled attaches client::action buttons. They render only
 	// in the Gotify web UI >= 3.2.0; the Android app does not show them.
 	ActionsEnabled *bool    `koanf:"actions_enabled" yaml:"actions_enabled,omitempty" json:"actions_enabled,omitempty" doc:"Attach action buttons (acknowledge / silence). Visible only in the Gotify web UI >= 3.2.0, not in the Android app; needs alerts.actions.callback_base_url reachable from the browser."`
-	ActionButtons  []string `koanf:"action_buttons" yaml:"action_buttons,omitempty" json:"action_buttons,omitempty" doc:"Which action buttons to attach (ack, snooze, silence, silence_morning, silence_all, restore; at most 3). Empty means ack + silence + silence_morning."`
+	ActionButtons  []string `koanf:"action_buttons" yaml:"action_buttons,omitempty" json:"action_buttons,omitempty" doc:"Which action buttons to attach (ack, snooze, silence, silence_morning, silence_all, restore, useful, false_alarm; at most 3). Empty means ack + silence + silence_morning."`
 	Proxy          string   `koanf:"proxy" yaml:"proxy,omitempty" json:"proxy,omitempty" doc:"Per-profile proxy override: empty follows alerts.general.proxy, 'direct' forces a direct connection, or a proxy URL of its own."`
 }
 
@@ -493,7 +519,7 @@ type Ntfy struct {
 	// ActionsEnabled attaches up to 3 http action buttons, executed by
 	// the phone against alerts.actions.callback_base_url.
 	ActionsEnabled *bool               `koanf:"actions_enabled" yaml:"actions_enabled,omitempty" json:"actions_enabled,omitempty" doc:"Attach action buttons (acknowledge / silence) executed by the phone; needs alerts.actions.callback_base_url reachable from the phone (same LAN, VPN, or public HTTPS reverse proxy)."`
-	ActionButtons  []string            `koanf:"action_buttons" yaml:"action_buttons,omitempty" json:"action_buttons,omitempty" doc:"Which action buttons to attach (ack, snooze, silence, silence_morning, silence_all, restore; at most 3). Empty means ack + silence + silence_morning."`
+	ActionButtons  []string            `koanf:"action_buttons" yaml:"action_buttons,omitempty" json:"action_buttons,omitempty" doc:"Which action buttons to attach (ack, snooze, silence, silence_morning, silence_all, restore, useful, false_alarm; at most 3). Empty means ack + silence + silence_morning."`
 	Insecure       bool                `koanf:"ignoressl" yaml:"ignoressl,omitempty" json:"ignoressl,omitempty" doc:"Ignore TLS/SSL errors" default:"false"`
 	Headers        []map[string]string `koanf:"headers" yaml:"headers,omitempty" json:"headers,omitempty" doc:"HTTP headers to include with Ntfy notifications"`
 	Proxy          string              `koanf:"proxy" yaml:"proxy,omitempty" json:"proxy,omitempty" doc:"Per-profile proxy override: empty follows alerts.general.proxy, 'direct' forces a direct connection, or a proxy URL of its own."`
@@ -551,7 +577,7 @@ type Telegram struct {
 	ClipTranscodeTimeout     int      `koanf:"clip_transcode_timeout" yaml:"clip_transcode_timeout,omitempty" json:"clip_transcode_timeout,omitempty" doc:"Seconds to wait for ffmpeg before giving up on the clip" default:"120"`
 	ClipTranscodeVAAPIDevice string   `koanf:"clip_transcode_vaapi_device" yaml:"clip_transcode_vaapi_device,omitempty" json:"clip_transcode_vaapi_device,omitempty" doc:"VAAPI render device (e.g. /dev/dri/renderD128) to transcode on the GPU, falling back to software if it fails" default:""`
 	Proxy                    string   `koanf:"proxy" yaml:"proxy,omitempty" json:"proxy,omitempty" doc:"Per-profile proxy override: empty follows alerts.general.proxy, 'direct' forces a direct connection, or a proxy URL of its own."`
-	ActionButtons            []string `koanf:"action_buttons" yaml:"action_buttons,omitempty" json:"action_buttons,omitempty" doc:"Which action buttons to attach when buttons_enabled is on (ack, snooze, silence, silence_morning, silence_all, restore; at most 4). Empty keeps the classic silence / silence-until-morning / silence-all set."`
+	ActionButtons            []string `koanf:"action_buttons" yaml:"action_buttons,omitempty" json:"action_buttons,omitempty" doc:"Which action buttons to attach when buttons_enabled is on (ack, snooze, silence, silence_morning, silence_all, restore, useful, false_alarm; at most 4). Empty keeps the classic silence / silence-until-morning / silence-all set."`
 	ButtonsEnabled           bool     `koanf:"buttons_enabled" yaml:"buttons_enabled,omitempty" json:"buttons_enabled,omitempty" doc:"Attach inline silence buttons to notifications and receive button taps via getUpdates long polling. Enabling this takes over ALL updates for this bot token: the same bot cannot be used for updates anywhere else (Home Assistant, scripts, a webhook). Use a dedicated bot." default:"false"`
 }
 

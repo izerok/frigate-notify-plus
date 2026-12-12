@@ -159,6 +159,59 @@ func Registerv1Routes(api huma.API) {
 		Tags:        []string{"Status"},
 	}, GetHistory)
 
+	// POST /feedback
+	huma.Register(api, huma.Operation{
+		OperationID:   "post-feedback",
+		Method:        http.MethodPost,
+		Path:          V1_PREFIX + "/feedback",
+		Summary:       V1_PREFIX + "/feedback",
+		Description:   "Mark one review useful / false_alarm from the console (empty verdict revokes); independent of ack",
+		Tags:          []string{"Control"},
+		DefaultStatus: http.StatusOK,
+	}, PostFeedback)
+
+	// GET /feedback/noise
+	huma.Register(api, huma.Operation{
+		OperationID: "get-feedback-noise",
+		Method:      http.MethodGet,
+		Path:        V1_PREFIX + "/feedback/noise",
+		Summary:     V1_PREFIX + "/feedback/noise",
+		Description: "Noise report over a trailing window: sent/marked/false-alarm by camera x label, camera x zone and hour, with marking coverage",
+		Tags:        []string{"Status"},
+	}, GetFeedbackNoise)
+
+	// GET /feedback/proposals
+	huma.Register(api, huma.Operation{
+		OperationID: "get-feedback-proposals",
+		Method:      http.MethodGet,
+		Path:        V1_PREFIX + "/feedback/proposals",
+		Summary:     V1_PREFIX + "/feedback/proposals",
+		Description: "Deterministic rule proposals from the noise report (suggestions only; never applied without human approval)",
+		Tags:        []string{"Status"},
+	}, GetFeedbackProposals)
+
+	// POST /feedback/proposals/{id}/approve
+	huma.Register(api, huma.Operation{
+		OperationID:   "post-feedback-proposal-approve",
+		Method:        http.MethodPost,
+		Path:          V1_PREFIX + "/feedback/proposals/{id}/approve",
+		Summary:       V1_PREFIX + "/feedback/proposals/{id}/approve",
+		Description:   "Human-approved proposal application: recompute-validate, back up, reload, verify, roll back on failure",
+		Tags:          []string{"Control"},
+		DefaultStatus: http.StatusOK,
+	}, PostProposalApprove)
+
+	// POST /feedback/proposals/{id}/dismiss
+	huma.Register(api, huma.Operation{
+		OperationID:   "post-feedback-proposal-dismiss",
+		Method:        http.MethodPost,
+		Path:          V1_PREFIX + "/feedback/proposals/{id}/dismiss",
+		Summary:       V1_PREFIX + "/feedback/proposals/{id}/dismiss",
+		Description:   "Dismiss one proposal for 30 days",
+		Tags:          []string{"Control"},
+		DefaultStatus: http.StatusOK,
+	}, PostProposalDismiss)
+
 	// GET /ledger/summary
 	huma.Register(api, huma.Operation{
 		OperationID: "get-ledger-summary",

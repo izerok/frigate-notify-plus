@@ -23,7 +23,8 @@ import (
 // Unified notification actions (v0.3.0 WS-B).
 //
 // One action model behind every channel's buttons: acknowledge a review,
-// snooze/silence a camera, silence everything, restore. Telegram renders
+// snooze/silence a camera, silence everything, restore, and (v0.4.0
+// WS-B) mark a review useful / false_alarm for the feedback loop. Telegram renders
 // it as an inline keyboard (fn1: callback_data, taps arrive by outbound
 // long polling); ntfy and Gotify render it as http action buttons the
 // phone/browser executes against POST /api/v1/actions/callback, carrying
@@ -55,6 +56,8 @@ const (
 	ActionSilenceMorning = models.ActionSilenceMorning
 	ActionSilenceAll     = models.ActionSilenceAll
 	ActionRestore        = models.ActionRestore
+	ActionUseful         = models.ActionUseful
+	ActionFalseAlarm     = models.ActionFalseAlarm
 )
 
 // DefaultActionButtons is the ntfy/Gotify button set when a profile does
@@ -90,6 +93,7 @@ type ActionResult struct {
 	Camera     string     `json:"camera,omitempty"`
 	ReviewID   string     `json:"review_id,omitempty"`
 	Acked      bool       `json:"acked,omitempty"`
+	Feedback   string     `json:"feedback,omitempty"`
 	MutedUntil *time.Time `json:"muted_until,omitempty"`
 	Already    bool       `json:"already,omitempty"`
 	State      string     `json:"state"`
@@ -97,7 +101,7 @@ type ActionResult struct {
 
 func validActionKind(kind string) bool {
 	switch kind {
-	case ActionAck, ActionSnooze, ActionSilence, ActionSilenceMorning, ActionSilenceAll, ActionRestore:
+	case ActionAck, ActionSnooze, ActionSilence, ActionSilenceMorning, ActionSilenceAll, ActionRestore, ActionUseful, ActionFalseAlarm:
 		return true
 	}
 	return false
@@ -123,6 +127,23 @@ func actionButtonsFor(configured, defaults []string, max int) []string {
 		if len(out) >= max {
 			break
 		}
+	}
+	return out
+}
+
+// dropDisabledFeedbackKinds removes useful/false_alarm from a button
+// set while the feedback loop is disabled, so a profile that selected
+// them stops rendering dead buttons. Default sets never contain them.
+func dropDisabledFeedbackKinds(kinds []string) []string {
+	if FeedbackEnabled() {
+		return kinds
+	}
+	out := kinds[:0:0]
+	for _, kind := range kinds {
+		if kind == ActionUseful || kind == ActionFalseAlarm {
+			continue
+		}
+		out = append(out, kind)
 	}
 	return out
 }
@@ -427,6 +448,12 @@ func currentActionState(a Action) ActionResult {
 		res.Acked = true
 		res.State = "acked"
 	}
+	if rec, ok := FeedbackFor(a.ReviewID); ok {
+		res.Feedback = rec.Verdict
+		if a.Kind == ActionUseful || a.Kind == ActionFalseAlarm {
+			res.State = rec.Verdict
+		}
+	}
 	if muted, until := GlobalMuted(); muted {
 		res.MutedUntil = &until
 		res.State = "muted_global"
@@ -449,6 +476,23 @@ func ApplyAction(a Action, via string) (ActionResult, error) {
 	}
 	now := actionNowFunc()
 	res := ActionResult{Kind: a.Kind, Camera: a.Camera, ReviewID: a.ReviewID, State: "ok"}
+
+	// Feedback verdicts record through MarkFeedback (snapshot +
+	// feedback.jsonl + ledger write-back + its own kind=action entry),
+	// independent of ack: marking never acks or mutes anything.
+	if a.Kind == ActionUseful || a.Kind == ActionFalseAlarm {
+		rec, already, err := MarkFeedback(a.ReviewID, a.Kind, via, a.Camera)
+		if err != nil {
+			return ActionResult{}, err
+		}
+		res.Feedback = rec.Verdict
+		res.State = rec.Verdict
+		res.Already = already
+		if res.Camera == "" {
+			res.Camera = rec.Camera
+		}
+		return res, nil
+	}
 
 	switch a.Kind {
 	case ActionAck:
@@ -643,6 +687,10 @@ func actionLabel(kind string) string {
 		return "全部静默 1 小时"
 	case ActionRestore:
 		return "恢复通知"
+	case ActionUseful:
+		return "有用"
+	case ActionFalseAlarm:
+		return "误报"
 	}
 	return kind
 }

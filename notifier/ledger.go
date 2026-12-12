@@ -166,6 +166,7 @@ func baseEntry(event models.Event) HistoryEntry {
 		ReviewID:      event.Extra.ReviewID,
 		Camera:        event.Camera,
 		Labels:        labelsOf(event),
+		Zones:         eventZones(event),
 		GenAITitle:    event.Extra.GenAITitle,
 		GenAISummary:  event.Extra.GenAISummary,
 		GenAIThreat:   event.Extra.GenAIThreatLevel,

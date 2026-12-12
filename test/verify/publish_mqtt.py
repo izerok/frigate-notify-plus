@@ -74,6 +74,18 @@ elif which in ("new2", "new3", "new4", "new5"):
     review["data"] = dict(REVIEW["data"])
     review["data"]["detections"] = [f"evt-verify-{n}"]
     client.publish("frigate/reviews", json.dumps({"type": "new", "after": review}))
+elif which == "feedback":
+    # Twelve fresh front_door/person reviews for the feedback phase:
+    # enough sent volume for a proposal (sent >= 10) once 9 are marked
+    # false_alarm through the console API.
+    for i in range(12):
+        review = dict(REVIEW)
+        review["id"] = f"rev-fb-{i}"
+        review["data"] = dict(REVIEW["data"])
+        review["data"]["detections"] = [f"evt-fb-{i}"]
+        review["data"]["zones"] = ["porch"]
+        client.publish("frigate/reviews", json.dumps({"type": "new", "after": review}))
+        time.sleep(0.3)
 elif which == "new":
     client.publish("frigate/reviews", json.dumps({"type": "new", "after": REVIEW}))
 elif which == "genai":
