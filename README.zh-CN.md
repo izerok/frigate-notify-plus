@@ -29,6 +29,10 @@
 | 路由说不出「低威胁只发安静渠道」 | 威胁区间（`min_threat`/`max_threat`，威胁未知不命中带上限的规则）、规则启停、严格 `no_match: none`、Frigate 语义触发器按名/分数路由 |
 | 恢复备份像开盲盒 | 先预演再恢复（完整性、离线配置校验、差异与拦截项，不触碰现状态）；另有脱敏导出供分享排查，脱敏包不能恢复 |
 | 不知道有新版本 | 控制台更新横幅（每 6 小时查一次 GitHub 发布、永不自动更新、可关）+ 可选 Prometheus `/metrics`（默认关） |
+| 每日摘要只会复述事件 | 摘要 2.0：定时 GenAI 摘要合并投递账本叙事（发了几条、抑制几条及主因、确认数、渠道失败），回退链 chat → summarize → 统计 → 事件列表且标注来源，发送前可预览 |
+| 相机太吵、调参没依据 | 通知可标「有用 / 误报」（Telegram/ntfy/Gotify 按钮或控制台），出带标记覆盖率的噪音报告与确定性规则建议——**永不静默自动调参**，逐条人工批准，带备份与回滚 |
+| 「昨晚为什么这么多通知」 | 问通知：结构化账本查询给事实卡与依据条目，可选手动触发 GenAI 回答（只依据这些条目、明确标注来源） |
+| Frigate profile 没 HA 没法定时 | 控制台 profile 卡（当前状态、经 MQTT 切换/停用、无需 Frigate 管理员会话），场景可绑定 profile、场景定时即 profile 定时；状态分类与音频（烟雾报警、玻璃破碎…）规则作信号通知，人脸/车牌/对象分类回写账本条目 |
 
 ## 安装
 
@@ -38,8 +42,8 @@
 docker run -d --name frigate-notify-plus --network host \
   -v /srv/frigate-notify-plus:/data \
   -e TZ=Asia/Shanghai \
-  ghcr.io/izerok/frigate-notify-plus:v0.3.0
-# Docker Hub: zerozzcc/frigate-notify-plus:v0.3.0
+  ghcr.io/izerok/frigate-notify-plus:v0.4.0
+# Docker Hub: zerozzcc/frigate-notify-plus:v0.4.0
 ```
 
 打开 `http://<主机>:8000` 跟首次引导走三步。全部状态在挂载的 `/data` 里，升级换镜像 tag 即可。Compose 与离线 tar 包见[安装文档](docs/install.md)。

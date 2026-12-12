@@ -82,4 +82,42 @@ func TestProductionRouteTableRegisters(t *testing.T) {
 	if w := serve(http.MethodGet, "/metrics", ""); w.Code != http.StatusNotFound {
 		t.Errorf("GET /metrics (default off): HTTP %d, want 404 (%s)", w.Code, w.Body.String())
 	}
+	// v0.4.0 endpoints (WS-A..D): same probe discipline — each call
+	// proves the pattern matched its handler (handler-level status),
+	// not the UI catch-all. Bodies are chosen to fail validation
+	// before any side effect (no GenAI call, no MQTT publish, no
+	// config change).
+	if w := serve(http.MethodPost, "/api/v1/digest/preview", `{"index":99}`); w.Code != http.StatusUnprocessableEntity {
+		t.Errorf("POST /api/v1/digest/preview index=99: HTTP %d, want 422 (%s)", w.Code, w.Body.String())
+	}
+	if w := serve(http.MethodPost, "/api/v1/feedback", `{"review_id":"","verdict":"useful"}`); w.Code != http.StatusUnprocessableEntity {
+		t.Errorf("POST /api/v1/feedback empty review: HTTP %d, want 422 (%s)", w.Code, w.Body.String())
+	}
+	if w := serve(http.MethodGet, "/api/v1/feedback/noise", ""); w.Code != http.StatusOK {
+		t.Errorf("GET /api/v1/feedback/noise: HTTP %d, want 200 (%s)", w.Code, w.Body.String())
+	}
+	if w := serve(http.MethodGet, "/api/v1/feedback/noise?window=999d", ""); w.Code != http.StatusUnprocessableEntity {
+		t.Errorf("GET /api/v1/feedback/noise?window=999d: HTTP %d, want 422 (%s)", w.Code, w.Body.String())
+	}
+	if w := serve(http.MethodGet, "/api/v1/feedback/proposals", ""); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"proposals"`) {
+		t.Errorf("GET /api/v1/feedback/proposals: HTTP %d, want 200 with proposals (%s)", w.Code, w.Body.String())
+	}
+	// Unknown proposal ids are refused as stale (409), never applied.
+	if w := serve(http.MethodPost, "/api/v1/feedback/proposals/nope/approve", ""); w.Code != http.StatusConflict {
+		t.Errorf("POST /api/v1/feedback/proposals/nope/approve: HTTP %d, want 409 (%s)", w.Code, w.Body.String())
+	}
+	if w := serve(http.MethodPost, "/api/v1/feedback/proposals/nope/dismiss", ""); w.Code != http.StatusConflict {
+		t.Errorf("POST /api/v1/feedback/proposals/nope/dismiss: HTTP %d, want 409 (%s)", w.Code, w.Body.String())
+	}
+	// Structured ask with no filters is deterministic and GenAI-free.
+	if w := serve(http.MethodPost, "/api/v1/ask", `{"filters":{}}`); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"structured"`) {
+		t.Errorf("POST /api/v1/ask structured: HTTP %d, want 200 structured (%s)", w.Code, w.Body.String())
+	}
+	if w := serve(http.MethodGet, "/api/v1/frigate/profiles", ""); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"source"`) {
+		t.Errorf("GET /api/v1/frigate/profiles: HTTP %d, want 200 with source (%s)", w.Code, w.Body.String())
+	}
+	// Invalid profile name fails validation before any MQTT publish.
+	if w := serve(http.MethodPost, "/api/v1/frigate/profile", `{"name":"bad/name"}`); w.Code != http.StatusUnprocessableEntity {
+		t.Errorf("POST /api/v1/frigate/profile bad name: HTTP %d, want 422 (%s)", w.Code, w.Body.String())
+	}
 }
