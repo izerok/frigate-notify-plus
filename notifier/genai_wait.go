@@ -59,6 +59,9 @@ type heldAlert struct {
 	Events   []models.Event  `json:"events"`
 	Senders  []heldSenderKey `json:"senders"`
 	Deadline time.Time       `json:"deadline"`
+	// LedgerID is the held ledger entry this hold was recorded as; the
+	// release/timeout/drop entry links back to it as its parent.
+	LedgerID string `json:"ledger_id,omitempty"`
 
 	timer *time.Timer `json:"-"`
 }
@@ -157,7 +160,7 @@ func armHeldTimer(h *heldAlert, d time.Duration) {
 // GenAI update arrives or the wait bound expires. A second alert for the
 // same review merges its sender keys into the existing hold (the first
 // alert's events and deadline stand).
-func registerHeld(events []models.Event, senders []alertSender) {
+func registerHeld(events []models.Event, senders []alertSender, ledgerID string) {
 	reviewID := events[0].Extra.ReviewID
 	timeout := time.Duration(config.ConfigData.Alerts.General.GenAI.GenAIWaitTimeout()) * time.Second
 
@@ -168,6 +171,7 @@ func registerHeld(events []models.Event, senders []alertSender) {
 			ReviewID: reviewID,
 			Events:   events,
 			Deadline: heldNowFn().Add(timeout),
+			LedgerID: ledgerID,
 		}
 		heldByID[reviewID] = h
 	}
@@ -252,7 +256,8 @@ func expireHeld(reviewID string) {
 // dispatchHeld sends a claimed hold. genaiEvents non-nil is the release
 // path (the GenAI-enriched detections); nil is the timeout fallback
 // (the original detections). Switches and timed mutes are re-checked so
-// silencing during the wait suppresses the send.
+// silencing during the wait suppresses the send. Every outcome is
+// recorded in the ledger, linked to the held entry.
 func dispatchHeld(h *heldAlert, genaiEvents []models.Event, phase string) {
 	events := genaiEvents
 	if events == nil {
@@ -262,6 +267,19 @@ func dispatchHeld(h *heldAlert, genaiEvents []models.Event, phase string) {
 		return
 	}
 	lead := events[0]
+	parentID := h.LedgerID
+	if parentID == "" {
+		parentID = latestEntryID(h.ReviewID, KindHeld)
+	}
+	drop := func(names []string, reason string, args map[string]string) {
+		entry := heldEntry(lead, names, "dropped")
+		entry.ParentID = parentID
+		entry.ReasonCode = reason
+		entry.ReasonArgs = args
+		entry.Result = resultForDecision(DecisionSuppressed, reason)
+		entry.Gates = []GateOutcome{{Gate: "genai_hold", Outcome: GateDrop, Detail: reason}}
+		prependHistory(entry)
+	}
 
 	// Resolve sender profiles from the live config. allAlertSenders
 	// already applies the channel-switch gate; a profile deleted or
@@ -271,35 +289,44 @@ func dispatchHeld(h *heldAlert, genaiEvents []models.Event, phase string) {
 		want[k] = true
 	}
 	var senders []alertSender
-	for _, s := range allAlertSenders() {
-		if want[heldSenderKey{Name: s.name, Index: s.index}] {
-			senders = append(senders, s)
+	for _, sender := range allAlertSenders() {
+		if want[heldSenderKey{Name: sender.name, Index: sender.index}] {
+			senders = append(senders, sender)
 		}
 	}
 	names := senderNames(senders)
 	if len(senders) == 0 {
-		log.Info().Str("review_id", h.ReviewID).Msg("Held notification dropped - no held profile resolves anymore")
-		RecordHeldHistory(lead, names, "dropped")
+		log.Info().Str("review_id", h.ReviewID).Str("reason_code", ReasonChannelSwitchOff).Msg("Held notification dropped - no held profile resolves anymore")
+		drop(names, ReasonChannelSwitchOff, nil)
 		return
 	}
 
-	if !controls.GlobalEnabled() || !controls.CameraEnabled(lead.Camera) || !controls.InstantEnabled() {
-		log.Info().Str("review_id", h.ReviewID).Msg("Held notification dropped - control switch off at send time")
-		RecordHeldHistory(lead, names, "dropped")
+	if !controls.GlobalEnabled() {
+		log.Info().Str("review_id", h.ReviewID).Str("reason_code", ReasonGlobalSwitchOff).Msg("Held notification dropped - global switch off at send time")
+		drop(names, ReasonGlobalSwitchOff, nil)
 		return
 	}
-	if muted, _ := GlobalMuted(); muted {
-		log.Info().Str("review_id", h.ReviewID).Msg("Held notification dropped - global timed mute at send time")
-		RecordHeldHistory(lead, names, "dropped")
+	if !controls.CameraEnabled(lead.Camera) {
+		log.Info().Str("review_id", h.ReviewID).Str("reason_code", ReasonCameraSwitchOff).Msg("Held notification dropped - camera switch off at send time")
+		drop(names, ReasonCameraSwitchOff, nil)
 		return
 	}
-	if muted, _ := IsMuted(lead.Camera); muted {
-		log.Info().Str("review_id", h.ReviewID).Str("camera", lead.Camera).Msg("Held notification dropped - camera muted at send time")
-		RecordHeldHistory(lead, names, "dropped")
+	if !controls.InstantEnabled() {
+		log.Info().Str("review_id", h.ReviewID).Str("reason_code", ReasonInstantSwitchOff).Msg("Held notification dropped - instant switch off at send time")
+		drop(names, ReasonInstantSwitchOff, nil)
+		return
+	}
+	if muted, until := GlobalMuted(); muted {
+		log.Info().Str("review_id", h.ReviewID).Str("reason_code", ReasonMutedGlobal).Msg("Held notification dropped - global timed mute at send time")
+		drop(names, ReasonMutedGlobal, map[string]string{"muted_until": until.Format(time.RFC3339)})
+		return
+	}
+	if muted, until := IsMuted(lead.Camera); muted {
+		log.Info().Str("review_id", h.ReviewID).Str("camera", lead.Camera).Str("reason_code", ReasonMutedCamera).Msg("Held notification dropped - camera muted at send time")
+		drop(names, ReasonMutedCamera, map[string]string{"muted_until": until.Format(time.RFC3339)})
 		return
 	}
 
-	RecordHeldHistory(lead, names, phase)
 	config.Internal.Status.LastNotification = time.Now()
 
 	var snapshot io.Reader
@@ -316,7 +343,12 @@ func dispatchHeld(h *heldAlert, genaiEvents []models.Event, phase string) {
 	} else {
 		event.HasSnapshot = false
 	}
-	for _, sender := range senders {
-		go sender.send(event, snap)
+	results := deliverToSenders(senders, event, snap)
+	entry := heldEntry(lead, names, phase)
+	entry.ParentID = parentID
+	entry.Gates = []GateOutcome{
+		{Gate: "genai_hold", Outcome: GatePass, Detail: phase},
+		{Gate: "delivery", Outcome: deliveryGateOutcome(results), Detail: deliveryDetail(results)},
 	}
+	recordDispatch(entry, results)
 }

@@ -35,9 +35,8 @@ type gotifyPayload struct {
 }
 
 // SendGotifyPush forwards alert messages to Gotify push notification server
-func SendGotifyPush(event models.Event, provider notifMeta) {
+func SendGotifyPush(event models.Event, provider notifMeta) DeliveryResult {
 	profile := config.ConfigData.Alerts.Gotify[provider.index]
-	status := &config.Internal.Status.Notifications.Gotify[provider.index]
 
 	snapshotURL := buildSnapshotURL(event).String()
 	snapshotURL = strings.ReplaceAll(snapshotURL, config.ConfigData.Frigate.Server, config.ConfigData.Frigate.PublicURL)
@@ -75,8 +74,7 @@ func SendGotifyPush(event models.Event, provider notifMeta) {
 			Err(err).
 			Int("provider_id", provider.index).
 			Msg("Unable to send alert")
-		status.NotifFailure(err.Error())
-		return
+		return deliveryFailure(err.Error())
 	}
 
 	gotifyURL := fmt.Sprintf("%s/message?token=%s&", profile.Server, profile.Token)
@@ -90,8 +88,7 @@ func SendGotifyPush(event models.Event, provider notifMeta) {
 			Err(err).
 			Int("provider_id", provider.index).
 			Msg("Unable to send alert")
-		status.NotifFailure(err.Error())
-		return
+		return deliveryFailure(err.Error())
 	}
 	// Check for errors:
 	if strings.Contains(string(response), "error") {
@@ -102,13 +99,12 @@ func SendGotifyPush(event models.Event, provider notifMeta) {
 			Str("provider", "Gotify").
 			Int("provider_id", provider.index).
 			Msgf("Unable to send alert: %v - %v", errorMessage.Error, errorMessage.ErrorDescription)
-		status.NotifFailure(errorMessage.ErrorDescription)
-		return
+		return deliveryFailure(errorMessage.ErrorDescription)
 	}
 	log.Info().
 		Str("event_id", event.ID).
 		Str("provider", "Gotify").
 		Int("provider_id", provider.index).
 		Msg("Alert sent")
-	status.NotifSuccess()
+	return deliverySuccess()
 }

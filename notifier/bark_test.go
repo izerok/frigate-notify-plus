@@ -68,19 +68,19 @@ func TestSendBarkPayload(t *testing.T) {
 		Group:     "frigate",
 		Level:     "timeSensitive",
 	}
-	got, status := setupBark(t, profile, http.StatusOK, `{"code":200,"message":"success","timestamp":1700000000}`)
+	got, _ := setupBark(t, profile, http.StatusOK, `{"code":200,"message":"success","timestamp":1700000000}`)
 	event := models.Event{ID: "evt1", Camera: "front_door", Label: "person"}
 	event.Extra.GenAITitle = "有人在门口"
 	event.Extra.GenAISummary = "门口站着一个人。"
 	event.Extra.GenAIThreatLevel = "Suspicious"
 
-	SendBark(event, notifMeta{name: "bark", index: 0})
+	result := SendBark(event, notifMeta{name: "bark", index: 0})
 
 	if got.path != "/devicekey123" {
 		t.Errorf("path = %q, want /devicekey123", got.path)
 	}
-	if status.Sent != 1 || status.Failed != 0 {
-		t.Errorf("status sent=%d failed=%d, want 1/0", status.Sent, status.Failed)
+	if !result.OK {
+		t.Errorf("delivery result = %+v, want success", result)
 	}
 	var payload struct {
 		Title string `json:"title"`
@@ -116,12 +116,12 @@ func TestSendBarkPayload(t *testing.T) {
 // TestSendBarkEmptyOptionals checks an all-default profile sends only
 // title/body, with no badge/level/sound keys at all.
 func TestSendBarkEmptyOptionals(t *testing.T) {
-	got, status := setupBark(t, models.Bark{DeviceKey: "k"}, http.StatusOK, `{"code":200,"message":"success"}`)
+	got, _ := setupBark(t, models.Bark{DeviceKey: "k"}, http.StatusOK, `{"code":200,"message":"success"}`)
 
-	SendBark(models.Event{ID: "evt1"}, notifMeta{name: "bark", index: 0})
+	result := SendBark(models.Event{ID: "evt1"}, notifMeta{name: "bark", index: 0})
 
-	if status.Sent != 1 {
-		t.Errorf("status sent = %d, want 1", status.Sent)
+	if !result.OK {
+		t.Errorf("delivery result = %+v, want success", result)
 	}
 	var raw map[string]any
 	if err := json.Unmarshal([]byte(got.body), &raw); err != nil {
@@ -140,7 +140,7 @@ func TestSendBarkEmptyOptionals(t *testing.T) {
 // URL when a Frigate public URL is configured, addressed by the public URL
 // (the phone fetches it) with the snapshot modifiers carried over.
 func TestSendBarkImage(t *testing.T) {
-	got, status := setupBark(t, models.Bark{DeviceKey: "k"}, http.StatusOK, `{"code":200,"message":"success"}`)
+	got, _ := setupBark(t, models.Bark{DeviceKey: "k"}, http.StatusOK, `{"code":200,"message":"success"}`)
 
 	origServer := config.ConfigData.Frigate.Server
 	origPublicURL := config.ConfigData.Frigate.PublicURL
@@ -154,10 +154,10 @@ func TestSendBarkImage(t *testing.T) {
 	config.ConfigData.Frigate.PublicURL = "https://frigate.example.com"
 	config.ConfigData.Alerts.General.SnapBbox = true
 
-	SendBark(models.Event{ID: "evt1", Camera: "front_door"}, notifMeta{name: "bark", index: 0})
+	result := SendBark(models.Event{ID: "evt1", Camera: "front_door"}, notifMeta{name: "bark", index: 0})
 
-	if status.Sent != 1 {
-		t.Errorf("status sent = %d, want 1", status.Sent)
+	if !result.OK {
+		t.Errorf("delivery result = %+v, want success", result)
 	}
 	var payload struct {
 		Image string `json:"image"`
@@ -188,7 +188,7 @@ func TestSendBarkImageLANFallback(t *testing.T) {
 	config.ConfigData.Frigate.PublicURL = ""
 	config.ConfigData.Alerts.General.SnapBbox = true
 
-	SendBark(models.Event{ID: "evt1", Camera: "front_door"}, notifMeta{name: "bark", index: 0})
+	_ = SendBark(models.Event{ID: "evt1", Camera: "front_door"}, notifMeta{name: "bark", index: 0})
 
 	var payload struct {
 		Image string `json:"image"`
@@ -227,27 +227,27 @@ func TestSendBarkImageOmitted(t *testing.T) {
 // TestSendBarkFailure records a failed delivery when Bark answers code != 200
 // (HTTP 200 with an error body), and when the HTTP request itself fails.
 func TestSendBarkFailure(t *testing.T) {
-	_, status := setupBark(t, models.Bark{DeviceKey: "bad-key"}, http.StatusOK, `{"code":400,"message":"invalid device key"}`)
+	setupBark(t, models.Bark{DeviceKey: "bad-key"}, http.StatusOK, `{"code":400,"message":"invalid device key"}`)
 
-	SendBark(models.Event{ID: "evt1"}, notifMeta{name: "bark", index: 0})
+	result := SendBark(models.Event{ID: "evt1"}, notifMeta{name: "bark", index: 0})
 
-	if status.Sent != 0 || status.Failed != 1 {
-		t.Errorf("status sent=%d failed=%d, want 0/1", status.Sent, status.Failed)
+	if result.OK {
+		t.Errorf("delivery result = %+v, want failure", result)
 	}
-	if !strings.Contains(status.LastError, "invalid device key") {
-		t.Errorf("last_error = %q, want it to carry Bark's message", status.LastError)
+	if !strings.Contains(result.Error, "invalid device key") {
+		t.Errorf("error = %q, want it to carry Bark's message", result.Error)
 	}
 }
 
 func TestSendBarkHTTPFailure(t *testing.T) {
-	_, status := setupBark(t, models.Bark{DeviceKey: "k"}, http.StatusInternalServerError, `{"code":500,"message":"server error"}`)
+	setupBark(t, models.Bark{DeviceKey: "k"}, http.StatusInternalServerError, `{"code":500,"message":"server error"}`)
 
-	SendBark(models.Event{ID: "evt1"}, notifMeta{name: "bark", index: 0})
+	result := SendBark(models.Event{ID: "evt1"}, notifMeta{name: "bark", index: 0})
 
-	if status.Sent != 0 || status.Failed != 1 {
-		t.Errorf("status sent=%d failed=%d, want 0/1", status.Sent, status.Failed)
+	if result.OK {
+		t.Errorf("delivery result = %+v, want failure", result)
 	}
-	if status.LastError == "" {
+	if result.Error == "" {
 		t.Error("expected last_error to be recorded")
 	}
 }

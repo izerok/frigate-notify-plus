@@ -15,7 +15,7 @@ The config file is resolved in this order:
 3. `$DATA_DIR/config.yml` when a data directory is set (`-d` / `--data-dir` flag or the `FN_DATA_DIR` environment variable)
 4. `./config.yml` in the working directory (legacy default)
 
-The Docker image sets `FN_DATA_DIR=/data`, so in a container the config file is `/data/config.yml` by default. Mount a host directory on `/data` to persist it: the data directory also holds `logs/frigate-notify.log` (rotated at 10 MB, 5 backups kept), `mute.json` (per-camera mutes), `templates/` (message templates edited in the Web UI, one file per template), and `history.jsonl` (recent-notification history: JSON Lines, one entry per line, newest `alerts.general.history_retention` entries kept, default 100), and `stats.json` (hourly notification counters behind the statistics digest, 90 days kept). Deleting the container does not delete the data. Config backups written on save (`config.yml-<timestamp>.bak`) land in the data directory as well.
+The Docker image sets `FN_DATA_DIR=/data`, so in a container the config file is `/data/config.yml` by default. Mount a host directory on `/data` to persist it: the data directory also holds `logs/frigate-notify.log` (rotated at 10 MB, 5 backups kept), `mute.json` (per-camera mutes), `templates/` (message templates edited in the Web UI, one file per template), and `history.jsonl` (the delivery ledger: JSON Lines, one entry per line, newest `alerts.general.ledger_retention` entries kept, default 2000), and `stats.json` (hourly notification counters behind the statistics digest, 90 days kept). Deleting the container does not delete the data. Config backups written on save (`config.yml-<timestamp>.bak`) land in the data directory as well.
 
 ## App
 
@@ -262,14 +262,16 @@ All alert providers (Discord, Gotify, etc) also support optional filters & the a
     - Set to `0` for unlimited
     - Only alerts that are actually dispatched count — filtered, muted, and cooldown-blocked alerts do not count, and test alerts are exempt
     - GenAI updates and escalation alerts do count toward the cap
-- **history_retention** (Optional - Default: `100`)
-    - Env: `FN_ALERTS__GENERAL__HISTORY_RETENTION`
-    - Notification history entries kept in the console and in `history.jsonl` (100–5000)
+- **ledger_retention** (Optional - Default: `2000`)
+    - Env: `FN_ALERTS__GENERAL__LEDGER_RETENTION`
+    - Delivery-ledger entries kept in the console and in `history.jsonl` (100–20000)
+    - Every decision is recorded, not just sends: an alert that is suppressed (quiet hours, zone/label/score filters, cooldown, mute, a switch being off, no eligible channel, …) gets an entry with a machine-readable `reason_code` and the gate-by-gate chain that decided it; repeats of the same suppression for the same review merge into one entry with a repeat count. Sent entries carry the per-channel delivery results, so a partial failure (one channel delivered, another failed) is visible as such
     - Lowering it trims older entries immediately, on disk too; the statistics digest uses its own counters and is unaffected
-    - The console history page filters and paginates server-side (`GET /api/v1/history?camera=&result=&channel=&q=&from=&to=&limit=&offset=`) and can export the filtered entries (`GET /api/v1/history/export?format=json|csv`)
+    - The console ledger page filters and paginates server-side (`GET /api/v1/history?camera=&result=&decision=&reason=&kind=&channel=&q=&from=&to=&limit=&offset=`, `result` includes `partial`) and can export the filtered entries (`GET /api/v1/history/export?format=json|csv`); `GET /api/v1/ledger/summary?window=24h` returns decision/reason counts for a window
+    - Legacy `history_retention` is still accepted: when `ledger_retention` is unset, its value becomes the ledger retention. Pre-ledger `history.jsonl` lines load unchanged and simply have no gate detail
 - **stats_digest** (Optional)
     - A daily/weekly plain-text digest of notification counts: by result, camera ranking, per-channel deliveries, busiest hours, recent failures
-    - Aggregation runs on hourly counters in `stats.json` (test notifications excluded), so it is exact even when `history_retention` is small; a window that predates counting says so in the text
+    - Aggregation runs on hourly counters in `stats.json` (test notifications excluded), so it is exact even when `ledger_retention` is small; a window that predates counting says so in the text
     - Sent through the scheduled-summary path: scheduled-kind control switches and `max_notifications_per_hour` apply, and the outcome is recorded in history
     - **enabled** (Optional - Default: `false`) - Turn the digest on
     - **frequency** (Optional - Default: `daily`) - `daily` covers the last 24 hours, `weekly` the last 7 days

@@ -225,9 +225,8 @@ func (m *pushoverMessage) send(profile models.Pushover) (*pushoverResponse, erro
 }
 
 // SendPushoverMessage sends alert message through Pushover service
-func SendPushoverMessage(event models.Event, snapshot io.Reader, provider notifMeta) {
+func SendPushoverMessage(event models.Event, snapshot io.Reader, provider notifMeta) DeliveryResult {
 	profile := config.ConfigData.Alerts.Pushover[provider.index]
-	status := &config.Internal.Status.Notifications.Pushover[provider.index]
 
 	// Build notification
 	var message string
@@ -291,8 +290,7 @@ func SendPushoverMessage(event models.Event, snapshot io.Reader, provider notifM
 			Str("provider", "Pushover").
 			Int("provider_id", provider.index).
 			Msgf("Unable to send alert: %v", err)
-		status.NotifFailure(err.Error())
-		return
+		return deliveryFailure(err.Error())
 	}
 
 	// Send notification
@@ -309,8 +307,7 @@ func SendPushoverMessage(event models.Event, snapshot io.Reader, provider notifM
 			Str("provider", "Pushover").
 			Int("provider_id", provider.index).
 			Msgf("Unable to send alert: %v", err)
-		status.NotifFailure(err.Error())
-		return
+		return deliveryFailure(err.Error())
 	}
 
 	log.Info().
@@ -318,5 +315,5 @@ func SendPushoverMessage(event models.Event, snapshot io.Reader, provider notifM
 		Str("provider", "Pushover").
 		Int("provider_id", provider.index).
 		Msgf("Alert sent")
-	status.NotifSuccess()
+	return deliverySuccess()
 }

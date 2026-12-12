@@ -19,7 +19,11 @@ func seedHistory(t *testing.T) {
 			Providers: providers, GenAITitle: title, OK: len(providers) > 0,
 			Detail: "detail", EventID: fmt.Sprintf("evt-%d", i),
 		}
-		e.Result = resultForProviders(providers)
+		if len(providers) > 0 {
+			e.Result = ResultSent
+		} else {
+			e.Result = ResultFailed
+		}
 		historyMu.Lock()
 		historyEntries = append([]HistoryEntry{e}, historyEntries...)
 		historyMu.Unlock()

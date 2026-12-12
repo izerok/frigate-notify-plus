@@ -1,0 +1,442 @@
+package notifier
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"fmt"
+	"sort"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/izerok/frigate-notify-plus/config"
+	"github.com/izerok/frigate-notify-plus/models"
+)
+
+// Delivery ledger (v0.3.0 WS-A): every notification decision — sent,
+// partially delivered, failed, held, or suppressed at any gate — is
+// recorded as one HistoryEntry in the same history.jsonl, with additive
+// fields so pre-ledger lines load unchanged. The console history page is
+// the ledger view over these entries.
+
+// Entry kinds.
+const (
+	KindAlert       = "alert"
+	KindGenAIUpdate = "genai_update"
+	KindEscalation  = "escalation"
+	KindHeld        = "held"
+	KindTrigger     = "trigger"
+	KindSystem      = "system"
+	KindSummary     = "summary"
+	KindTest        = "test"
+	KindAction      = "action"
+)
+
+// Entry decisions.
+const (
+	DecisionSent       = "sent"
+	DecisionPartial    = "partial"
+	DecisionFailed     = "failed"
+	DecisionSuppressed = "suppressed"
+	DecisionHeld       = "held"
+)
+
+// Reason codes for suppressed / failed entries. The same strings are the
+// log field values and the console filter values.
+const (
+	ReasonDetectionOnly       = "detection_only"
+	ReasonAudioOnly           = "audio_only"
+	ReasonCameraExcluded      = "camera_excluded"
+	ReasonNoMedia             = "no_media"
+	ReasonNotifyOnce          = "notify_once"
+	ReasonAlreadyNotifiedZone = "already_notified_zone"
+	ReasonNosnap              = "nosnap"
+	ReasonQuietGlobal         = "quiet_global"
+	ReasonZoneBlocked         = "zone_blocked"
+	ReasonZoneUnzoned         = "zone_unzoned"
+	ReasonLabelBlocked        = "label_blocked"
+	ReasonLabelNotAllowed     = "label_not_allowed"
+	ReasonSublabelBlocked     = "sublabel_blocked"
+	ReasonMinScore            = "min_score"
+	ReasonLicensePlate        = "license_plate"
+	ReasonNoEligibleProvider  = "no_eligible_provider"
+	ReasonProviderFilter      = "provider_filter"
+	ReasonRoutingNoTarget     = "routing_no_target"
+	ReasonChannelSwitchOff    = "channel_switch_off"
+	ReasonGlobalSwitchOff     = "global_switch_off"
+	ReasonCameraSwitchOff     = "camera_switch_off"
+	ReasonInstantSwitchOff    = "instant_switch_off"
+	ReasonScheduledSwitchOff  = "scheduled_switch_off"
+	ReasonMutedGlobal         = "muted_global"
+	ReasonMutedCamera         = "muted_camera"
+	ReasonCooldown            = "cooldown"
+	ReasonHourlyCap           = "hourly_cap"
+	ReasonThreatBelow         = "threat_below"
+	ReasonThreatAbove         = "threat_above"
+	ReasonTriggerNoRule       = "trigger_no_rule"
+	ReasonProviderFailed      = "provider_failed"
+	ReasonAckedSuppressed     = "acked_suppressed"
+)
+
+// GateOutcome is one gate in an entry's decision chain, in evaluation
+// order. Outcome is pass, drop or skip; Detail is a short machine-stable
+// explanation (profile names, windows, counts) the console renders next
+// to the translated gate name.
+type GateOutcome struct {
+	Gate    string `json:"gate"`
+	Outcome string `json:"outcome"`
+	Detail  string `json:"detail,omitempty"`
+}
+
+const (
+	GatePass = "pass"
+	GateDrop = "drop"
+	GateSkip = "skip"
+)
+
+// Delivery is the per-profile outcome of one dispatch. Status is sent,
+// failed or skipped (filtered out, routed away, or channel switch off —
+// Error then carries the sub-reason).
+type Delivery struct {
+	Provider  string `json:"provider"`
+	Index     int    `json:"index"`
+	Status    string `json:"status"`
+	Error     string `json:"error,omitempty"`
+	LatencyMs int64  `json:"latency_ms,omitempty"`
+}
+
+const (
+	DeliverySent    = "sent"
+	DeliveryFailed  = "failed"
+	DeliverySkipped = "skipped"
+)
+
+// RoutingExplain records how routing saw the event: the threat level and
+// whether it was actually known (GenAI data present), which rules
+// matched, and the resulting target profiles ("provider#index").
+type RoutingExplain struct {
+	Threat       int      `json:"threat"`
+	ThreatKnown  bool     `json:"threat_known"`
+	MatchedRules []string `json:"matched_rules,omitempty"`
+	Targets      []string `json:"targets,omitempty"`
+	Trigger      string   `json:"trigger,omitempty"`
+	TriggerScore float64  `json:"trigger_score,omitempty"`
+}
+
+// DeliveryResult is what every provider sender returns: OK, or the error
+// text the status page and the ledger entry share.
+type DeliveryResult struct {
+	OK    bool
+	Error string
+}
+
+func deliverySuccess() DeliveryResult { return DeliveryResult{OK: true} }
+
+func deliveryFailure(msg string) DeliveryResult {
+	if msg == "" {
+		msg = "delivery failed"
+	}
+	return DeliveryResult{OK: false, Error: msg}
+}
+
+var ledgerIDCounter atomic.Uint64
+
+// newLedgerID mints a time-ordered entry id: UTC timestamp to the
+// millisecond, a process counter, and a random suffix so ids stay unique
+// across restarts within the same millisecond.
+func newLedgerID(t time.Time) string {
+	var b [3]byte
+	_, _ = rand.Read(b[:])
+	return fmt.Sprintf("%s-%04d-%s", t.UTC().Format("20060102T150405.000"),
+		ledgerIDCounter.Add(1)%10000, hex.EncodeToString(b[:]))
+}
+
+// baseEntry fills the fields every ledger entry shares from its lead event.
+func baseEntry(event models.Event) HistoryEntry {
+	return HistoryEntry{
+		Time:          time.Now(),
+		EventID:       event.ID,
+		ReviewID:      event.Extra.ReviewID,
+		Camera:        event.Camera,
+		Labels:        labelsOf(event),
+		GenAITitle:    event.Extra.GenAITitle,
+		GenAISummary:  event.Extra.GenAISummary,
+		GenAIThreat:   event.Extra.GenAIThreatLevel,
+		Description:   event.Extra.Description,
+		IsGenAIUpdate: event.Extra.IsGenAIUpdate,
+	}
+}
+
+// DecisionOf derives the decision for entries recorded before the ledger
+// fields existed.
+func DecisionOf(e HistoryEntry) string {
+	if e.Decision != "" {
+		return e.Decision
+	}
+	if e.Held {
+		return DecisionHeld
+	}
+	switch ResultOf(e) {
+	case ResultSent:
+		return DecisionSent
+	case ResultMuted, ResultFiltered:
+		return DecisionSuppressed
+	case ResultPartial:
+		return DecisionPartial
+	default:
+		return DecisionFailed
+	}
+}
+
+// KindOf derives the kind for pre-ledger entries.
+func KindOf(e HistoryEntry) string {
+	if e.Kind != "" {
+		return e.Kind
+	}
+	switch {
+	case e.Held:
+		return KindHeld
+	case e.IsTest:
+		return KindTest
+	case e.IsGenAIUpdate:
+		return KindGenAIUpdate
+	default:
+		return KindAlert
+	}
+}
+
+// resultForDecision maps a ledger decision back to the legacy result
+// category the console filters and stats buckets use.
+func resultForDecision(decision, reason string) string {
+	switch decision {
+	case DecisionSent, DecisionHeld:
+		return ResultSent
+	case DecisionPartial:
+		return ResultPartial
+	case DecisionSuppressed:
+		switch reason {
+		case ReasonMutedGlobal, ReasonMutedCamera, ReasonCooldown:
+			return ResultMuted
+		default:
+			return ResultFiltered
+		}
+	default:
+		return ResultFailed
+	}
+}
+
+// RecordSuppressed records one event-layer suppression (quiet hours, zone
+// or label filters, already-notified, …) from the events package. Repeat
+// suppressions of the same review for the same reason coalesce into one
+// entry with a count (see prependHistory).
+func RecordSuppressed(event models.Event, reason string, args map[string]string, gates []GateOutcome) string {
+	entry := baseEntry(event)
+	entry.Kind = KindAlert
+	entry.Decision = DecisionSuppressed
+	entry.ReasonCode = reason
+	entry.ReasonArgs = args
+	entry.Gates = gates
+	entry.OK = false
+	entry.Result = resultForDecision(DecisionSuppressed, reason)
+	entry.Detail = reason
+	return prependHistory(entry)
+}
+
+// latestEntryID returns the id of the newest retained entry for a review
+// whose kind is one of kinds (any kind when empty), or "".
+func latestEntryID(reviewID string, kinds ...string) string {
+	if reviewID == "" {
+		return ""
+	}
+	historyMu.Lock()
+	defer historyMu.Unlock()
+	for _, e := range historyEntries {
+		if e.ReviewID != reviewID || e.ID == "" {
+			continue
+		}
+		if len(kinds) == 0 {
+			return e.ID
+		}
+		for _, k := range kinds {
+			if KindOf(e) == k {
+				return e.ID
+			}
+		}
+	}
+	return ""
+}
+
+// recordDeliveryStatus is the single place provider status counters are
+// written: senders return a DeliveryResult and the dispatch layer
+// records it here, so the status page and the ledger entry can never
+// disagree about an outcome.
+func recordDeliveryStatus(name string, index int, res DeliveryResult) {
+	n := &config.Internal.Status.Notifications
+	var list *[]models.NotifierStatus
+	switch name {
+	case "apprise_api":
+		list = &n.AppriseAPI
+	case "bark":
+		list = &n.Bark
+	case "discord":
+		list = &n.Discord
+	case "gotify":
+		list = &n.Gotify
+	case "matrix":
+		list = &n.Matrix
+	case "mattermost":
+		list = &n.Mattermost
+	case "ntfy":
+		list = &n.Ntfy
+	case "pushover":
+		list = &n.Pushover
+	case "signal":
+		list = &n.Signal
+	case "smtp":
+		list = &n.SMTP
+	case "telegram":
+		list = &n.Telegram
+	case "webhook":
+		list = &n.Webhook
+	default:
+		return
+	}
+	if index < 0 || index >= len(*list) {
+		return
+	}
+	if res.OK {
+		(*list)[index].NotifSuccess()
+	} else {
+		(*list)[index].NotifFailure(res.Error)
+	}
+}
+
+// deliverToSenders runs every sender concurrently, records each outcome
+// into the provider status, and returns the per-profile deliveries in
+// sender order. The dispatch waits for all of them: the ledger entry is
+// written after delivery, with real results instead of target names.
+func deliverToSenders(senders []alertSender, event models.Event, snap []byte) []Delivery {
+	deliveries := make([]Delivery, len(senders))
+	var wg sync.WaitGroup
+	for i, sender := range senders {
+		wg.Add(1)
+		go func(i int, sender alertSender) {
+			defer wg.Done()
+			start := time.Now()
+			res := sender.send(event, snap)
+			recordDeliveryStatus(sender.name, sender.index, res)
+			d := Delivery{
+				Provider:  sender.name,
+				Index:     sender.index,
+				LatencyMs: time.Since(start).Milliseconds(),
+			}
+			if res.OK {
+				d.Status = DeliverySent
+			} else {
+				d.Status = DeliveryFailed
+				d.Error = res.Error
+			}
+			deliveries[i] = d
+		}(i, sender)
+	}
+	wg.Wait()
+	return deliveries
+}
+
+// decisionForDeliveries folds attempted deliveries into an entry
+// decision: all sent, some sent (partial), or none sent (failed).
+func decisionForDeliveries(deliveries []Delivery) string {
+	sent, failed := 0, 0
+	for _, d := range deliveries {
+		switch d.Status {
+		case DeliverySent:
+			sent++
+		case DeliveryFailed:
+			failed++
+		}
+	}
+	switch {
+	case sent > 0 && failed == 0:
+		return DecisionSent
+	case sent > 0:
+		return DecisionPartial
+	default:
+		return DecisionFailed
+	}
+}
+
+// LedgerSummary counts retained entries inside a trailing window by
+// decision and by suppression/failure reason, for the console chips.
+type LedgerSummary struct {
+	WindowSeconds int64          `json:"window_seconds"`
+	Total         int            `json:"total"`
+	ByDecision    map[string]int `json:"by_decision"`
+	ByReason      map[string]int `json:"by_reason"`
+	TopReasons    []ReasonCount  `json:"top_reasons"`
+	Retention     int            `json:"retention"`
+}
+
+// ReasonCount is one reason code with its occurrence count (coalesced
+// repeats count individually).
+type ReasonCount struct {
+	Reason string `json:"reason"`
+	Count  int    `json:"count"`
+}
+
+// SummarizeLedger aggregates the retained ledger over the trailing window.
+func SummarizeLedger(window time.Duration) LedgerSummary {
+	historyMu.Lock()
+	defer historyMu.Unlock()
+	sum := LedgerSummary{
+		WindowSeconds: int64(window.Seconds()),
+		ByDecision:    map[string]int{},
+		ByReason:      map[string]int{},
+		Retention:     historyRetention,
+	}
+	cutoff := time.Now().Add(-window)
+	for _, e := range historyEntries {
+		if e.Time.Before(cutoff) {
+			continue
+		}
+		n := 1 + e.Coalesced
+		sum.Total += n
+		sum.ByDecision[DecisionOf(e)] += n
+		if e.ReasonCode != "" {
+			sum.ByReason[e.ReasonCode] += n
+		}
+	}
+	for reason, count := range sum.ByReason {
+		sum.TopReasons = append(sum.TopReasons, ReasonCount{Reason: reason, Count: count})
+	}
+	sort.Slice(sum.TopReasons, func(i, j int) bool {
+		if sum.TopReasons[i].Count != sum.TopReasons[j].Count {
+			return sum.TopReasons[i].Count > sum.TopReasons[j].Count
+		}
+		return sum.TopReasons[i].Reason < sum.TopReasons[j].Reason
+	})
+	if sum.TopReasons == nil {
+		sum.TopReasons = []ReasonCount{}
+	}
+	return sum
+}
+
+// senderKeyList renders sender profiles as "provider#index" strings.
+func senderKeyList(senders []alertSender) []string {
+	keys := make([]string, 0, len(senders))
+	for _, s := range senders {
+		keys = append(keys, fmt.Sprintf("%s#%d", s.name, s.index))
+	}
+	return keys
+}
+
+// gateDetail joins short fragments for a gate outcome detail.
+func gateDetail(parts ...string) string {
+	var kept []string
+	for _, p := range parts {
+		if p != "" {
+			kept = append(kept, p)
+		}
+	}
+	return strings.Join(kept, "; ")
+}

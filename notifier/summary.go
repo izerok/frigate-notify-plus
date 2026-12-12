@@ -3,6 +3,7 @@ package notifier
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -299,7 +300,7 @@ func dispatchSummary(event models.Event, targets []models.RoutingTarget, label s
 	// applies below; the drop is recorded like any other summary outcome.
 	if !controls.GlobalEnabled() {
 		log.Info().Str("summary", label).Msg("Summary dropped - Global switch off")
-		RecordScheduledSummary(event, nil, label+" · 全局通知已关闭")
+		recordSummaryEntry(event, nil, label+" · 全局通知已关闭", ReasonGlobalSwitchOff, nil)
 		return nil
 	}
 	// The global timed mute (Telegram "全部静默" / console) silences
@@ -307,12 +308,12 @@ func dispatchSummary(event models.Event, targets []models.RoutingTarget, label s
 	// mutes do not apply — a summary covers all cameras.
 	if muted, until := GlobalMuted(); muted {
 		log.Info().Str("summary", label).Time("muted_until", until).Msg("Summary dropped - Global timed mute")
-		RecordScheduledSummary(event, nil, label+" · 全部静音至 "+until.Format("15:04"))
+		recordSummaryEntry(event, nil, label+" · 全部静音至 "+until.Format("15:04"), ReasonMutedGlobal, map[string]string{"muted_until": until.Format(time.RFC3339)})
 		return nil
 	}
 	if !controls.ScheduledEnabled() {
 		log.Info().Str("summary", label).Msg("Summary dropped - Scheduled switch off")
-		RecordScheduledSummary(event, nil, label+" · 定时通知已关闭")
+		recordSummaryEntry(event, nil, label+" · 定时通知已关闭", ReasonScheduledSwitchOff, nil)
 		return nil
 	}
 	senders := allAlertSenders()
@@ -331,23 +332,22 @@ func dispatchSummary(event models.Event, targets []models.RoutingTarget, label s
 		senders = kept
 	}
 	if len(senders) == 0 {
+		recordSummaryEntry(event, nil, label+" · 没有可用渠道", ReasonNoEligibleProvider, nil)
 		return nil
 	}
 	if !hourlyCap.allow(config.ConfigData.Alerts.General.MaxNotificationsPerHour) {
-		log.Info().Str("summary", label).Msg("Summary dropped - Hourly cap reached")
-		RecordScheduledSummary(event, nil, label+" · 已达每小时上限")
+		log.Info().Str("summary", label).Str("reason_code", ReasonHourlyCap).Msg("Summary dropped - Hourly cap reached")
+		recordSummaryEntry(event, nil, label+" · 已达每小时上限", ReasonHourlyCap, nil)
 		return nil
 	}
 	config.Internal.Status.LastNotification = time.Now()
 	names := senderNames(senders)
-	RecordScheduledSummary(event, names, label)
-	deliveries := &sync.WaitGroup{}
-	deliveries.Add(len(senders))
-	for _, sender := range senders {
-		go func(s alertSender) {
-			defer deliveries.Done()
-			s.send(event, nil)
-		}(sender)
-	}
+	results := deliverToSenders(senders, event, nil)
+	entry := baseEntry(event)
+	entry.Camera = "全部相机"
+	entry.Kind = KindSummary
+	entry.Detail = strings.Join(names, ", ") + " · " + label
+	entry.Gates = []GateOutcome{{Gate: "delivery", Outcome: deliveryGateOutcome(results), Detail: deliveryDetail(results)}}
+	recordDispatch(entry, results)
 	return names
 }

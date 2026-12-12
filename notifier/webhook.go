@@ -45,9 +45,8 @@ type WebhookGenAI struct {
 }
 
 // SendWebhook sends alert through HTTP POST to target webhook
-func SendWebhook(event models.Event, provider notifMeta) {
+func SendWebhook(event models.Event, provider notifMeta) DeliveryResult {
 	profile := config.ConfigData.Alerts.Webhook[provider.index]
-	status := &config.Internal.Status.Notifications.Webhook[provider.index]
 
 	// Build notification
 	var message string
@@ -59,8 +58,7 @@ func SendWebhook(event models.Event, provider notifMeta) {
 			Int("provider_id", provider.index).
 			Err(err).
 			Msg("Unable to send alert")
-		status.NotifFailure(err.Error())
-		return
+		return deliveryFailure(err.Error())
 	}
 	if string(payload) != "null" {
 		message = renderMessage(string(payload), event, "message", "Webhook")
@@ -126,13 +124,12 @@ func SendWebhook(event models.Event, provider notifMeta) {
 			Int("provider_id", provider.index).
 			Err(err).
 			Msg("Unable to send alert")
-		status.NotifFailure(err.Error())
-		return
+		return deliveryFailure(err.Error())
 	}
 	log.Info().
 		Str("event_id", event.ID).
 		Str("provider", "Webhook").
 		Int("provider_id", provider.index).
 		Msg("Alert sent")
-	status.NotifSuccess()
+	return deliverySuccess()
 }

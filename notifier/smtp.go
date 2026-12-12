@@ -21,9 +21,8 @@ var threads map[string]string
 var date string
 
 // SendSMTP forwards alert data via email
-func SendSMTP(event models.Event, snapshot io.Reader, provider notifMeta) {
+func SendSMTP(event models.Event, snapshot io.Reader, provider notifMeta) DeliveryResult {
 	profile := config.ConfigData.Alerts.SMTP[provider.index]
-	status := &config.Internal.Status.Notifications.SMTP[provider.index]
 
 	// Check if new day & need to roll over email threading
 	currentDate := time.Now().Local().Format("20060102")
@@ -164,7 +163,7 @@ func SendSMTP(event models.Event, snapshot io.Reader, provider notifMeta) {
 			Err(err).
 			Int("provider_id", provider.index).
 			Msg("Unable to send alert")
-		status.NotifFailure(err.Error())
+		return deliveryFailure(err.Error())
 	}
 
 	log.Trace().
@@ -188,15 +187,14 @@ func SendSMTP(event models.Event, snapshot io.Reader, provider notifMeta) {
 			Int("provider_id", provider.index).
 			Err(err).
 			Msg("Unable to send alert")
-		status.NotifFailure(err.Error())
-		return
+		return deliveryFailure(err.Error())
 	}
 	log.Info().
 		Str("event_id", event.ID).
 		Str("provider", "SMTP").
 		Int("provider_id", provider.index).
 		Msg("Alert sent")
-	status.NotifSuccess()
+	return deliverySuccess()
 }
 
 // ParseSMTPRecipients splits individual email addresses from config file

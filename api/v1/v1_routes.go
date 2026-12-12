@@ -138,6 +138,16 @@ func Registerv1Routes(api huma.API) {
 		Tags:        []string{"Status"},
 	}, GetHistory)
 
+	// GET /ledger/summary
+	huma.Register(api, huma.Operation{
+		OperationID: "get-ledger-summary",
+		Method:      http.MethodGet,
+		Path:        V1_PREFIX + "/ledger/summary",
+		Summary:     V1_PREFIX + "/ledger/summary",
+		Description: "Count delivery-ledger entries in a trailing window by decision and reason",
+		Tags:        []string{"Status"},
+	}, GetLedgerSummary)
+
 	// POST /stats_digest/preview
 	huma.Register(api, huma.Operation{
 		OperationID:   "post-stats_digest-preview",

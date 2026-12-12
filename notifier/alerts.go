@@ -112,13 +112,15 @@ func sendAlert(events []models.Event, opts sendOptions) {
 		heldKeys = peekHeldKeys(events[0].Extra.ReviewID)
 	}
 	var deliveries sync.WaitGroup
+	registered := false
 	if events[0].Extra.ReviewID != "" {
 		reviewID := events[0].Extra.ReviewID
 		if isGenAIUpdate {
 			awaitAlertDelivery(reviewID)
 		} else {
-			// Hold the delivery open until every provider send has been started
+			// Hold the delivery open until every provider send has finished
 			deliveries.Add(1)
+			registered = true
 			alertDeliveries.Store(reviewID, &deliveries)
 			// Mark the review notified only once its delivery can be waited on
 			if ReviewNotifiedSet != nil {
@@ -148,21 +150,104 @@ func sendAlert(events []models.Event, opts sendOptions) {
 		}
 	}
 
+	// Ledger entry under construction: gates accumulate in evaluation
+	// order and every exit path records the entry — sent, partial,
+	// failed or suppressed — so "why didn't it notify me" always has a
+	// recorded answer.
+	entry := baseEntry(events[0])
+	entry.IsTest = opts.isTest
+	switch {
+	case opts.isTest:
+		entry.Kind = KindTest
+	case opts.isEscalation:
+		entry.Kind = KindEscalation
+		entry.IsGenAIUpdate = false
+		entry.ParentID = latestEntryID(events[0].Extra.ReviewID, KindAlert, KindGenAIUpdate, KindHeld)
+	case isGenAIUpdate:
+		entry.Kind = KindGenAIUpdate
+		entry.ParentID = latestEntryID(events[0].Extra.ReviewID, KindAlert, KindHeld)
+	default:
+		entry.Kind = KindAlert
+	}
+	var gates []GateOutcome
+	var skipped []Delivery
+	addGate := func(gate, outcome, detail string) {
+		gates = append(gates, GateOutcome{Gate: gate, Outcome: outcome, Detail: detail})
+	}
+	suppress := func(reason string, args map[string]string, detail string) {
+		entry.Gates = gates
+		entry.Deliveries = skipped
+		recordSuppressedEntry(entry, reason, args, detail)
+	}
+
 	// Only alerts with at least one eligible destination can consume a cooldown.
-	senders := eligibleAlertSenders(events)
+	senders, filtered, channelOff, enabledProfiles := eligibleAlertSenders(events)
+	for _, meta := range channelOff {
+		skipped = append(skipped, Delivery{Provider: meta.name, Index: meta.index, Status: DeliverySkipped, Error: ReasonChannelSwitchOff})
+	}
+	skipped = append(skipped, filtered...)
+	eligibleCount := len(senders)
+	if eligibleCount > 0 {
+		addGate("provider_filter", GatePass, gateDetail(
+			"eligible "+strings.Join(senderKeyList(senders), ","),
+			skippedDetail(filtered)))
+	} else {
+		addGate("provider_filter", GateDrop, skippedDetail(skipped))
+	}
+
+	var routing *RoutingExplain
+	routingEmptied := false
 	if opts.match != nil {
 		var kept []alertSender
-		for _, s := range senders {
-			if opts.match(s) {
-				kept = append(kept, s)
+		for _, sender := range senders {
+			if opts.match(sender) {
+				kept = append(kept, sender)
 			}
 		}
 		senders = kept
+		addGate("routing", GateSkip, "targeted dispatch")
+		routing = &RoutingExplain{Targets: senderKeyList(senders)}
+		for _, event := range events {
+			if level := threatLevel(event); level > routing.Threat {
+				routing.Threat = level
+			}
+			if hasGenAI(event) {
+				routing.ThreatKnown = true
+			}
+		}
 	} else {
 		// Routing rules only narrow real alerts; targeted test alerts
 		// bypass routing.
-		senders = applyRouting(senders, events)
+		var kept []alertSender
+		kept, routing = applyRoutingExplain(senders, events)
+		if len(kept) == 0 && len(senders) > 0 {
+			routingEmptied = true
+		}
+		for _, sender := range senders {
+			found := false
+			for _, k := range kept {
+				if k.name == sender.name && k.index == sender.index {
+					found = true
+					break
+				}
+			}
+			if !found {
+				skipped = append(skipped, Delivery{Provider: sender.name, Index: sender.index, Status: DeliverySkipped, Error: ReasonRoutingNoTarget})
+			}
+		}
+		senders = kept
+		detail := "no rule matched, all eligible"
+		if len(routing.MatchedRules) > 0 {
+			detail = "matched " + strings.Join(routing.MatchedRules, ",") + " -> " + strings.Join(routing.Targets, ",")
+		}
+		outcome := GatePass
+		if routingEmptied {
+			outcome = GateDrop
+		}
+		addGate("routing", outcome, detail)
 	}
+	entry.Routing = routing
+
 	if len(heldKeys) > 0 {
 		heldSet := make(map[heldSenderKey]bool, len(heldKeys))
 		for _, k := range heldKeys {
@@ -170,7 +255,9 @@ func sendAlert(events []models.Event, opts sendOptions) {
 		}
 		var kept []alertSender
 		for _, sender := range senders {
-			if !heldSet[heldSenderKey{Name: sender.name, Index: sender.index}] {
+			if heldSet[heldSenderKey{Name: sender.name, Index: sender.index}] {
+				skipped = append(skipped, Delivery{Provider: sender.name, Index: sender.index, Status: DeliverySkipped, Error: "held_release"})
+			} else {
 				kept = append(kept, sender)
 			}
 		}
@@ -180,6 +267,20 @@ func sendAlert(events []models.Event, opts sendOptions) {
 		senders = nil
 	}
 	if len(senders) == 0 && len(heldKeys) == 0 {
+		reason := ReasonNoEligibleProvider
+		args := map[string]string{}
+		switch {
+		case routingEmptied:
+			reason = ReasonRoutingNoTarget
+			args["matched_rules"] = strings.Join(routing.MatchedRules, ",")
+		case eligibleCount == 0 && len(filtered) > 0:
+			reason = ReasonProviderFilter
+			args["profiles"] = skippedDetail(filtered)
+		case eligibleCount == 0 && len(channelOff) > 0 && enabledProfiles > 0:
+			reason = ReasonChannelSwitchOff
+		}
+		log.Info().Str("event_id", events[0].ID).Str("reason_code", reason).Msg("Notification dropped - No eligible provider")
+		suppress(reason, args, reason)
 		return
 	}
 
@@ -194,47 +295,71 @@ func sendAlert(events []models.Event, opts sendOptions) {
 		// per-camera list in the console always matches real traffic.
 		controls.EnsureCameraSwitch(events[0].Camera)
 		if !controls.GlobalEnabled() {
-			log.Info().Str("event_id", events[0].ID).Msg("Notification dropped - Global switch off")
-			RecordSwitchOffDrop(events[0], "全局通知已关闭")
+			log.Info().Str("event_id", events[0].ID).Str("reason_code", ReasonGlobalSwitchOff).Msg("Notification dropped - Global switch off")
+			addGate("switches", GateDrop, ReasonGlobalSwitchOff)
+			suppress(ReasonGlobalSwitchOff, nil, "全局通知已关闭")
 			return
 		}
 		if !controls.CameraEnabled(events[0].Camera) {
-			log.Info().Str("camera", events[0].Camera).Msg("Notification dropped - Camera switch off")
-			RecordSwitchOffDrop(events[0], "相机通知已关闭")
+			log.Info().Str("camera", events[0].Camera).Str("reason_code", ReasonCameraSwitchOff).Msg("Notification dropped - Camera switch off")
+			addGate("switches", GateDrop, ReasonCameraSwitchOff)
+			suppress(ReasonCameraSwitchOff, nil, "相机通知已关闭")
 			return
 		}
 		if !controls.InstantEnabled() {
-			log.Info().Str("event_id", events[0].ID).Msg("Notification dropped - Instant switch off")
-			RecordSwitchOffDrop(events[0], "即时通知已关闭")
+			log.Info().Str("event_id", events[0].ID).Str("reason_code", ReasonInstantSwitchOff).Msg("Notification dropped - Instant switch off")
+			addGate("switches", GateDrop, ReasonInstantSwitchOff)
+			suppress(ReasonInstantSwitchOff, nil, "即时通知已关闭")
 			return
 		}
+		addGate("switches", GatePass, "")
+	} else {
+		addGate("switches", GateSkip, "test")
 	}
 
 	// Timed mutes (per-camera and the all-cameras layer behind the
 	// Telegram "全部静默" button): drop the alert without consuming a
-	// cooldown or stamping LastNotification, and record the drop in
-	// history. Test alerts bypass the mutes. The global timed mute is
+	// cooldown or stamping LastNotification, and record the drop in the
+	// ledger. Test alerts bypass the mutes. The global timed mute is
 	// checked first and never flips the global control switch.
 	if !opts.isTest {
 		if muted, until := GlobalMuted(); muted {
-			log.Info().Time("muted_until", until).Msg("Notification dropped - Global timed mute")
-			RecordMutedDrop(events[0], until)
+			log.Info().Time("muted_until", until).Str("reason_code", ReasonMutedGlobal).Msg("Notification dropped - Global timed mute")
+			addGate("mute", GateDrop, ReasonMutedGlobal+" until "+until.Format("15:04"))
+			suppress(ReasonMutedGlobal, map[string]string{"muted_until": until.Format(time.RFC3339)}, "已静音至 "+until.Format("15:04"))
 			return
 		}
 		if muted, until := IsMuted(events[0].Camera); muted {
-			log.Info().Str("camera", events[0].Camera).Time("muted_until", until).Msg("Notification dropped - Camera muted")
-			RecordMutedDrop(events[0], until)
+			log.Info().Str("camera", events[0].Camera).Time("muted_until", until).Str("reason_code", ReasonMutedCamera).Msg("Notification dropped - Camera muted")
+			addGate("mute", GateDrop, ReasonMutedCamera+" until "+until.Format("15:04"))
+			suppress(ReasonMutedCamera, map[string]string{"muted_until": until.Format(time.RFC3339)}, "已静音至 "+until.Format("15:04"))
 			return
 		}
+		addGate("mute", GatePass, "")
+	} else {
+		addGate("mute", GateSkip, "test")
 	}
 
 	// Reserve once for the entire alert, including all detections in a review.
 	// Event, review, and audio-only notifications all pass through this gate.
 	// GenAI updates never consume a cooldown: they edit the message the
 	// initial alert already sent, so a cooldown must not drop the caption edit.
-	if !opts.bypassCooldown && !isGenAIUpdate && !notificationCooldown.allow(events[0].Camera, config.ConfigData.Alerts.General) {
-		log.Info().Str("camera", events[0].Camera).Msg("Notification dropped - Cooldown active")
+	if opts.bypassCooldown || isGenAIUpdate {
+		addGate("cooldown", GateSkip, "")
+	} else if !notificationCooldown.allow(events[0].Camera, config.ConfigData.Alerts.General) {
+		log.Info().Str("camera", events[0].Camera).Str("reason_code", ReasonCooldown).Msg("Notification dropped - Cooldown active")
+		cooldownSecs := config.ConfigData.Alerts.General.Cooldown
+		if cam := config.ConfigData.Alerts.General.CameraCooldown[events[0].Camera]; cam > cooldownSecs {
+			cooldownSecs = cam
+		}
+		addGate("cooldown", GateDrop, fmt.Sprintf("%ds", cooldownSecs))
+		suppress(ReasonCooldown, map[string]string{
+			"camera":           events[0].Camera,
+			"cooldown_seconds": fmt.Sprintf("%d", cooldownSecs),
+		}, "冷却中")
 		return
+	} else {
+		addGate("cooldown", GatePass, "")
 	}
 
 	// Hourly cap: a rolling 1-hour window over DISPATCHED alerts, global
@@ -242,14 +367,17 @@ func sendAlert(events []models.Event, opts sendOptions) {
 	// muted and cooled-down alerts never arrive here. Test alerts are
 	// exempt; GenAI updates and escalations count, because the user sees
 	// them as alerts.
-	if !opts.isTest && !hourlyCap.allow(config.ConfigData.Alerts.General.MaxNotificationsPerHour) {
-		log.Info().Str("camera", events[0].Camera).Msg("Notification dropped - Hourly cap reached")
-		if opts.isEscalation {
-			RecordEscalationHistory(events[0], nil)
-		} else {
-			RecordCapDrop(events[0])
-		}
+	if opts.isTest {
+		addGate("hourly_cap", GateSkip, "test")
+	} else if !hourlyCap.allow(config.ConfigData.Alerts.General.MaxNotificationsPerHour) {
+		log.Info().Str("camera", events[0].Camera).Str("reason_code", ReasonHourlyCap).Msg("Notification dropped - Hourly cap reached")
+		addGate("hourly_cap", GateDrop, fmt.Sprintf("max %d/h", config.ConfigData.Alerts.General.MaxNotificationsPerHour))
+		suppress(ReasonHourlyCap, map[string]string{
+			"max_per_hour": fmt.Sprintf("%d", config.ConfigData.Alerts.General.MaxNotificationsPerHour),
+		}, "已达每小时上限")
 		return
+	} else {
+		addGate("hourly_cap", GatePass, "")
 	}
 	config.Internal.Status.LastNotification = time.Now()
 
@@ -267,23 +395,21 @@ func sendAlert(events []models.Event, opts sendOptions) {
 		for _, sender := range senders {
 			if sender.sendAfterGenAI {
 				heldSenders = append(heldSenders, sender)
+				skipped = append(skipped, Delivery{Provider: sender.name, Index: sender.index, Status: DeliverySkipped, Error: "held_for_genai"})
 			} else {
 				immediate = append(immediate, sender)
 			}
 		}
 		senders = immediate
 	}
-
-	// Record the dispatch for the Web UI history (in-memory only).
-	if opts.isEscalation {
-		RecordEscalationHistory(events[0], senderNames(senders))
-	} else if len(senders) > 0 || (len(heldSenders) == 0 && len(heldKeys) == 0) {
-		RecordHistory(events[0], senderNames(senders), isGenAIUpdate, opts.isTest)
-	}
 	if len(heldSenders) > 0 {
-		RecordHeldHistory(events[0], senderNames(heldSenders), "held")
-		registerHeld(events, heldSenders)
+		addGate("genai_hold", GatePass, "held "+strings.Join(senderKeyList(heldSenders), ","))
+	} else if len(heldKeys) > 0 {
+		addGate("genai_hold", GatePass, "releasing held profiles")
+	} else {
+		addGate("genai_hold", GateSkip, "")
 	}
+	entry.Gates = gates
 
 	// Set extra event details & get event used for notifications
 	event := setExtras(events)
@@ -297,28 +423,103 @@ func sendAlert(events []models.Event, opts sendOptions) {
 		event.HasSnapshot = false
 	}
 
-	for _, sender := range senders {
-		deliveries.Go(func() { sender.send(event, snap) })
+	// Deliver first, then record: the entry carries the real per-channel
+	// results. The held entry is recorded before the immediate delivery
+	// finishes so a crash mid-delivery still shows the hold; its parent
+	// is the main entry id, minted here.
+	entry.ID = newLedgerID(time.Now())
+	var heldEntryID string
+	if len(heldSenders) > 0 {
+		held := heldEntry(events[0], senderNames(heldSenders), "held")
+		held.Gates = gates
+		held.Routing = routing
+		if len(senders) > 0 {
+			held.ParentID = entry.ID
+		}
+		heldEntryID = prependHistory(held)
+		registerHeld(events, heldSenders, heldEntryID)
 	}
 
-	// Release send_after_genai holds with the GenAI-enriched events:
-	// those profiles get this as their single notification. Claimed
-	// here, after the gates above passed; a gate drop leaves the hold
-	// to its timeout fallback.
-	if len(heldKeys) > 0 {
-		if h := claimHeld(events[0].Extra.ReviewID); h != nil {
-			dispatchHeld(h, events, "released")
+	// Delivery + recording run in the background, as provider sends
+	// always have: sendAlert must not block the MQTT handler on a slow
+	// channel. The entry is still written only after every delivery
+	// finished, with real per-channel results; the review's delivery
+	// WaitGroup covers the whole tail so a GenAI update waits for the
+	// recorded entry too. Held release and escalation run after the
+	// recording, preserving their ordering against the main entry.
+	finish := func() {
+		if len(senders) > 0 {
+			results := deliverToSenders(senders, event, snap)
+			all := append(results, skipped...)
+			entry.Gates = append(append([]GateOutcome{}, gates...),
+				GateOutcome{Gate: "delivery", Outcome: deliveryGateOutcome(results), Detail: deliveryDetail(results)})
+			if opts.isEscalation {
+				entry.Detail = strings.Join(senderNames(senders), ", ") + " · GenAI 升级提醒"
+			} else if isGenAIUpdate {
+				entry.Detail = strings.Join(senderNames(senders), ", ") + " · GenAI update"
+			} else if opts.isTest {
+				entry.Detail = strings.Join(senderNames(senders), ", ") + " · test"
+			}
+			recordDispatch(entry, all)
+		} else if len(heldSenders) == 0 && len(heldKeys) == 0 {
+			// Unreachable given the empty-senders return above, kept as a
+			// guard so a dispatch can never vanish unrecorded.
+			suppress(ReasonNoEligibleProvider, nil, ReasonNoEligibleProvider)
+		}
+
+		// Release send_after_genai holds with the GenAI-enriched events:
+		// those profiles get this as their single notification. Claimed
+		// here, after the gates above passed; a gate drop leaves the hold
+		// to its timeout fallback.
+		if len(heldKeys) > 0 {
+			if h := claimHeld(events[0].Extra.ReviewID); h != nil {
+				dispatchHeld(h, events, "released")
+			}
+		}
+
+		// A GenAI update can escalate: when its threat level reaches an
+		// escalation rule, a FRESH alert goes to that rule's targets in
+		// addition to the caption edit dispatched above. The escalation is
+		// a separate sendAlert call (own cooldown bypass, own ledger
+		// entry), and it runs after the edit so the two never race for
+		// the same message.
+		if isGenAIUpdate && !opts.skipEscalation && !opts.heldOnly {
+			escalateIfNeeded(events)
 		}
 	}
-
-	// A GenAI update can escalate: when its threat level reaches an
-	// escalation rule, a FRESH alert goes to that rule's targets in addition
-	// to the caption edit dispatched above. The escalation is a separate
-	// sendAlert call (own cooldown bypass, own history entry), and it runs
-	// after the edit so the two never race for the same message.
-	if isGenAIUpdate && !opts.skipEscalation && !opts.heldOnly {
-		escalateIfNeeded(events)
+	if registered {
+		deliveries.Add(1)
+		go func() {
+			defer deliveries.Done()
+			finish()
+		}()
+	} else {
+		go finish()
 	}
+}
+
+// skippedDetail renders skipped deliveries as "provider#index:reason".
+func skippedDetail(skipped []Delivery) string {
+	var parts []string
+	for _, d := range skipped {
+		parts = append(parts, fmt.Sprintf("%s#%d:%s", d.Provider, d.Index, d.Error))
+	}
+	return strings.Join(parts, ",")
+}
+
+func deliveryGateOutcome(results []Delivery) string {
+	if decisionForDeliveries(results) == DecisionSent {
+		return GatePass
+	}
+	return GateDrop
+}
+
+func deliveryDetail(results []Delivery) string {
+	var parts []string
+	for _, d := range results {
+		parts = append(parts, fmt.Sprintf("%s#%d:%s", d.Provider, d.Index, d.Status))
+	}
+	return strings.Join(parts, ",")
 }
 
 // senderNames returns the deduplicated provider names of eligible senders,
@@ -346,21 +547,29 @@ type alertSender struct {
 	filters models.AlertFilter
 	// sendAfterGenAI mirrors the profile's send_after_genai flag.
 	sendAfterGenAI bool
-	send           func(models.Event, []byte)
+	send           func(models.Event, []byte) DeliveryResult
 }
 
 // allAlertSenders lists every enabled provider profile, without applying any
 // filters. Event summaries reuse this list directly: a summary covers all
 // cameras, so per-provider filters must not drop it.
 func allAlertSenders() []alertSender {
+	kept, _, _ := allAlertSendersDetailed()
+	return kept
+}
+
+// allAlertSendersDetailed additionally reports the profiles removed by
+// their channel switch and how many profiles are enabled at all, so the
+// ledger can tell "no provider configured" from "channel switched off".
+func allAlertSendersDetailed() ([]alertSender, []notifMeta, int) {
 	var senders []alertSender
 	// Send Alerts
 	// Apprise API
 	for id, profile := range config.ConfigData.Alerts.AppriseAPI {
 		if profile.Enabled {
 			provider := notifMeta{name: "apprise_api", index: id}
-			senders = append(senders, alertSender{name: "apprise_api", index: id, filters: profile.Filters, sendAfterGenAI: profile.SendAfterGenAI, send: func(event models.Event, snap []byte) {
-				SendAppriseAPI(event, bytes.NewReader(snap), provider)
+			senders = append(senders, alertSender{name: "apprise_api", index: id, filters: profile.Filters, sendAfterGenAI: profile.SendAfterGenAI, send: func(event models.Event, snap []byte) DeliveryResult {
+				return SendAppriseAPI(event, bytes.NewReader(snap), provider)
 			}})
 		}
 	}
@@ -368,8 +577,8 @@ func allAlertSenders() []alertSender {
 	for id, profile := range config.ConfigData.Alerts.Bark {
 		if profile.Enabled {
 			provider := notifMeta{name: "bark", index: id}
-			senders = append(senders, alertSender{name: "bark", index: id, filters: profile.Filters, sendAfterGenAI: profile.SendAfterGenAI, send: func(event models.Event, snap []byte) {
-				SendBark(event, provider)
+			senders = append(senders, alertSender{name: "bark", index: id, filters: profile.Filters, sendAfterGenAI: profile.SendAfterGenAI, send: func(event models.Event, snap []byte) DeliveryResult {
+				return SendBark(event, provider)
 			}})
 		}
 	}
@@ -377,8 +586,8 @@ func allAlertSenders() []alertSender {
 	for id, profile := range config.ConfigData.Alerts.Discord {
 		if profile.Enabled {
 			provider := notifMeta{name: "discord", index: id}
-			senders = append(senders, alertSender{name: "discord", index: id, filters: profile.Filters, sendAfterGenAI: profile.SendAfterGenAI, send: func(event models.Event, snap []byte) {
-				SendDiscordMessage(event, bytes.NewReader(snap), provider)
+			senders = append(senders, alertSender{name: "discord", index: id, filters: profile.Filters, sendAfterGenAI: profile.SendAfterGenAI, send: func(event models.Event, snap []byte) DeliveryResult {
+				return SendDiscordMessage(event, bytes.NewReader(snap), provider)
 			}})
 		}
 	}
@@ -386,8 +595,8 @@ func allAlertSenders() []alertSender {
 	for id, profile := range config.ConfigData.Alerts.Gotify {
 		if profile.Enabled {
 			provider := notifMeta{name: "gotify", index: id}
-			senders = append(senders, alertSender{name: "gotify", index: id, filters: profile.Filters, sendAfterGenAI: profile.SendAfterGenAI, send: func(event models.Event, snap []byte) {
-				SendGotifyPush(event, provider)
+			senders = append(senders, alertSender{name: "gotify", index: id, filters: profile.Filters, sendAfterGenAI: profile.SendAfterGenAI, send: func(event models.Event, snap []byte) DeliveryResult {
+				return SendGotifyPush(event, provider)
 			}})
 		}
 	}
@@ -395,8 +604,8 @@ func allAlertSenders() []alertSender {
 	for id, profile := range config.ConfigData.Alerts.Matrix {
 		if profile.Enabled {
 			provider := notifMeta{name: "matrix", index: id}
-			senders = append(senders, alertSender{name: "matrix", index: id, filters: profile.Filters, sendAfterGenAI: profile.SendAfterGenAI, send: func(event models.Event, snap []byte) {
-				SendMatrix(event, bytes.NewReader(snap), provider)
+			senders = append(senders, alertSender{name: "matrix", index: id, filters: profile.Filters, sendAfterGenAI: profile.SendAfterGenAI, send: func(event models.Event, snap []byte) DeliveryResult {
+				return SendMatrix(event, bytes.NewReader(snap), provider)
 			}})
 		}
 	}
@@ -404,8 +613,8 @@ func allAlertSenders() []alertSender {
 	for id, profile := range config.ConfigData.Alerts.Mattermost {
 		if profile.Enabled {
 			provider := notifMeta{name: "mattermost", index: id}
-			senders = append(senders, alertSender{name: "mattermost", index: id, filters: profile.Filters, sendAfterGenAI: profile.SendAfterGenAI, send: func(event models.Event, snap []byte) {
-				SendMattermost(event, provider)
+			senders = append(senders, alertSender{name: "mattermost", index: id, filters: profile.Filters, sendAfterGenAI: profile.SendAfterGenAI, send: func(event models.Event, snap []byte) DeliveryResult {
+				return SendMattermost(event, provider)
 			}})
 		}
 	}
@@ -413,8 +622,8 @@ func allAlertSenders() []alertSender {
 	for id, profile := range config.ConfigData.Alerts.Ntfy {
 		if profile.Enabled {
 			provider := notifMeta{name: "ntfy", index: id}
-			senders = append(senders, alertSender{name: "ntfy", index: id, filters: profile.Filters, sendAfterGenAI: profile.SendAfterGenAI, send: func(event models.Event, snap []byte) {
-				SendNtfyPush(event, bytes.NewReader(snap), provider)
+			senders = append(senders, alertSender{name: "ntfy", index: id, filters: profile.Filters, sendAfterGenAI: profile.SendAfterGenAI, send: func(event models.Event, snap []byte) DeliveryResult {
+				return SendNtfyPush(event, bytes.NewReader(snap), provider)
 			}})
 		}
 	}
@@ -422,8 +631,8 @@ func allAlertSenders() []alertSender {
 	for id, profile := range config.ConfigData.Alerts.Pushover {
 		if profile.Enabled {
 			provider := notifMeta{name: "pushover", index: id}
-			senders = append(senders, alertSender{name: "pushover", index: id, filters: profile.Filters, sendAfterGenAI: profile.SendAfterGenAI, send: func(event models.Event, snap []byte) {
-				SendPushoverMessage(event, bytes.NewReader(snap), provider)
+			senders = append(senders, alertSender{name: "pushover", index: id, filters: profile.Filters, sendAfterGenAI: profile.SendAfterGenAI, send: func(event models.Event, snap []byte) DeliveryResult {
+				return SendPushoverMessage(event, bytes.NewReader(snap), provider)
 			}})
 		}
 	}
@@ -431,8 +640,8 @@ func allAlertSenders() []alertSender {
 	for id, profile := range config.ConfigData.Alerts.Signal {
 		if profile.Enabled {
 			provider := notifMeta{name: "signal", index: id}
-			senders = append(senders, alertSender{name: "signal", index: id, filters: profile.Filters, sendAfterGenAI: profile.SendAfterGenAI, send: func(event models.Event, snap []byte) {
-				SendSignalMessage(event, bytes.NewReader(snap), provider)
+			senders = append(senders, alertSender{name: "signal", index: id, filters: profile.Filters, sendAfterGenAI: profile.SendAfterGenAI, send: func(event models.Event, snap []byte) DeliveryResult {
+				return SendSignalMessage(event, bytes.NewReader(snap), provider)
 			}})
 		}
 	}
@@ -440,8 +649,8 @@ func allAlertSenders() []alertSender {
 	for id, profile := range config.ConfigData.Alerts.SMTP {
 		if profile.Enabled {
 			provider := notifMeta{name: "smtp", index: id}
-			senders = append(senders, alertSender{name: "smtp", index: id, filters: profile.Filters, sendAfterGenAI: profile.SendAfterGenAI, send: func(event models.Event, snap []byte) {
-				SendSMTP(event, bytes.NewReader(snap), provider)
+			senders = append(senders, alertSender{name: "smtp", index: id, filters: profile.Filters, sendAfterGenAI: profile.SendAfterGenAI, send: func(event models.Event, snap []byte) DeliveryResult {
+				return SendSMTP(event, bytes.NewReader(snap), provider)
 			}})
 		}
 	}
@@ -449,8 +658,8 @@ func allAlertSenders() []alertSender {
 	for id, profile := range config.ConfigData.Alerts.Telegram {
 		if profile.Enabled {
 			provider := notifMeta{name: "telegram", index: id}
-			senders = append(senders, alertSender{name: "telegram", index: id, filters: profile.Filters, sendAfterGenAI: profile.SendAfterGenAI, send: func(event models.Event, snap []byte) {
-				SendTelegramMessage(event, bytes.NewReader(snap), provider)
+			senders = append(senders, alertSender{name: "telegram", index: id, filters: profile.Filters, sendAfterGenAI: profile.SendAfterGenAI, send: func(event models.Event, snap []byte) DeliveryResult {
+				return SendTelegramMessage(event, bytes.NewReader(snap), provider)
 			}})
 		}
 	}
@@ -458,8 +667,8 @@ func allAlertSenders() []alertSender {
 	for id, profile := range config.ConfigData.Alerts.Webhook {
 		if profile.Enabled {
 			provider := notifMeta{name: "webhook", index: id}
-			senders = append(senders, alertSender{name: "webhook", index: id, filters: profile.Filters, sendAfterGenAI: profile.SendAfterGenAI, send: func(event models.Event, snap []byte) {
-				SendWebhook(event, provider)
+			senders = append(senders, alertSender{name: "webhook", index: id, filters: profile.Filters, sendAfterGenAI: profile.SendAfterGenAI, send: func(event models.Event, snap []byte) DeliveryResult {
+				return SendWebhook(event, provider)
 			}})
 		}
 	}
@@ -468,23 +677,31 @@ func allAlertSenders() []alertSender {
 	// lives here, not in eligibleAlertSenders, so scheduled summaries (which
 	// call allAlertSenders directly) respect it too.
 	var kept []alertSender
+	var channelOff []notifMeta
 	for _, sender := range senders {
 		if controls.ChannelEnabled(sender.name, sender.index) {
 			kept = append(kept, sender)
+		} else {
+			channelOff = append(channelOff, notifMeta{name: sender.name, index: sender.index})
 		}
 	}
-	return kept
+	return kept, channelOff, len(senders)
 }
 
-// eligibleAlertSenders applies each profile's filters before reserving a cooldown.
-func eligibleAlertSenders(events []models.Event) []alertSender {
-	var senders []alertSender
-	for _, sender := range allAlertSenders() {
-		if checkAlertFilters(events, sender.filters, notifMeta{name: sender.name, index: sender.index}) {
+// eligibleAlertSenders applies each profile's filters before reserving a
+// cooldown, returning the eligible senders plus the profiles each earlier
+// gate removed (per-profile filter sub-reasons, channel switches) and the
+// enabled-profile count, for the ledger explanation.
+func eligibleAlertSenders(events []models.Event) (senders []alertSender, filtered []Delivery, channelOff []notifMeta, enabledProfiles int) {
+	all, channelOff, enabledProfiles := allAlertSendersDetailed()
+	for _, sender := range all {
+		if ok, subReason, _ := checkAlertFilters(events, sender.filters, notifMeta{name: sender.name, index: sender.index}); ok {
 			senders = append(senders, sender)
+		} else {
+			filtered = append(filtered, Delivery{Provider: sender.name, Index: sender.index, Status: DeliverySkipped, Error: "provider_filter:" + subReason})
 		}
 	}
-	return senders
+	return senders, filtered, channelOff, enabledProfiles
 }
 
 // awaitAlertDelivery waits until no alert for reviewID is being delivered,

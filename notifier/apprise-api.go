@@ -31,9 +31,8 @@ type AppriseAPIAttachment struct {
 }
 
 // SendAppriseAPI forwards alert messages to Apprise API notification server
-func SendAppriseAPI(event models.Event, snapshot io.Reader, provider notifMeta) {
+func SendAppriseAPI(event models.Event, snapshot io.Reader, provider notifMeta) DeliveryResult {
 	profile := config.ConfigData.Alerts.AppriseAPI[provider.index]
-	status := &config.Internal.Status.Notifications.AppriseAPI[provider.index]
 
 	// Build notification
 	var message string
@@ -82,8 +81,7 @@ func SendAppriseAPI(event models.Event, snapshot io.Reader, provider notifMeta) 
 			Err(err).
 			Int("provider_id", provider.index).
 			Msg("Unable to send alert")
-		status.NotifFailure(err.Error())
-		return
+		return deliveryFailure(err.Error())
 	}
 
 	// Build URL
@@ -104,13 +102,12 @@ func SendAppriseAPI(event models.Event, snapshot io.Reader, provider notifMeta) 
 			Err(err).
 			Int("provider_id", provider.index).
 			Msg("Unable to send alert")
-		status.NotifFailure(err.Error())
-		return
+		return deliveryFailure(err.Error())
 	}
 	log.Info().
 		Str("event_id", event.ID).
 		Str("provider", "Apprise API").
 		Int("provider_id", provider.index).
 		Msg("Alert sent")
-	status.NotifSuccess()
+	return deliverySuccess()
 }

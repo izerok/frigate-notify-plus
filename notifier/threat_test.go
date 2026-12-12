@@ -91,12 +91,12 @@ func TestSendNtfyThreatPriority(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.threat, func(t *testing.T) {
-			SendNtfyPush(threatEvent(tc.threat), nil, notifMeta{name: "ntfy", index: 0})
+			result := SendNtfyPush(threatEvent(tc.threat), nil, notifMeta{name: "ntfy", index: 0})
 			if gotPriority != tc.want {
 				t.Errorf("X-Priority = %q, want %q (threat %q)", gotPriority, tc.want, tc.threat)
 			}
-			if config.Internal.Status.Notifications.Ntfy[0].Sent == 0 {
-				t.Error("expected the ntfy send to succeed (sent counter still 0)")
+			if !result.OK {
+				t.Errorf("expected the send to succeed, got %+v", result)
 			}
 		})
 	}
@@ -144,12 +144,12 @@ func TestSendGotifyThreatPriority(t *testing.T) {
 			config.ConfigData.Alerts.Gotify = []models.Gotify{
 				{AlertCommon: models.AlertCommon{Enabled: true}, Server: srv.URL, Token: "tok", Priority: tc.profilePriority},
 			}
-			SendGotifyPush(threatEvent(tc.threat), notifMeta{name: "gotify", index: 0})
+			result := SendGotifyPush(threatEvent(tc.threat), notifMeta{name: "gotify", index: 0})
 			if gotPriority != tc.want {
 				t.Errorf("gotify priority = %d, want %d", gotPriority, tc.want)
 			}
-			if config.Internal.Status.Notifications.Gotify[0].Sent == 0 {
-				t.Error("expected the gotify send to succeed (sent counter still 0)")
+			if !result.OK {
+				t.Errorf("expected the send to succeed, got %+v", result)
 			}
 		})
 	}
@@ -210,12 +210,12 @@ func TestSendPushoverThreatPriority(t *testing.T) {
 					Retry: 60, Expire: 3600,
 				},
 			}
-			SendPushoverMessage(threatEvent(tc.threat), nil, notifMeta{name: "pushover", index: 0})
+			result := SendPushoverMessage(threatEvent(tc.threat), nil, notifMeta{name: "pushover", index: 0})
 			if gotPriority != tc.want {
 				t.Errorf("pushover priority = %q, want %q", gotPriority, tc.want)
 			}
-			if config.Internal.Status.Notifications.Pushover[0].Sent == 0 {
-				t.Error("expected the pushover send to succeed (sent counter still 0)")
+			if !result.OK {
+				t.Errorf("expected the send to succeed, got %+v", result)
 			}
 		})
 	}

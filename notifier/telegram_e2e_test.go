@@ -64,14 +64,13 @@ func TestTelegramGenAISummaryAfterSnapshotThenClipE2E(t *testing.T) {
 	profile.Enabled = true
 	config.ConfigData.Alerts.Telegram = []models.Telegram{profile}
 	config.Internal.Status.Notifications.Telegram = make([]models.NotifierStatus, 1)
-	status := &config.Internal.Status.Notifications.Telegram[0]
 	provider := notifMeta{name: "telegram", index: 0}
 
 	// --- Step 1: initial alert (snapshot delivered, then upgraded to clip) ---
 	alert := models.Event{ID: "evt1", Camera: "front_door", HasSnapshot: true, HasClip: true}
 	alert.Extra.ReviewID = reviewID
 	alert.Extra.CameraName = "Front Door"
-	SendTelegramMessage(alert, bytes.NewReader([]byte("FAKE-SNAPSHOT")), provider)
+	alertResult := SendTelegramMessage(alert, bytes.NewReader([]byte("FAKE-SNAPSHOT")), provider)
 
 	// The snapshot message ID must be cached for the later GenAI edit.
 	if cachedID := NotifCacheGet(reviewID, "telegram:0"); cachedID != "555" {
@@ -87,7 +86,7 @@ func TestTelegramGenAISummaryAfterSnapshotThenClipE2E(t *testing.T) {
 	update.Extra.GenAISummary = genaiDetail
 	update.Extra.GenAIThreatLevel = "Normal"
 	update.Extra.GenAIObservations = []string{"A courier walks up to the porch.", "The courier leaves a parcel and walks away."}
-	SendTelegramMessage(update, bytes.NewReader(nil), provider)
+	updateResult := SendTelegramMessage(update, bytes.NewReader(nil), provider)
 
 	// --- Assert the full request sequence ---
 	mu.Lock()
@@ -163,9 +162,9 @@ func TestTelegramGenAISummaryAfterSnapshotThenClipE2E(t *testing.T) {
 		t.Errorf("observations timeline should be placed before the links line, got: %q", caption)
 	}
 
-	// Both sends are reported as successful (1 snapshot + 1 GenAI edit).
-	if status.Sent != 2 || status.Failed != 0 {
-		t.Errorf("expected status sent=2 failed=0, got sent=%d failed=%d", status.Sent, status.Failed)
+	// Both sends report success (1 snapshot + 1 GenAI edit).
+	if !alertResult.OK || !updateResult.OK {
+		t.Errorf("expected both deliveries to succeed, got alert=%+v update=%+v", alertResult, updateResult)
 	}
 }
 

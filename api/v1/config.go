@@ -122,7 +122,7 @@ func reloadCfg(newconfig config.Config, skipSave bool, skipBackup bool) {
 
 	config.ConfigData = newconfig
 	// History retention follows the live config (trim applies immediately).
-	notifier.SetHistoryRetention(models.DerefInt(newconfig.Alerts.General.HistoryRetention, notifier.DefaultHistoryRetention))
+	notifier.SetHistoryRetention(models.DerefInt(newconfig.Alerts.General.LedgerRetention, notifier.DefaultHistoryRetention))
 	// Publish the proxy settings of the config now in use. This is the
 	// point where a config becomes live, so a save that failed validation
 	// never reaches here and leaves the previous proxy untouched.

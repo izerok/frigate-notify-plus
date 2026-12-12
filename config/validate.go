@@ -600,6 +600,16 @@ func (c *Config) normalizePointerDefaults() {
 			}
 		}
 	}
+	if c.Alerts.General.LedgerRetention == nil {
+		// Migration: a legacy history_retention becomes the ledger
+		// retention; with neither set the ledger default applies (the
+		// ledger also records suppressions, so it keeps more).
+		if c.Alerts.General.HistoryRetention != nil {
+			c.Alerts.General.LedgerRetention = models.IntPtr(*c.Alerts.General.HistoryRetention)
+		} else {
+			c.Alerts.General.LedgerRetention = models.IntPtr(2000)
+		}
+	}
 	if c.Alerts.General.HistoryRetention == nil {
 		c.Alerts.General.HistoryRetention = models.IntPtr(100)
 	}
@@ -914,6 +924,9 @@ func (c *Config) validateHistoryStats() []string {
 	var errs []string
 	if r := c.Alerts.General.HistoryRetention; r != nil && (*r < 100 || *r > 5000) {
 		errs = append(errs, "alerts.general.history_retention: must be between 100 and 5000")
+	}
+	if r := c.Alerts.General.LedgerRetention; r != nil && (*r < 100 || *r > 20000) {
+		errs = append(errs, "alerts.general.ledger_retention: must be between 100 and 20000")
 	}
 	d := c.Alerts.General.StatsDigest
 	if d.Frequency != "" && d.Frequency != "daily" && d.Frequency != "weekly" {

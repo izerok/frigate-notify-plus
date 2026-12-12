@@ -256,11 +256,10 @@ func TestSendTelegramSnapshotThenClipTranscoded(t *testing.T) {
 	config.ConfigData.Alerts.General.MaxSnapRetry = 2
 
 	profile := models.Telegram{ChatID: 1, ClipMaxSize: 1, ClipTranscode: true}
-	status := &models.NotifierStatus{}
 	event := models.Event{ID: "evt1", HasSnapshot: true, HasClip: true}
 	provider := notifMeta{name: "telegram", index: 0}
 
-	sendTelegramSnapshotThenClip(bot, profile, status, event, bytes.NewReader([]byte("FAKE-SNAPSHOT")), "caption", provider)
+	_ = sendTelegramSnapshotThenClip(bot, profile, event, bytes.NewReader([]byte("FAKE-SNAPSHOT")), "caption", provider)
 
 	mu.Lock()
 	defer mu.Unlock()
@@ -297,11 +296,11 @@ func TestSendTelegramSnapshotThenClipTranscodeFailed(t *testing.T) {
 	config.ConfigData.Alerts.General.MaxSnapRetry = 2
 
 	profile := models.Telegram{ChatID: 1, ClipTranscode: true}
-	status := &models.NotifierStatus{}
+	var result DeliveryResult
 	event := models.Event{ID: "evt1", HasSnapshot: true, HasClip: true}
 	provider := notifMeta{name: "telegram", index: 0}
 
-	sendTelegramSnapshotThenClip(bot, profile, status, event, bytes.NewReader([]byte("FAKE-SNAPSHOT")), "caption", provider)
+	result = sendTelegramSnapshotThenClip(bot, profile, event, bytes.NewReader([]byte("FAKE-SNAPSHOT")), "caption", provider)
 
 	mu.Lock()
 	defer mu.Unlock()
@@ -309,8 +308,8 @@ func TestSendTelegramSnapshotThenClipTranscodeFailed(t *testing.T) {
 	if got := endpoints(telegramCalls(*reqs)); !slices.Equal(got, []string{"sendPhoto"}) {
 		t.Errorf("expected only the snapshot to be sent, got %v", got)
 	}
-	if status.Sent != 1 || status.Failed != 0 {
-		t.Errorf("expected status sent=1 failed=0, got sent=%d failed=%d", status.Sent, status.Failed)
+	if !result.OK {
+		t.Errorf("expected delivery success, got %+v", result)
 	}
 }
 

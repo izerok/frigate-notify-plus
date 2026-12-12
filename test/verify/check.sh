@@ -934,7 +934,7 @@ d = json.load(sys.stdin)
 assert d['total'] >= 1, d
 print('digest recorded in history')
 "
-for needle in 'loadHistoryPage' 'exportHistory' 'id="histFrom"' 'statsDigestHtml' 'digest.cardHead' 'cfg.historyRetention'; do
+for needle in 'loadHistoryPage' 'exportHistory' 'id="histFrom"' 'statsDigestHtml' 'digest.cardHead' 'cfg.ledgerRetention'; do
   grep -qF "$needle" /tmp/ui.html || { echo "FAIL: served UI lacks $needle"; exit 1; }
 done
 echo "history + stats digest phase ok"
@@ -1019,5 +1019,112 @@ for needle in 'page-system' 'sys.backupTitle' 'loadSystem' 'loginOverlay' 'sys.a
   grep -qF "$needle" /tmp/ui.html || { echo "FAIL: served UI lacks $needle"; exit 1; }
 done
 echo "backup + auth phase ok"
+
+echo "== delivery ledger phase (20): v0.3.0 WS-A =="
+# Normalize routing so every enabled profile is a target, then walk the
+# ledger scenarios: partial failure, quiet hours, zone filter, cooldown.
+ledger_put() {
+  curl -fsS $API/api/v1/config > /tmp/config-got.json
+  python3 - "$@" <<'EOF'
+import json, sys
+c = json.load(open('/tmp/config-got.json'))["config"]
+alerts = c.setdefault("alerts", {})
+mode = sys.argv[1]
+if mode == "partial":
+    alerts.setdefault("routing", {})["rules"] = []
+    alerts["routing"]["escalation"] = []
+    alerts["webhook"][1]["server"] = "http://127.0.0.1:9/hook"
+elif mode == "unpartial":
+    alerts["webhook"][1]["server"] = "http://127.0.0.1:18081/hook2"
+elif mode == "quiet":
+    import datetime
+    now = datetime.datetime.now(datetime.timezone.utc)
+    alerts["quiet"] = {
+        "start": (now - datetime.timedelta(hours=1)).strftime("%H:%M"),
+        "end": (now + datetime.timedelta(hours=1)).strftime("%H:%M"),
+    }
+elif mode == "unquiet":
+    alerts["quiet"] = {"start": "00:00", "end": "00:00"}
+elif mode == "zone":
+    alerts.setdefault("zones", {})["unzoned"] = "drop"
+elif mode == "unzone":
+    alerts.setdefault("zones", {})["unzoned"] = "allow"
+elif mode == "cooldown":
+    alerts.setdefault("general", {})["cooldown"] = 3600
+elif mode == "uncooldown":
+    alerts.setdefault("general", {})["cooldown"] = 0
+json.dump({"config": c}, open('/tmp/config-put.json', 'w'))
+EOF
+  curl -fsS -X PUT -H 'Content-Type: application/json' --data @/tmp/config-put.json $API/api/v1/config | grep -q '"status":"ok"'
+  sleep 3
+}
+wait_ledger() {
+  # wait_ledger <query>: poll history until total >= 1 (30s)
+  local q=$1 i
+  for i in $(seq 1 30); do
+    if curl -fsS "$API/api/v1/history?$q&limit=5" | python3 -c "import json,sys; sys.exit(0 if json.load(sys.stdin)['total']>=1 else 1)"; then
+      return 0
+    fi
+    sleep 1
+  done
+  echo "FAIL: no ledger entry for $q"
+  curl -fsS "$API/api/v1/history?limit=5"
+  exit 1
+}
+# (1) Partial failure: webhook#1 dead, the rest deliver.
+ledger_put partial
+python3 test/verify/publish_mqtt.py genai
+wait_ledger "decision=partial"
+curl -fsS "$API/api/v1/history?decision=partial&limit=1" | python3 -c "
+import json,sys
+e = json.load(sys.stdin)['history'][0]
+assert e['result'] == 'partial' and e['reason_code'] == 'provider_failed', e
+assert e['id'] and e['kind'] in ('genai_update','alert'), e
+d = {(x['provider'],x['index']):x['status'] for x in e['deliveries']}
+assert d.get(('webhook',0)) == 'sent' and d.get(('webhook',1)) == 'failed', d
+assert e['gates'] and e['gates'][-1]['gate'] == 'delivery', e['gates']
+print('ledger partial ok', d)
+"
+ledger_put unpartial
+# (2) Quiet hours suppression, recorded with its reason. Quiet is an
+# event-layer gate, so it needs a fresh review (GenAI updates bypass it).
+ledger_put quiet
+python3 test/verify/publish_mqtt.py new2
+wait_ledger "reason=quiet_global"
+ledger_put unquiet
+echo "ledger quiet suppression ok"
+# (3) Zone filter suppression on a fresh review (mock detection has no zones).
+ledger_put zone
+python3 test/verify/publish_mqtt.py new3
+wait_ledger "reason=zone_unzoned"
+ledger_put unzone
+echo "ledger zone suppression ok"
+# (4) Cooldown suppression: a fresh review inside the cooldown window.
+ledger_put cooldown
+python3 test/verify/publish_mqtt.py new4
+wait_ledger "reason=cooldown"
+ledger_put uncooldown
+echo "ledger cooldown suppression ok"
+# (5) Summary aggregation + reason facet + UI markers.
+curl -fsS "$API/api/v1/ledger/summary?window=24h" | python3 -c "
+import json,sys
+d = json.load(sys.stdin)
+assert d['by_decision'].get('partial',0) >= 1, d
+assert d['by_decision'].get('suppressed',0) >= 3, d
+for r in ('quiet_global','zone_unzoned','cooldown'):
+    assert d['by_reason'].get(r,0) >= 1, (r,d)
+assert d['retention'] == 2000, d
+print('ledger summary ok', d['by_decision'], d['by_reason'])
+"
+curl -fsS "$API/api/v1/history?limit=1" | python3 -c "
+import json,sys
+d = json.load(sys.stdin)
+assert 'cooldown' in d['reasons'] and d['retention'] == 2000, d
+print('ledger reasons facet ok', d['reasons'])
+"
+for needle in 'ledgerChips' 'histFilterReason' 'toggleLedgerDetail' 'hist.reason.cooldown' 'hist.gate.delivery' 'cfg.ledgerRetention' 'loadLedgerSummary'; do
+  grep -qF "$needle" /tmp/ui.html || { echo "FAIL: served UI lacks $needle"; exit 1; }
+done
+echo "delivery ledger phase ok"
 
 echo "ALL CHECKS PASSED"

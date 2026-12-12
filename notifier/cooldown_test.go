@@ -107,7 +107,8 @@ func TestSendAlertCooldown(t *testing.T) {
 	// Multiple providers remain eligible together for a review containing multiple detections.
 	config.ConfigData.Alerts.Webhook = append(config.ConfigData.Alerts.Webhook, config.ConfigData.Alerts.Webhook[0])
 	events := []models.Event{{Camera: "driveway"}, {Camera: "driveway"}}
-	if got := len(eligibleAlertSenders(events)); got != 2 {
+	eligible, _, _, _ := eligibleAlertSenders(events)
+	if got := len(eligible); got != 2 {
 		t.Fatalf("got %d eligible providers, want 2", got)
 	}
 	if !notificationCooldown.allow("driveway", config.ConfigData.Alerts.General) {

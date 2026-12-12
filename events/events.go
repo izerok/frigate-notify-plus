@@ -49,7 +49,8 @@ func processEvent(event models.Event) {
 	}
 
 	// Check that event passes configured filters
-	if !checkEventFilters(event, true) {
+	if ok, sup := checkEventFilters(event, true); !ok {
+		sup.record(event)
 		return
 	}
 
