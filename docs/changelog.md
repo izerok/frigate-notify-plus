@@ -1,5 +1,39 @@
 # Changelog
 
+## [v0.7.0](https://github.com/izerok/frigate-notify-plus/releases/tag/v0.7.0) - Dec 15 2026
+
+「彻底优化」第二轮：布局允许重构。设计令牌收敛、说明墙拆解、总览/渠道/搜索重构、移动与平板补齐。纯控制台改动：后端 API 与配置格式零迁移，旧 hash 路由别名保留，七主题×深浅与中英双语对等保留。
+
+"Thorough optimization" round 2, layout restructure allowed: design-token convergence, the help-text wall dismantled, dashboard/channels/search rebuilt, mobile and tablet completed. Console-only: zero backend/config migration, old hash-route aliases kept, seven themes × light/dark and zh/en parity kept.
+
+### 设计系统与密度 Design system & density
+
+ - 字号收敛为 7 级令牌、间距吸附 4px 网格、圆角 4 级、阴影 3 级 elevation；语义色立规（绿只表健康、红只表失败/危险、开关开=主题色）；按钮三级层级（primary/secondary/ghost+危险红字）；卡片嵌套去边框去影。
+ - 字段说明默认收进「?」折叠，「显示全部说明」全局开关；长段落收进「这页怎么工作」；策略页子区（代理/回调/反馈/信号/问通知/升级/摘要/断连）折叠为摘要行，页签吸顶+锚点目录；策略页桌面 4000px→约 1900px（≤2 屏）。
+ - 账本：问通知桌面也折叠、分页 20 条、日期快捷（今天/7 天/全部）、首条记录 555px→413px；密度单选修复。
+ - Type collapses to 7 tokens, spacing snaps to a 4px grid, radius to 4 levels, shadows to 3 elevations; semantic colour rules (green = healthy only, red = failure/danger only, switch-on = accent); three-level button hierarchy; nested cards lose borders/shadows.
+ - Field help folds behind "?" with a global show-all-help toggle; long prose folds into "How this page works"; policy subsections (proxy/callbacks/feedback/signals/ask/escalation/digest/disconnect) become summary rows with sticky tabs + anchor TOC; policy page 4000px → ~1900px desktop (≤2 screens).
+ - Ledger: ask folds on desktop too, 20 per page, date shortcuts (today/7d/all), first record 555px → 413px; density single-select fixed.
+
+### 布局重构 Layout restructure
+
+ - 总览「需要处理」置顶并带直达修复（去修跳渠道卡展开高亮/发送测试/查看账本）；统计卡加 24h 趋势火花线；自检折进技术详情。
+ - 渠道卡整头可点展开、「发送测试」常驻卡头、最近失败红点；开关统一为拨杆（role=switch）；行内次级动作收进「…」菜单；场景已生效禁用按钮。
+ - 搜索索引重建：别名（摄像头→相机、误报→反馈、静音→静默、密码→备份…）、去重、精确标题优先；反馈行加「查看这些通知/去建规则」动作，不再死胡同。
+ - Dashboard "Needs attention" moves to the top with direct-fix actions (fix jumps to the expanded channel card, send test, view ledger); stat cards gain 24h trend sparklines; self-check folds into technical details.
+ - Channel card headers are clickable, test-send is persistent in the header, recent failures get a dot; switches unify as toggles (role=switch); secondary row actions move into a "…" menu; the active scene's button disables.
+ - Search index rebuilt with aliases (camera/false-alarm/mute/password…), de-duplication and exact-title priority; feedback rows gain "view these notifications / create a rule" actions instead of a dead end.
+
+### 移动与平板 Mobile & tablet
+
+ - 开关标签不再被拨杆压字（P0）；控制行两段式，说明永不竖排；备份/反馈表卡片化；721–1024px 图标栏+触控密度；确认弹窗底部 sheet；下拉刷新+切回前台刷新（只读页）；12px 字号地板（<12px 节点 638→0）。
+ - Switch labels are no longer crushed by the toggle (P0); control rows go two-tier so descriptions never render vertically; backup/feedback tables become cards; 721–1024px gets an icon rail with touch density; confirms become bottom sheets; pull-to-refresh + visibilitychange refresh on read-only pages; 12px font floor (<12px nodes 638 → 0).
+
+### 升级注意 Upgrade notes
+
+ - 纯控制台版本：配置与后端零迁移，旧书签 hash 路由别名继续有效。说明默认折叠——需要时点字段旁「?」或页头「显示全部说明」。
+ - Console-only release: zero config/backend migration, old hash-route bookmarks keep working. Help is folded by default — use the "?" beside a field or "Show all help" in the page header.
+
 ## [v0.6.0](https://github.com/izerok/frigate-notify-plus/releases/tag/v0.6.0) - Dec 13 2026
 
 「好用打磨」第一轮：修浅/深切换感知 bug，反馈层、可达性、视觉节奏三波一次做完。旧配置原样加载，后端 API 与配置格式不变（仅新增忽略建议撤销端点）。
