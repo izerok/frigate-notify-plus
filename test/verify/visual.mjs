@@ -137,6 +137,57 @@ try {
     });
     await ctx.close();
   }
+
+  // v0.7.0 W3: search aliases/dedupe, channel test surfaced, scene state
+  {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 1000 }, colorScheme: 'light', locale: 'zh-CN' });
+    const page = await ctx.newPage();
+    await page.addInitScript(() => { localStorage.setItem('frigate-notify-lang', 'zh');
+      localStorage.setItem('frigate-notify-theme', 'carbon'); localStorage.setItem('frigate-notify-mode', 'light'); });
+    await page.goto(base + '#/dashboard', { waitUntil: 'load' });
+    await page.waitForTimeout(1600);
+    await probe('search aliases', async () => {
+      const st = await page.evaluate(() => {
+        const input = document.getElementById('globalSearch');
+        const run = q => { input.value = q; globalSearchInput(input);
+          return [...document.querySelectorAll('#globalSearchResults .sb-search-item')].map(b => b.textContent.trim()); };
+        return { cam: run('摄像头'), fa: run('误报'), pw: run('密码'), cool: run('冷却') };
+      });
+      check('search 摄像头 hits', st.cam.length > 0, JSON.stringify(st.cam));
+      check('search 误报 hits', st.fa.length > 0, JSON.stringify(st.fa));
+      check('search 密码 deduped', new Set(st.pw).size === st.pw.length, JSON.stringify(st.pw));
+      check('search 冷却 no stale 通用提醒 title', !st.cool.some(x => x.startsWith('通用提醒')), JSON.stringify(st.cool));
+    });
+    await page.goto(base + '#/channels', { waitUntil: 'load' });
+    await page.waitForTimeout(1600);
+    await probe('channel card', async () => {
+      const st = await page.evaluate(() => ({
+        heads: document.querySelectorAll('.profile-head').length,
+        testBtns: document.querySelectorAll('.prof-test-head').length,
+      }));
+      check('channel test-send surfaced in head', st.heads === 0 || st.testBtns >= st.heads, JSON.stringify(st));
+      if (st.heads > 0) {
+        const box = await page.locator('.profile-head b').first().boundingBox();
+        if (box) await page.mouse.click(box.x + 4, box.y + box.height / 2);
+        await page.waitForTimeout(500);
+        const exp = await page.evaluate(() => document.querySelectorAll('.profile-card.expanded .prof-body').length);
+        check('channel card head click expands', exp > 0, 'expanded=' + exp);
+      }
+    });
+    await page.goto(base + '#/controls', { waitUntil: 'load' });
+    await page.waitForTimeout(1600);
+    await probe('controls hierarchy', async () => {
+      const st = await page.evaluate(() => ({
+        switches: document.querySelectorAll('.ctrl-row .qswitch').length,
+        menus: document.querySelectorAll('.ctrl-row .row-menu').length,
+        activePrimary: [...document.querySelectorAll('.scene-activate')].filter(b => b.disabled && b.classList.contains('primary')).length,
+      }));
+      check('switches unified qswitch', st.switches > 0, JSON.stringify(st));
+      check('row secondary actions in menu', st.menus > 0, JSON.stringify(st));
+      check('active scene not primary', st.activePrimary === 0, JSON.stringify(st));
+    });
+    await ctx.close();
+  }
 } finally {
   await browser.close();
 }
