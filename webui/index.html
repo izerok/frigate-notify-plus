@@ -2082,7 +2082,10 @@ label:has(>input[type=checkbox])>input[type=checkbox]{ flex:none; }
 /* phone */
 @media (max-width:720px){
   .app-main{ margin-left:0; }
-  .bottombar button{ font-size:var(--t-cap); }
+  .bottombar{ box-sizing:border-box; max-width:100vw; }
+  .bottombar button{ font-size:var(--t-cap); min-width:0; }
+  .dash-main-grid>*{ min-width:0; }
+  .card{ max-width:100%; box-sizing:border-box; }
   /* dashboard: status -> quick controls -> recent -> stats compact */
   .dash-main-grid{ display:flex; flex-direction:column; }
   .dash-main-grid>*:nth-child(2){ order:-1; }
@@ -3198,13 +3201,15 @@ function foldSubsections(root){
   });
   // Big nested cards (digest/disconnect/escalation) fold to summary rows.
   root.querySelectorAll('.cfg-section .card .card, .cfg-section > .card ~ .card').forEach(card=>{
-    if(card.closest('details.sub-fold') || card.classList.contains('rule-card')) return;
+    if(card.closest('details.sub-fold') || card.classList.contains('rule-card') || card.classList.contains('signal-card')) return;
+    // digest/disconnect reuse .schedule-card; collectConfig excludes them
+    // by id, so the id must stay on the card, never move to the wrapper.
+    if(card.classList.contains('schedule-card') && card.id!=='statsDigestCard' && card.id!=='disconnectCard') return;
     if((card.textContent||'').trim().length < 260) return;
     const head = card.querySelector('h2,h3,h4');
     if(!head) return;
     const d = document.createElement('details');
     d.className = 'sub-fold card';
-    if(card.id){ d.id = card.id; card.removeAttribute('id'); }
     const sum = document.createElement('summary');
     sum.innerHTML = '<span>'+head.innerHTML+'</span>';
     card.parentNode.insertBefore(d, card);
