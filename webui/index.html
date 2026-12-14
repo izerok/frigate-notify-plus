@@ -2014,6 +2014,41 @@ body.help-open .field-help[hidden]{ display:block; }
 .hist-date{ font-size:var(--t-cap); }
 html[data-density="compact"] .hist-body,html[data-density="compact"] .hist-chips{ display:none; }
 
+
+/* ===== v0.7.0 W3 layout ===== */
+
+/* dashboard protagonist */
+.dash-needs{ border-color:color-mix(in srgb, var(--fn-danger) 45%, var(--fn-border)); margin-bottom:var(--s4); }
+.need-row{ display:flex; align-items:center; gap:var(--s3); flex-wrap:wrap; padding:var(--s2) 0; }
+.dash-stat{ position:relative; text-align:left; }
+.dash-stat::after{ content:"›"; position:absolute; top:8px; right:12px; color:var(--fn-text-faint); font-size:var(--t-row); }
+.dash-trend{ display:block; width:100%; height:28px; margin-top:var(--s2); }
+.recent-fb .btn{ background:transparent; border-color:transparent; box-shadow:none; color:var(--fn-text-muted); }
+.recent-fb .btn:hover{ background:var(--fn-surface-2); color:var(--fn-text); }
+/* channel cards */
+.profile-head{ cursor:pointer; }
+.profile-head:hover{ background:var(--fn-surface-2); }
+.prof-dot.bad{ background:var(--fn-danger); }
+.prof-dot.on{ background:var(--fn-ok); }
+.prof-test-head{ flex:none; }
+/* row menus */
+.row-menu{ position:relative; }
+.row-menu>summary{ list-style:none; cursor:pointer; min-width:40px; text-align:center; font-size:var(--t-row); }
+.row-menu>summary::-webkit-details-marker{ display:none; }
+.row-menu-items{ position:absolute; right:0; top:calc(100% + 4px); z-index:30; display:flex; flex-direction:column;
+  min-width:190px; padding:var(--s1); background:var(--fn-surface); border:1px solid var(--fn-border);
+  border-radius:var(--r-card); box-shadow:var(--e-pop); }
+.row-menu-items .btn{ justify-content:flex-start; text-align:left; }
+.ctrl-row{ position:relative; }
+.ctrl-main{ flex:1 1 220px; min-width:0; }
+.ctrl-name,.ctrl-sub{ overflow-wrap:anywhere; }
+.fb-actions{ display:flex; gap:var(--s1); margin-top:var(--s1); flex-wrap:wrap; }
+input[type=checkbox]:checked{ background:var(--fn-accent-fill); }
+.prof-enable input[type=checkbox]:checked{ background:var(--fn-accent-fill); }
+.wiz-gate-hint{ margin-left:var(--s3); font-size:var(--t-sub); }
+.fb-hours{ border-bottom:1px solid var(--fn-border); }
+.fb-hour-bar{ border-radius:var(--r-modal) var(--r-modal) 0 0; }
+
 </style>
 </head>
 <body>
@@ -2142,12 +2177,12 @@ html[data-density="compact"] .hist-body,html[data-density="compact"] .hist-chips
             <button type="button" class="btn" onclick="loadStatus(false, this)"><svg class="icon" aria-hidden="true"><use href="#i-refresh"></use></svg><span data-i18n="common.refresh">刷新</span></button>
           </div>
         </div>
-        <div class="dash-stats" id="dashStats" aria-busy="true"><div class="skel-card skel" aria-hidden="true"><div class="skel-line w40"></div><div class="skel-line w60"></div><div class="skel-line w80"></div></div><div class="skel-card skel" aria-hidden="true"><div class="skel-line w40"></div><div class="skel-line w60"></div><div class="skel-line w80"></div></div><div class="skel-card skel" aria-hidden="true"><div class="skel-line w40"></div><div class="skel-line w60"></div><div class="skel-line w80"></div></div><div class="skel-card skel" aria-hidden="true"><div class="skel-line w40"></div><div class="skel-line w60"></div><div class="skel-line w80"></div></div></div>
         <div class="card dash-needs" id="dashNeeds" hidden>
           <div class="card-head"><h2 data-i18n="dash.needsTitle">需要处理</h2></div>
           <div id="updateBanner"></div>
           <div id="dashNeedsBody"></div>
         </div>
+        <div class="dash-stats" id="dashStats" aria-busy="true"><div class="skel-card skel" aria-hidden="true"><div class="skel-line w40"></div><div class="skel-line w60"></div><div class="skel-line w80"></div></div><div class="skel-card skel" aria-hidden="true"><div class="skel-line w40"></div><div class="skel-line w60"></div><div class="skel-line w80"></div></div><div class="skel-card skel" aria-hidden="true"><div class="skel-line w40"></div><div class="skel-line w60"></div><div class="skel-line w80"></div></div><div class="skel-card skel" aria-hidden="true"><div class="skel-line w40"></div><div class="skel-line w60"></div><div class="skel-line w80"></div></div></div>
         <div class="dash-main-grid">
           <div class="card">
             <div class="card-head"><h2 data-i18n="dash.historyTitle">最近通知</h2><a class="muted" href="#/history" data-i18n="dash.viewLedger">全部账本 →</a></div>
@@ -2174,8 +2209,8 @@ html[data-density="compact"] .hist-body,html[data-density="compact"] .hist-chips
               </div>
               <div id="muteList" class="muted" style="margin-top:12px" data-i18n="shell.loadingEllipsis">加载中…</div>
             </details>
-            <div class="health-line"><span data-i18n="status.selfCheck">自检</span><span id="healthBox" data-i18n="status.checking">正在检查…</span></div>
-            <div id="dashMeta"></div>
+            <details class="note-fold"><summary data-i18n="ui.techDetails">技术详情</summary><div class="health-line"><span data-i18n="status.selfCheck">自检</span><span id="healthBox" data-i18n="status.checking">正在检查…</span></div>
+            <div id="dashMeta"></div></details>
           </div>
         </div>
       </section>
@@ -2630,6 +2665,10 @@ const I18N = {"en": {"page.system": "Backup & security", "sys.pageSub": "State b
 /* v0.7.0 i18n additions (zh/en parity) */
 Object.assign(I18N.zh, {"ui.helpToggle": "说明", "ui.helpShowAll": "显示全部说明", "ui.helpHideAll": "隐藏说明", "ui.howItWorks": "这页怎么工作", "ui.tocRules": "规则", "ui.tocEscalation": "升级", "ui.tocGeneral": "提醒", "ui.tocProxy": "代理", "ui.tocActions": "按钮回调", "ui.tocFeedback": "反馈", "ui.tocSignals": "信号", "ui.tocAsk": "问通知", "ui.moreFilters": "更多筛选", "ui.dateToday": "今天", "ui.date7d": "7 天", "ui.dateAll": "全部时间"});
 Object.assign(I18N.en, {"ui.helpToggle": "About this field", "ui.helpShowAll": "Show all help", "ui.helpHideAll": "Hide help", "ui.howItWorks": "How this page works", "ui.tocRules": "Rules", "ui.tocEscalation": "Escalation", "ui.tocGeneral": "Alerts", "ui.tocProxy": "Proxy", "ui.tocActions": "Button callbacks", "ui.tocFeedback": "Feedback", "ui.tocSignals": "Signals", "ui.tocAsk": "Ask", "ui.moreFilters": "More filters", "ui.dateToday": "Today", "ui.date7d": "7 days", "ui.dateAll": "All time"});
+
+/* v0.7.0 i18n additions (zh/en parity) */
+Object.assign(I18N.zh, {"ui.fixChannel": "去修", "ui.testSend": "发送测试", "ui.viewLedger": "查看账本", "ui.recentFail": "最近失败", "ui.fbView": "查看这些通知", "ui.fbRule": "去建规则", "ui.trend24h": "近 24 小时发送趋势", "ui.techDetails": "技术详情", "ui.checkFirst": "先检查连接", "ui.moreActions": "更多操作"});
+Object.assign(I18N.en, {"ui.fixChannel": "Fix it", "ui.testSend": "Send test", "ui.viewLedger": "View ledger", "ui.recentFail": "Recent failure", "ui.fbView": "View these", "ui.fbRule": "Create rule", "ui.trend24h": "Sent, last 24 hours", "ui.techDetails": "Technical details", "ui.checkFirst": "Check the connection first", "ui.moreActions": "More actions"});
 function t(k){ const d = I18N[LANG]; if(d && d[k] !== undefined) return d[k]; const z = I18N.zh; return (z && z[k] !== undefined) ? z[k] : k; }
 function secLabel(s){ return (s && s.labelKey) ? t(s.labelKey) : t('nav.config'); }
 function applyStaticI18n(){
@@ -3996,7 +4035,8 @@ function cfgHomeSearchInput(input){
   } else if(empty) empty.textContent = t('nav.searchNoMatch');
 }
 // Global search index: nav pages + config sections + deep-link leaves.
-const SEARCH_KEYWORDS = {controls:'场景 开关 静默 传感器 定时 scenes switches mute sensors schedule', system:'备份 密码 配对 homekit mqtt 主题 演示 小贴士 backup password pairing topics demo tips', app:'端口 主题 语言 深色 浅色 port theme language dark light appearance', frigate:'连接 服务器 mqtt webapi profile connection server', providers:'渠道 密钥 token 推送 channel secret', routing:'路由 规则 升级 routing rules escalation', general:'冷却 标题 上限 代理 cooldown proxy hourly', genai:'摘要 解说 定时 summary narration schedule', threat:'威胁 优先级 紧急 threat priority urgent', quiet:'静默 安静 过滤 安静与过滤 quiet hours filter mute', rules:'发送规则 sending rules'};
+const SEARCH_ALIASES = {'摄像头':'相机 camera','误报':'反馈 feedback','静音':'静默 mute','通用提醒':'冷却 cooldown','通知渠道':'渠道 channel','推送':'渠道 channel','密码':'备份 安全 password','主题':'外观 theme'};
+const SEARCH_KEYWORDS = {controls:'相机 摄像头 camera 场景 开关 静默 传感器 定时 scenes switches mute sensors schedule', system:'备份 密码 配对 homekit mqtt 主题 演示 小贴士 backup password pairing topics demo tips', app:'端口 主题 语言 深色 浅色 port theme language dark light appearance', frigate:'相机 摄像头 camera 连接 服务器 mqtt webapi profile connection server', providers:'渠道 密钥 token 推送 channel secret', routing:'路由 规则 升级 routing rules escalation', general:'冷却 标题 上限 代理 提醒规则 cooldown proxy hourly', genai:'摘要 解说 定时 summary narration schedule', threat:'威胁 优先级 紧急 threat priority urgent', quiet:'静默 安静 过滤 安静与过滤 quiet hours filter mute', rules:'发送规则 sending rules'};
 function searchIndex(){
   const out = [];
   NAV_ITEMS.forEach(it=>out.push({label:t(it.labelKey), sub:t('nav.group'+it.group[0].toUpperCase()+it.group.slice(1)), go:navGo(it), hay:(t(it.labelKey)+' '+it.key+' '+(SEARCH_KEYWORDS[it.key]||'')).toLowerCase()}));
@@ -4039,7 +4079,16 @@ function globalSearchInput(input, boxId){
   if(!box) return;
   const q = input.value.trim().toLowerCase();
   if(!q){ box.hidden = true; box.innerHTML=''; input.setAttribute('aria-expanded','false'); input.removeAttribute('aria-activedescendant'); return; }
-  const hits = searchIndex().filter(h=>h.hay.indexOf(q)!==-1).slice(0,8);
+  const alias = SEARCH_ALIASES[q] || '';
+  const terms = [q].concat(alias ? alias.split(' ') : []);
+  const seen = new Set();
+  const hits = searchIndex()
+    .filter(h=>terms.some(term=>h.hay.indexOf(term)!==-1))
+    .filter(h=>{ const k = h.label+'|'+h.sub; if(seen.has(k)) return false; seen.add(k); return true; })
+    .sort((a,b)=>{
+      const rank = h => h.label.toLowerCase()===q ? 0 : h.label.toLowerCase().indexOf(q)===0 ? 1 : h.label.toLowerCase().indexOf(q)!==-1 ? 2 : 3;
+      return rank(a)-rank(b);
+    }).slice(0,8);
   searchSel = 0;
   box.innerHTML = hits.length
     ? hits.map((h,i)=>'<button type="button" role="option" id="'+box.id+'-opt-'+i+'" aria-selected="'+(i===0)+'" class="sb-search-item'+(i===0?' sel':'')+'" data-search-go="'+esc(h.go)+'" onclick="globalSearchGo(this)">'+esc(h.label)+'<small>'+esc(h.sub)+'</small></button>').join('')
@@ -4306,15 +4355,15 @@ function switchRowHtml(sw, compact){
     + '<div class="ctrl-sub">'+esc(ctrlLastCmd(sw))+'</div>'
     + (!compact && sw.schedules && sw.schedules.length ? '<div class="ctrl-sub">'+esc(schedSummary(sw))+'</div>' : '')
     + hkSyncHtml(sw, compact)+'</div>'
-    + '<button type="button" class="btn ctrl-toggle '+(on?'on':'off')+(isBusy('toggle:'+sw.slug)?' is-busy':'')+'" '+(isBusy('toggle:'+sw.slug)?'disabled aria-busy="true" ':'')+'onclick="ctrlToggle(\''+esc(sw.slug)+'\','+(!on)+',this)">'+(on?t('ctrl.on'):t('ctrl.off'))+'</button>';
-  if(!compact && (sw.type==='custom' || sw.type==='camera')){
-    if(sw.type==='custom') h += '<button type="button" class="btn" onclick="ctrlRename(\''+esc(sw.slug)+'\')">'+t('ctrl.renameBtn')+'</button>';
-    h += '<button type="button" class="btn" onclick="ctrlDelete(\''+esc(sw.slug)+'\')">'+t('ctrl.deleteBtn')+'</button>';
+    + '<button type="button" role="switch" aria-checked="'+on+'" aria-label="'+esc(sw.name)+'" class="qswitch ctrl-toggle '+(on?'on':'off')+(isBusy('toggle:'+sw.slug)?' is-busy':'')+'" '+(isBusy('toggle:'+sw.slug)?'disabled aria-busy="true" ':'')+'onclick="ctrlToggle(\''+esc(sw.slug)+'\','+(!on)+',this)"></button>';
+  if(!compact){
+    h += '<details class="row-menu"><summary class="btn ghost" aria-label="'+esc(t('ui.moreActions'))+'" title="'+esc(t('ui.moreActions'))+'">…</summary><div class="row-menu-items">';
+    if(sw.type==='custom') h += '<button type="button" class="btn ghost" onclick="ctrlRename(\''+esc(sw.slug)+'\')">'+t('ctrl.renameBtn')+'</button>';
+    h += '<button type="button" class="btn ghost" onclick="ctrlSchedToggle(\''+esc(sw.slug)+'\')">'+t('ctrl.schedBtn')+'</button>';
+    h += '<button type="button" class="btn ghost" onclick="ctrlHkHideToggle(\''+esc(sw.slug)+'\')">'+(sw.homekit_hidden?t('ctrl.hkShowBtn'):t('ctrl.hkHideBtn'))+'</button>';
+    if(sw.type==='custom' || sw.type==='camera') h += '<button type="button" class="btn danger" onclick="ctrlDelete(\''+esc(sw.slug)+'\')">'+t('ctrl.deleteBtn')+'</button>';
+    h += '</div></details>';
   }
-  // v0.1.9: every switch (global included) can hide from HomeKit; the
-  // button is the rightmost action, controls page only (not dashboard).
-  if(!compact) h += '<button type="button" class="btn" onclick="ctrlSchedToggle(\''+esc(sw.slug)+'\')">'+t('ctrl.schedBtn')+'</button>';
-  if(!compact) h += '<button type="button" class="btn" onclick="ctrlHkHideToggle(\''+esc(sw.slug)+'\')">'+(sw.homekit_hidden?t('ctrl.hkShowBtn'):t('ctrl.hkHideBtn'))+'</button>';
   if(!compact && schedDraft && schedDraft.slug===sw.slug) h += schedEditorHtml();
   return h + '</div>';
 }
@@ -4327,6 +4376,18 @@ let dashTodaySent = null;
 let dashStats = null;   // {sent, suppressed, topReason, topCount, failed, rate, channels, channelsBad, lastSent}
 let dashNeeds = [];     // [{cls, text, btnLabel, go}]
 let dashGlobalMuteUntil = '';
+function dashTrendSvg(){
+  const now = Date.now(), buckets = new Array(24).fill(0);
+  (lastHistory||[]).forEach(h=>{
+    const t = new Date(h.time).getTime();
+    if(isNaN(t)) return;
+    const age = Math.floor((now-t)/3600e3);
+    if(age>=0 && age<24 && (h.result==='sent' || h.decision==='sent' || h.decision==='partial')) buckets[23-age]++;
+  });
+  const max = Math.max(1, ...buckets);
+  const pts = buckets.map((v,i)=>(i*(100/23)).toFixed(1)+','+(26-(v/max)*22).toFixed(1)).join(' ');
+  return '<svg class="dash-trend" viewBox="0 0 100 28" preserveAspectRatio="none" role="img" aria-label="'+esc(t('ui.trend24h'))+'"><polyline points="'+pts+'" fill="none" stroke="var(--fn-accent)" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>';
+}
 function renderDashStats(){
   const box = document.getElementById('dashStats');
   if(!box) return;
@@ -4346,6 +4407,18 @@ function renderDashStats(){
     + stat(t('dash.statChannels'), d.channels===undefined?'—':((d.channels-(d.channelsBad||0))+' / '+d.channels),
       !d.channels ? t('dash.statNoChannels') : (d.channelsBad ? t('dash.statChannelsSub').replace('{total}',d.channels).replace('{bad}',d.channelsBad) : t('dash.statChannelsOk').replace('{total}',d.channels)),
       d.channelsBad ? 'warn' : '', "if(cfgGo('providers')!==false) showPage('config')", t('dash.statGoChannels'));
+  const first = box.querySelector('.dash-stat');
+  if(first && !first.querySelector('.dash-trend')) first.insertAdjacentHTML('beforeend', dashTrendSvg());
+}
+function openChannelCard(provider, index){
+  expandedProf = provider+'#'+index;
+  if(cfgGo('providers')===false) return;
+  showPage('config');
+  setTimeout(()=>{
+    const card = document.querySelector('#configBox .profile-card[data-profkey="'+provider+'#'+index+'"]');
+    if(card){ card.classList.add('expanded','sub-flash'); card.scrollIntoView({behavior:'smooth', block:'center'});
+      setTimeout(()=>card.classList.remove('sub-flash'), 1600); }
+  }, 60);
 }
 function renderNeedsAttention(){
   const wrap = document.getElementById('dashNeeds');
@@ -4355,7 +4428,8 @@ function renderNeedsAttention(){
   const hasBanner = !!(banner && banner.innerHTML.trim());
   body.innerHTML = dashNeeds.map(n=>
     '<div class="need-row '+(n.cls||'')+'"><span class="need-dot"></span><span>'+esc(n.text)+'</span><span class="spacer"></span>'
-    + (n.btnLabel ? '<button type="button" class="btn" onclick="'+n.go+'">'+esc(n.btnLabel)+'</button>' : '')
+    + (n.actions ? n.actions.map(a=>'<button type="button" class="btn'+(a.primary?' primary':' ghost')+'" onclick="'+a.go+'">'+esc(a.label)+'</button>').join('')
+       : (n.btnLabel ? '<button type="button" class="btn" onclick="'+n.go+'">'+esc(n.btnLabel)+'</button>' : ''))
     + '</div>').join('');
   wrap.hidden = !(dashNeeds.length || hasBanner);
 }
@@ -4787,10 +4861,14 @@ function sceneRowHtml(sc){
     + (sc.homekit_hidden ? '<span class="ctrl-tag hk-hidden">'+t('ctrl.hkHiddenBadge')+'</span>' : '')
     + ' <span class="pill '+(sc.active?'ok':'')+'">'+(sc.active?t('ctrl.sceneActive'):t('ctrl.sceneInactive'))+'</span></div>'
     + '<div class="ctrl-sub">'+esc(sceneActionsText(sc))+(sc.frigate_profile ? ' · '+esc(t('prof.sceneBound'))+' '+esc(sc.frigate_profile) : '')+'</div></div>'
-    + '<button type="button" class="btn primary scene-activate'+(isBusy('scene:'+sc.slug)?' is-busy':'')+'" '+(isBusy('scene:'+sc.slug)?'disabled aria-busy="true" ':'')+'onclick="ctrlSceneActivate(\''+esc(sc.slug)+'\',this)">'+t('ctrl.sceneActivate')+'</button>'
-    + '<button type="button" class="btn" onclick="ctrlSceneEdit(\''+esc(sc.slug)+'\')">'+t('ctrl.sceneEditBtn')+'</button>'
-    + '<button type="button" class="btn" onclick="ctrlSceneDelete(\''+esc(sc.slug)+'\')">'+t('ctrl.deleteBtn')+'</button>'
-    + '<button type="button" class="btn" onclick="ctrlSceneHkHideToggle(\''+esc(sc.slug)+'\')">'+(sc.homekit_hidden?t('ctrl.hkShowBtn'):t('ctrl.hkHideBtn'))+'</button></div>';
+    + (sc.active
+        ? '<button type="button" class="btn scene-activate" disabled aria-pressed="true">'+t('ctrl.sceneActive')+'</button>'
+        : '<button type="button" class="btn scene-activate'+(isBusy('scene:'+sc.slug)?' is-busy':'')+'" '+(isBusy('scene:'+sc.slug)?'disabled aria-busy="true" ':'')+'onclick="ctrlSceneActivate(\''+esc(sc.slug)+'\',this)">'+t('ctrl.sceneActivate')+'</button>')
+    + '<details class="row-menu"><summary class="btn ghost" aria-label="'+esc(t('ui.moreActions'))+'" title="'+esc(t('ui.moreActions'))+'">…</summary><div class="row-menu-items">'
+    + '<button type="button" class="btn ghost" onclick="ctrlSceneEdit(\''+esc(sc.slug)+'\')">'+t('ctrl.sceneEditBtn')+'</button>'
+    + '<button type="button" class="btn ghost" onclick="ctrlSceneHkHideToggle(\''+esc(sc.slug)+'\')">'+(sc.homekit_hidden?t('ctrl.hkShowBtn'):t('ctrl.hkHideBtn'))+'</button>'
+    + '<button type="button" class="btn danger" onclick="ctrlSceneDelete(\''+esc(sc.slug)+'\')">'+t('ctrl.deleteBtn')+'</button>'
+    + '</div></details></div>';
 }
 let sceneMembersSig = '';
 function renderScenes(){
@@ -5061,11 +5139,14 @@ async function loadStatus(light, btn){
               .replace('{name}', providerLabel(k)+' #'+i)
               .replace('{n}', prov.failed||0)
               .replace('{err}', prov.last_error ? '（'+plainErrMsg(prov.last_error)+'）' : ''),
-            btnLabel:t('dash.needOpenLedger'), go:"showPage('history')"});
+            actions:[{label:t('ui.fixChannel'), primary:true, go:"openChannelCard('"+k+"',"+i+")"},
+                     {label:t('ui.testSend'), go:"testProfile('"+k+"',"+i+",this)"},
+                     {label:t('ui.viewLedger'), go:"showPage('history')"}]});
         }
       });
     });
     sideFailCount = totFailed;
+    window.__chanBad = {}; needs.forEach(n=>{}); Object.keys(n).forEach(k=>{(Array.isArray(n[k])?n[k]:[]).forEach((prov,i)=>{ if(prov.enabled && ((prov.failed||0)>0 || prov.last_error)) window.__chanBad[k+'#'+i]=true; });});
     sideChannelBad = channelsBad>0;
     if(lastHealth==='setup'){
       needs.push({cls:'warn', text:t('dash.needSetup'), btnLabel:t('dash.needOpenSetup'), go:"showPage('setup')"});
@@ -5350,7 +5431,8 @@ function fbTableHtml(title, colHead, rows, zoneMode){
   for(const g of rows){
     const name = g.camera + ' × ' + (zoneMode ? g.zone : (g.label || '—'));
     const hot = g.marked >= 5 && g.false_rate >= 0.7;
-    out += '<tr><td>' + esc(name) + '</td><td>' + g.sent + '</td><td>' + g.marked + '</td><td>'
+    out += '<tr><td>' + esc(name) + '<div class="fb-actions"><button type="button" class="btn btn-sm ghost" onclick="goLedgerFilter({camera:\'' + esc(g.camera) + '\'})">' + esc(t('ui.fbView')) + '</button>'
+      + '<button type="button" class="btn btn-sm ghost" onclick="if(policyGo(\'rules\')!==false)showPage(\'config\')">' + esc(t('ui.fbRule')) + '</button></div></td><td>' + g.sent + '</td><td>' + g.marked + '</td><td>'
       + g.false_alarm + '</td><td class="' + (hot ? 'fb-rate-hot' : '') + '">'
       + (g.marked ? fbPct(g.false_rate) : '—') + '</td>'
       + (zoneMode ? '' : '<td>' + (g.sent ? fbPct(g.ack_rate) : '—') + '</td>') + '</tr>';
@@ -6491,11 +6573,12 @@ function providerHtml(al){
       const enabled = !!p.enabled;
       out += '<div class="profile-card'+(expandedProf===profKey?' expanded':'')+'" data-provider="'+key+'" data-index="'+i+'" data-profkey="'+profKey+'">'
         + '<div class="profile-head" onclick="toggleProfCard(event, \''+profKey+'\')">'
-        + '<span class="prof-dot '+(enabled?'on':'off')+'" title="'+(enabled?t('common.enabled'):t('common.disabled'))+'"></span>'
-        + '<b>'+esc(label)+' #'+i+'</b>'
+        + '<span class="prof-dot '+(((window.__chanBad||{})[profKey])?'bad':(enabled?'on':'off'))+'" title="'+(enabled?t('common.enabled'):t('common.disabled'))+'"></span>'
+        + '<b>'+esc(label)+' #'+i+'</b>' + (((window.__chanBad||{})[profKey]) ? '<span class="pill bad">'+esc(t('ui.recentFail'))+'</span>' : '')
         + '<span class="prof-summary" title="'+esc(profSummary(p))+'">'+esc(profSummary(p))+'</span>'
         + '<span class="prof-actions">'
         + '<label class="prof-enable" title="'+(enabled?t('prov.enabledTitle'):t('prov.disabledTitle'))+'"><input type="checkbox" data-path="alerts.'+key+'.'+i+'.enabled"'+(enabled?' checked':'')+t('prov.enableAria')+esc(label)+' #'+i+'"></label>'
+        + '<button type="button" class="btn btn-sm prof-test-head" onclick="testProfile(\''+key+'\','+i+',this)">'+esc(t('ui.testSend'))+'</button>'
         + t('prov.moreMenu')
         + '<button type="button" class="btn btn-sm" onclick="testProfile(\''+key+'\','+i+t('prov.testBtn')
         + '<button type="button" class="btn btn-sm danger" onclick="deleteProfile(\''+key+'\','+i+t('prov.deleteBtn')
@@ -8584,6 +8667,12 @@ function renderSetup(){
   }
   html += '</div>';
   box.innerHTML = html;
+  if(wiz.step===1 && !wiz.checked){
+    const btns = box.querySelectorAll('.btn.primary');
+    const next = btns[btns.length-1];
+    if(next){ next.disabled = true; next.title = t('ui.checkFirst');
+      next.insertAdjacentHTML('afterend', '<span class="muted wiz-gate-hint">'+esc(t('ui.checkFirst'))+'</span>'); }
+  }
 }
 function wizSetMode(el){ wiz.mode = el.value; renderSetup(); }
 async function wizRetryLoad(){ await loadConfig(); renderSetup(); }
