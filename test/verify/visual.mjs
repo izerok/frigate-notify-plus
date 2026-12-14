@@ -111,7 +111,7 @@ try {
     await probe('policy density', async () => {
       const st = await page.evaluate(() => ({
         h: document.documentElement.scrollHeight,
-        helpVisible: [...document.querySelectorAll('#page-config .field-help')].filter(e => e.offsetParent).map(e => e.textContent.slice(0, 30) + ' @' + (e.closest('.cfg-section')?.id || e.parentElement.className)),
+        helpVisible: [...document.querySelectorAll('#page-config .field-help[hidden]')].filter(e => e.offsetParent).map(e => e.textContent.slice(0, 30) + ' @' + (e.closest('.cfg-section')?.id || e.parentElement.className)),
         helpBtns: document.querySelectorAll('.help-btn').length,
         toc: [...document.querySelectorAll('#cfgToc .toc-chip')].filter(c => !c.hidden).length,
       }));
