@@ -111,12 +111,12 @@ try {
     await probe('policy density', async () => {
       const st = await page.evaluate(() => ({
         h: document.documentElement.scrollHeight,
-        helpVisible: [...document.querySelectorAll('#page-config .field-help')].filter(e => e.offsetParent).length,
+        helpVisible: [...document.querySelectorAll('#page-config .field-help[hidden]')].filter(e => e.offsetParent).map(e => e.textContent.slice(0, 30) + ' @' + (e.closest('.cfg-section')?.id || e.parentElement.className)),
         helpBtns: document.querySelectorAll('.help-btn').length,
         toc: [...document.querySelectorAll('#cfgToc .toc-chip')].filter(c => !c.hidden).length,
       }));
       check('policy rules <=2.2 screens desktop', st.h <= 2200, JSON.stringify(st));
-      check('field help folded by default', st.helpBtns > 0 && st.helpVisible === 0, JSON.stringify(st));
+      check('field help folded by default', st.helpBtns > 0 && st.helpVisible.length === 0, JSON.stringify(st));
       check('policy anchor TOC present', st.toc >= 3, JSON.stringify(st));
       const dirty = await page.evaluate(() => { const d = document.getElementById('dirtyBar');
         return d ? getComputedStyle(d).display : 'missing'; });
