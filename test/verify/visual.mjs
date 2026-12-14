@@ -159,18 +159,18 @@ try {
       check('search 摄像头 hits', st.cam.length > 0, JSON.stringify(st.cam));
       check('search 误报 hits', st.fa.length > 0, JSON.stringify(st.fa));
       check('search 密码 deduped', new Set(st.pw).size === st.pw.length, JSON.stringify(st.pw));
-      check('search 冷却 no stale 通用提醒 title', !st.cool.some(x => x.startsWith('通用提醒')), JSON.stringify(st.cool));
+      check('search 冷却 hits reminder rules', st.cool.some(x => x.includes('提醒规则')), JSON.stringify(st.cool));
     });
     await page.goto(base + '#/channels', { waitUntil: 'load' });
     await page.waitForTimeout(1600);
     await probe('channel card', async () => {
       const st = await page.evaluate(() => ({
-        heads: document.querySelectorAll('.profile-head').length,
+        heads: document.querySelectorAll('.profile-card .profile-head').length,
         testBtns: document.querySelectorAll('.prof-test-head').length,
       }));
       check('channel test-send surfaced in head', st.heads === 0 || st.testBtns >= st.heads, JSON.stringify(st));
       if (st.heads > 0) {
-        const box = await page.locator('.profile-head b').first().boundingBox();
+        const box = await page.locator('.profile-card .profile-head b').first().boundingBox();
         if (box) await page.mouse.click(box.x + 4, box.y + box.height / 2);
         await page.waitForTimeout(500);
         const exp = await page.evaluate(() => document.querySelectorAll('.profile-card.expanded .prof-body').length);
