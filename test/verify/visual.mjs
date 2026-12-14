@@ -111,7 +111,7 @@ try {
     await probe('policy density', async () => {
       const st = await page.evaluate(() => ({
         h: document.documentElement.scrollHeight,
-        helpVisible: [...document.querySelectorAll('.field-help')].filter(e => e.offsetParent).length,
+        helpVisible: [...document.querySelectorAll('#page-config .field-help')].filter(e => e.offsetParent).length,
         helpBtns: document.querySelectorAll('.help-btn').length,
         toc: [...document.querySelectorAll('#cfgToc .toc-chip')].filter(c => !c.hidden).length,
       }));
