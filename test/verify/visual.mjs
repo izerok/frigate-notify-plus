@@ -118,6 +118,9 @@ try {
       check('policy rules <=2.2 screens desktop', st.h <= 2200, JSON.stringify(st));
       check('field help folded by default', st.helpBtns > 0 && st.helpVisible === 0, JSON.stringify(st));
       check('policy anchor TOC present', st.toc >= 3, JSON.stringify(st));
+      const dirty = await page.evaluate(() => { const d = document.getElementById('dirtyBar');
+        return d ? getComputedStyle(d).display : 'missing'; });
+      check('no phantom dirty on load', dirty === 'none', 'dirtyBar=' + dirty);
     });
     await page.goto(base + '#/history', { waitUntil: 'load' });
     await page.waitForTimeout(1600);
