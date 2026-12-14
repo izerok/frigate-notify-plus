@@ -2048,6 +2048,87 @@ input[type=checkbox]:checked{ background:var(--fn-accent-fill); }
 .fb-hours{ border-bottom:1px solid var(--fn-border); }
 .fb-hour-bar{ border-radius:4px 4px 0 0; }
 
+
+/* ===== v0.7.0 W4 mobile/tablet ===== */
+
+html,body{ overscroll-behavior-y:contain; }
+.app-main{ margin-left:232px; }
+.ptr-indicator{ position:fixed; top:8px; left:50%; transform:translate(-50%,0); z-index:200;
+  background:var(--fn-surface); color:var(--fn-text-muted); border:1px solid var(--fn-border);
+  border-radius:var(--r-pill); padding:6px 14px; font-size:var(--t-sub); box-shadow:var(--e-hover); }
+/* switch/checkbox label never crushed by the control */
+label:has(>input[type=checkbox]){ display:flex; align-items:center; gap:10px; }
+label:has(>input[type=checkbox])>input[type=checkbox]{ flex:none; }
+.field label{ overflow-wrap:anywhere; }
+/* tablet dead zone: icon rail 721-1024 */
+@media (min-width:721px) and (max-width:1024px){
+  .sidebar{ width:68px; padding:16px 8px 14px; }
+  .app-main{ margin-left:68px; }
+  .brand-text,.sb-ver-chip,.sb-group,.sb-group-label,.sb-search,.sb-item-sub,.sb-sub,
+  .sb-item>span[data-i18n],#sbMiniText,.sb-collapse-btn span,.sb-mode-seg button span,
+  .sb-expand,.sb-status-arrow{ display:none !important; }
+  .sb-item span:not(.sb-badge):not(.sb-anomaly-dot):not(.sb-sub-dot){ display:none !important; }
+  .sb-item{ font-size:0; }
+  .sb-brand,.sb-item,.sb-status-mini,.sb-collapse-btn{ justify-content:center; }
+  .sb-item{ position:relative; padding:0; min-height:44px; }
+  .sb-badge{ position:absolute; top:4px; right:6px; margin:0; }
+  .sb-mode-seg{ flex-direction:column; }
+  .page-wrap{ max-width:none; }
+}
+@media (hover:none){
+  .btn,.btn-sm,.toc-chip,.ledger-chip{min-height:40px}
+  .row-menu>summary{min-height:44px;min-width:44px}
+}
+/* phone */
+@media (max-width:720px){
+  .app-main{ margin-left:0; }
+  .bottombar button{ font-size:var(--t-cap); }
+  /* dashboard: status -> quick controls -> recent -> stats compact */
+  .dash-main-grid{ display:flex; flex-direction:column; }
+  .dash-main-grid>*:nth-child(2){ order:-1; }
+  .dash-stats{ grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--s2); }
+  .dash-stat{ padding:var(--s3); }
+  .dash-stat .val{ font-size:var(--t-page); }
+  .need-row .btn{ flex:1 1 auto; }
+  /* switch/scene rows: two-tier, text never squeezed */
+  .ctrl-row{ display:grid; grid-template-columns:minmax(0,1fr) auto auto; align-items:center; gap:var(--s2); }
+  .ctrl-row .ctrl-main{ min-width:0; }
+  .ctrl-row .ctrl-toggle{ order:0; width:auto; flex:none; }
+  .ctrl-row .qswitch{ width:56px; height:44px; }
+  .ctrl-row .scene-activate{ min-width:76px; }
+  .ctrl-name,.ctrl-sub{ white-space:normal; overflow-wrap:anywhere; }
+  .sched-editor{ grid-column:1/-1; }
+  /* tables become cards (DOM/semantics unchanged) */
+  #sysBackupList table,.fb-table{ display:block; min-width:0 !important; width:100%; }
+  #sysBackupList thead,.fb-table thead{ display:none; }
+  #sysBackupList tbody,.fb-table tbody{ display:block; }
+  #sysBackupList tr,.fb-table tr{ display:block; padding:var(--s3); margin-bottom:var(--s2);
+    border:1px solid var(--fn-border); border-radius:var(--r-card); background:var(--fn-surface); }
+  #sysBackupList td,.fb-table td{ display:block; width:auto !important; padding:2px 0; border:0;
+    text-align:left; white-space:normal; overflow-wrap:anywhere; font-size:var(--t-sub); }
+  #sysBackupList td:nth-child(4){ display:block; color:var(--fn-text-faint);
+    white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #sysBackupList td:last-child .row{ flex-wrap:wrap !important; gap:var(--s2); margin-top:var(--s2); }
+  #sysBackupList td:last-child .btn{ min-height:44px; }
+  .fb-table td:first-child{ font-size:var(--t-row); }
+  .threat-table{ min-width:0; width:100%; }
+  .threat-table th,.threat-table td{ padding:6px 4px; font-size:var(--t-cap); }
+  .threat-table input[type=number]{ min-width:0; width:56px; }
+  /* confirm/modal as bottom sheet */
+  .modal-backdrop{ padding:0; }
+  .modal-card{ margin:auto 0 0; max-width:none; width:100%; max-height:92dvh;
+    border-radius:var(--r-modal) var(--r-modal) 0 0; }
+  .modal-foot{ flex-direction:column-reverse; padding-bottom:calc(var(--s4) + env(safe-area-inset-bottom)); }
+  .modal-foot .btn{ width:100%; min-height:48px; }
+  .grid{ grid-template-columns:1fr 1fr; }
+  .field:has(>input[type=number]){ max-width:none; }
+  .cfg-strip{ top:48px; }
+  .hist-toolbar .inline-field{ flex:1 1 44%; }
+  .profile-head{ flex-wrap:wrap; }
+  .prof-summary{ flex:1 1 100%; order:3; }
+}
+@media (max-width:420px){ .grid{ grid-template-columns:1fr; } }
+
 </style>
 </head>
 <body>
@@ -2668,6 +2749,10 @@ Object.assign(I18N.en, {"ui.helpToggle": "About this field", "ui.helpShowAll": "
 /* v0.7.0 i18n additions (zh/en parity) */
 Object.assign(I18N.zh, {"ui.fixChannel": "去修", "ui.testSend": "发送测试", "ui.viewLedger": "查看账本", "ui.recentFail": "最近失败", "ui.fbView": "查看这些通知", "ui.fbRule": "去建规则", "ui.trend24h": "近 24 小时发送趋势", "ui.techDetails": "技术详情", "ui.checkFirst": "先检查连接", "ui.moreActions": "更多操作"});
 Object.assign(I18N.en, {"ui.fixChannel": "Fix it", "ui.testSend": "Send test", "ui.viewLedger": "View ledger", "ui.recentFail": "Recent failure", "ui.fbView": "View these", "ui.fbRule": "Create rule", "ui.trend24h": "Sent, last 24 hours", "ui.techDetails": "Technical details", "ui.checkFirst": "Check the connection first", "ui.moreActions": "More actions"});
+
+/* v0.7.0 i18n additions (zh/en parity) */
+Object.assign(I18N.zh, {"ui.pullRefresh": "松开刷新", "ui.refreshing": "正在刷新…", "ui.refreshed": "已更新"});
+Object.assign(I18N.en, {"ui.pullRefresh": "Release to refresh", "ui.refreshing": "Refreshing…", "ui.refreshed": "Updated"});
 function t(k){ const d = I18N[LANG]; if(d && d[k] !== undefined) return d[k]; const z = I18N.zh; return (z && z[k] !== undefined) ? z[k] : k; }
 function secLabel(s){ return (s && s.labelKey) ? t(s.labelKey) : t('nav.config'); }
 function applyStaticI18n(){
@@ -9398,6 +9483,60 @@ loadConfig(); refreshNotifState();
 loadControls();
 checkUpdateBanner();
 applyInitialRoute();
+</script>
+
+<script>
+/* v0.7.0: pull-to-refresh + foreground refresh (read pages only;
+   never on form pages or with unsaved edits). */
+(function(){
+  const REFRESHABLE = {dashboard:()=>{loadStatus();loadHistory();loadControls();},
+    history:()=>loadHistoryPage(true), feedback:()=>loadFeedbackPage(),
+    controls:()=>{loadControls();loadMutes();}, system:()=>loadSystem()};
+  function curPage(){ const a=document.querySelector('section.page.active'); return a?a.id.replace('page-',''):''; }
+  function canRefresh(){
+    if(!REFRESHABLE[curPage()]) return false;
+    if(document.querySelector('.modal-backdrop[style*="block"], .modal-backdrop.open')) return false;
+    try{ if(typeof dirtyPage==='function' && dirtyPage()) return false; }catch(_){}
+    const ae=document.activeElement;
+    if(ae && /INPUT|SELECT|TEXTAREA/.test(ae.tagName)) return false;
+    return true;
+  }
+  function doRefresh(){
+    const fn=REFRESHABLE[curPage()]; if(!fn) return;
+    try{ fn(); }catch(_){}
+    if(typeof toast==='function') toast(t('ui.refreshed'));
+  }
+  let hiddenAt=0;
+  document.addEventListener('visibilitychange', ()=>{
+    if(document.hidden){ hiddenAt=Date.now(); return; }
+    if(hiddenAt && Date.now()-hiddenAt>60000 && canRefresh()) doRefresh();
+    hiddenAt=0;
+  });
+  const ind=document.createElement('div');
+  ind.className='ptr-indicator'; ind.hidden=true;
+  document.body.appendChild(ind);
+  let startY=null, dist=0;
+  document.addEventListener('touchstart', e=>{
+    if(window.scrollY>0 || e.touches.length!==1 || !canRefresh()){ startY=null; return; }
+    if(e.target.closest && e.target.closest('.ledger-chips,.cfg-strip,.hist-toolbar,select,input,textarea')){ startY=null; return; }
+    startY=e.touches[0].clientY; dist=0;
+  }, {passive:true});
+  document.addEventListener('touchmove', e=>{
+    if(startY===null) return;
+    dist=(e.touches[0].clientY-startY)*0.45;
+    if(dist>8){ ind.hidden=false; ind.textContent=t('ui.pullRefresh');
+      ind.style.transform='translate(-50%,'+Math.min(dist,72)+'px)'; }
+  }, {passive:true});
+  document.addEventListener('touchend', ()=>{
+    if(startY!==null && dist>=64 && canRefresh()){
+      ind.textContent=t('ui.refreshing');
+      if(navigator.vibrate) navigator.vibrate(10);
+      doRefresh();
+    }
+    startY=null; dist=0;
+    setTimeout(()=>{ ind.hidden=true; ind.style.transform=''; }, 350);
+  }, {passive:true});
+})();
 </script>
 </body>
 </html>
