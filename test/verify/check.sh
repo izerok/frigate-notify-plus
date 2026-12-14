@@ -2085,7 +2085,8 @@ assert "'#sbMiniStatus, #globalSearch," not in ui, 'sidebar still hijacks search
 # Ctrl+K handler + decision mapping for suppressed/held deep links.
 assert "e.key==='k'" in ui and "p.set('decision', fr)" in ui
 # Mobile touch/input floor.
-assert 'font-size:16px;min-height:44px' in ui
+# v0.7.0: mobile input floor is the --t-card token (17px >= 16px iOS floor)
+assert 'font-size:var(--t-card);min-height:44px' in ui and '--t-card:17px' in ui
 print('accessibility markers ok: search keyboard, deep links, clear filters, test-send, validation, skeleton, rule collapse')
 PYINNER
 echo "accessibility phase ok"
