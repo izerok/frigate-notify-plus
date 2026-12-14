@@ -99,6 +99,44 @@ try {
     check('weights 400/500/600 only', [...weights].every(w => ['400','500','600'].includes(w)), [...weights].join(','));
     check('no sub-12px font-size', !/font-size:\s*(9|10|11)(\.\d+)?px/.test(css), '');
   });
+
+  // v0.7.0 W2: help folded, ask folded, ledger first screen
+  {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 1000 }, colorScheme: 'light', locale: 'zh-CN' });
+    const page = await ctx.newPage();
+    await page.addInitScript(() => { localStorage.setItem('frigate-notify-lang', 'zh');
+      localStorage.setItem('frigate-notify-theme', 'carbon'); localStorage.setItem('frigate-notify-mode', 'light'); });
+    await page.goto(base + '#/policy/rules', { waitUntil: 'load' });
+    await page.waitForTimeout(1600);
+    await probe('policy density', async () => {
+      const st = await page.evaluate(() => ({
+        h: document.documentElement.scrollHeight,
+        helpVisible: [...document.querySelectorAll('.field-help')].filter(e => e.offsetParent).length,
+        helpBtns: document.querySelectorAll('.help-btn').length,
+        toc: [...document.querySelectorAll('#cfgToc .toc-chip')].filter(c => !c.hidden).length,
+      }));
+      check('policy rules <=2.2 screens desktop', st.h <= 2200, JSON.stringify(st));
+      check('field help folded by default', st.helpBtns > 0 && st.helpVisible === 0, JSON.stringify(st));
+      check('policy anchor TOC present', st.toc >= 3, JSON.stringify(st));
+    });
+    await page.goto(base + '#/history', { waitUntil: 'load' });
+    await page.waitForTimeout(1600);
+    await probe('ledger first screen', async () => {
+      const st = await page.evaluate(() => {
+        const rows = [...document.querySelectorAll('.hist-row')];
+        const ask = document.getElementById('askPanel');
+        const dens = [...document.querySelectorAll('.density-switch button')].map(b => getComputedStyle(b).backgroundColor);
+        return { rows: rows.length, firstTop: rows.length ? Math.round(rows[0].getBoundingClientRect().top) : -1,
+          inView: rows.filter(r => r.getBoundingClientRect().top < 1000).length,
+          askDisplay: ask ? getComputedStyle(ask).display : 'missing', dens };
+      });
+      check('ask panel folded by default', st.askDisplay === 'none', JSON.stringify(st));
+      check('ledger page size 20', st.rows <= 20, JSON.stringify(st));
+      check('ledger first row in first screen', st.firstTop >= 0 && st.firstTop < 620, JSON.stringify(st));
+      check('density single selection', st.dens.length < 2 || st.dens[0] !== st.dens[1], JSON.stringify(st.dens));
+    });
+    await ctx.close();
+  }
 } finally {
   await browser.close();
 }
