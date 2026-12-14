@@ -4123,7 +4123,7 @@ function cfgHomeSearchInput(input){
 }
 // Global search index: nav pages + config sections + deep-link leaves.
 const SEARCH_ALIASES = {'摄像头':'相机 camera','误报':'反馈 feedback','静音':'静默 mute','通用提醒':'冷却 cooldown','通知渠道':'渠道 channel','推送':'渠道 channel','密码':'备份 安全 password','主题':'外观 theme'};
-const SEARCH_KEYWORDS = {controls:'场景 开关 静默 传感器 定时 scenes switches mute sensors schedule', system:'备份 密码 配对 homekit mqtt 主题 演示 小贴士 backup password pairing topics demo tips', app:'端口 主题 语言 深色 浅色 port theme language dark light appearance', frigate:'连接 服务器 mqtt webapi profile connection server', providers:'渠道 密钥 token 推送 channel secret', routing:'路由 规则 升级 routing rules escalation', general:'冷却 标题 上限 代理 提醒规则 cooldown proxy hourly', genai:'摘要 解说 定时 summary narration schedule', threat:'威胁 优先级 紧急 threat priority urgent', quiet:'静默 安静 过滤 安静与过滤 quiet hours filter mute', rules:'发送规则 sending rules'};
+const SEARCH_KEYWORDS = {controls:'相机 摄像头 camera 场景 开关 静默 传感器 定时 scenes switches mute sensors schedule', system:'备份 密码 配对 homekit mqtt 主题 演示 小贴士 backup password pairing topics demo tips', app:'端口 主题 语言 深色 浅色 port theme language dark light appearance', frigate:'相机 摄像头 camera 连接 服务器 mqtt webapi profile connection server', providers:'渠道 密钥 token 推送 channel secret', routing:'路由 规则 升级 routing rules escalation', general:'冷却 标题 上限 代理 提醒规则 cooldown proxy hourly', genai:'摘要 解说 定时 summary narration schedule', threat:'威胁 优先级 紧急 threat priority urgent', quiet:'静默 安静 过滤 安静与过滤 quiet hours filter mute', rules:'发送规则 sending rules'};
 function searchIndex(){
   const out = [];
   NAV_ITEMS.forEach(it=>out.push({label:t(it.labelKey), sub:t('nav.group'+it.group[0].toUpperCase()+it.group.slice(1)), go:navGo(it), hay:(t(it.labelKey)+' '+it.key+' '+(SEARCH_KEYWORDS[it.key]||'')).toLowerCase()}));
