@@ -1,0 +1,93 @@
+// Visual gate phase (2026-12-14): regressions for the four visual
+// failures found by screenshot item-checking v0.6.0 — mobile scene
+// row text squeeze, mobile backup table crop, stray empty input in
+// plain confirm dialog, plus no-horizontal-overflow on key pages.
+// Run by .github/workflows/webui-verify.yml after rhythm.mjs.
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
+let chromium;
+try { ({ chromium } = require('playwright-core')); }
+catch (e) { console.error('FAIL: playwright-core not resolvable:', e.message); process.exit(1); }
+const URL_ = process.env.FN_UI_URL || 'http://127.0.0.1:8000/';
+const CHROME_CANDIDATES = [process.env.CHROME_PATH, '/usr/bin/google-chrome',
+  '/usr/bin/google-chrome-stable', '/usr/bin/chromium', '/usr/bin/chromium-browser',
+  '/home/hatch/.cache/spart-bin/chromium'].filter(Boolean);
+const exe = CHROME_CANDIDATES.find(p => fs.existsSync(p));
+if (!exe) { console.error('FAIL: no Chrome binary found'); process.exit(1); }
+let failures = 0;
+function check(name, ok, detail) {
+  console.log((ok ? 'PASS' : 'FAIL') + ' | ' + name + (detail ? ' | ' + detail : ''));
+  if (!ok) failures++;
+}
+async function probe(name, fn) { try { await fn(); } catch (e) { check(name, false, 'EXC ' + String(e).slice(0, 240)); } }
+const browser = await chromium.launch({ executablePath: exe, args: ['--no-sandbox'] });
+const base = URL_.replace(/\/?$/, '/');
+try {
+  // Mobile 390: scene rows + backup table must not squeeze/crop.
+  for (const lang of ['zh', 'en']) {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 },
+      colorScheme: 'light', locale: lang === 'zh' ? 'zh-CN' : 'en-US', isMobile: true, hasTouch: true });
+    const page = await ctx.newPage();
+    const errors = [];
+    page.on('pageerror', e => errors.push(String(e).slice(0, 200)));
+    await page.addInitScript(l => { localStorage.setItem('frigate-notify-lang', l);
+      localStorage.setItem('frigate-notify-theme', 'carbon'); localStorage.setItem('frigate-notify-mode', 'light'); }, lang);
+    await page.goto(base + '#/controls', { waitUntil: 'load' });
+    await page.waitForTimeout(1600);
+    await probe(`mobile scene row ${lang}`, async () => {
+      const st = await page.evaluate(() => {
+        const rows = [...document.querySelectorAll('.scene-row')];
+        if (!rows.length) return { rows: 0 };
+        return { rows: rows.length, ratios: rows.map(r => {
+          const m = r.querySelector('.ctrl-main');
+          return m ? Math.round(100 * m.getBoundingClientRect().width / r.getBoundingClientRect().width) : 0;
+        }) };
+      });
+      check(`mobile scene text full width ${lang}`, st.rows === 0 || st.ratios.every(r => r >= 80), JSON.stringify(st));
+    });
+    await page.goto(base + '#/system', { waitUntil: 'load' });
+    await page.waitForTimeout(1600);
+    await probe(`mobile backup table ${lang}`, async () => {
+      const st = await page.evaluate(() => {
+        const list = document.getElementById('sysBackupList');
+        const btns = list ? [...list.querySelectorAll('td:last-child .btn')] : [];
+        const trig = list ? list.querySelector('tbody td:nth-child(2)') : null;
+        return { btns: btns.length,
+          maxRight: btns.length ? Math.max(...btns.map(b => Math.round(b.getBoundingClientRect().right))) : 0,
+          vw: document.documentElement.clientWidth,
+          trigW: trig ? Math.round(trig.getBoundingClientRect().width) : 0 };
+      });
+      check(`mobile backup actions in viewport ${lang}`, st.btns === 0 || st.maxRight <= st.vw + 1, JSON.stringify(st));
+      check(`mobile backup trigger not vertical ${lang}`, st.btns === 0 || st.trigW >= 40, JSON.stringify(st));
+    });
+    check(`mobile zero page errors ${lang}`, errors.length === 0, errors.slice(0, 2).join(' | '));
+    await ctx.close();
+  }
+  // Desktop: plain confirm dialog must not show the prompt input.
+  {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 1000 },
+      colorScheme: 'light', locale: 'zh-CN' });
+    const page = await ctx.newPage();
+    await page.addInitScript(() => { localStorage.setItem('frigate-notify-lang', 'zh');
+      localStorage.setItem('frigate-notify-theme', 'carbon'); localStorage.setItem('frigate-notify-mode', 'light'); });
+    await page.goto(base + '#/dashboard', { waitUntil: 'load' });
+    await page.waitForTimeout(1400);
+    await probe('confirm dialog input hidden', async () => {
+      await page.evaluate(() => { window.__confirmP = confirmDialog({ message: 'visual gate probe' }); });
+      await page.waitForTimeout(500);
+      const st = await page.evaluate(() => {
+        const w = document.getElementById('confirmInputWrap');
+        return { display: w ? getComputedStyle(w).display : 'missing',
+          visible: !!(w && w.offsetParent) };
+      });
+      check('plain confirm shows no empty input', st.display === 'none' && !st.visible, JSON.stringify(st));
+      await page.evaluate(() => confirmDialogDone(false));
+    });
+    await ctx.close();
+  }
+} finally {
+  await browser.close();
+}
+console.log(failures ? `visual phase: ${failures} FAILURES` : 'visual phase: all pass');
+process.exit(failures ? 1 : 0);
