@@ -188,6 +188,67 @@ try {
     });
     await ctx.close();
   }
+
+  // v0.7.0 W4: mobile squeeze fixes, tablet rail, bottom sheet
+  for (const lang of ['zh', 'en']) {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 },
+      colorScheme: 'light', locale: lang === 'zh' ? 'zh-CN' : 'en-US', isMobile: true, hasTouch: true });
+    const page = await ctx.newPage();
+    await page.addInitScript(l => { localStorage.setItem('frigate-notify-lang', l);
+      localStorage.setItem('frigate-notify-theme', 'carbon'); localStorage.setItem('frigate-notify-mode', 'light'); }, lang);
+    await page.goto(base + '#/controls', { waitUntil: 'load' });
+    await page.waitForTimeout(1600);
+    await probe(`mobile ctrl text ${lang}`, async () => {
+      const st = await page.evaluate(() => {
+        const subs = [...document.querySelectorAll('.ctrl-row .ctrl-sub')].filter(e => e.offsetParent);
+        return { minW: subs.length ? Math.min(...subs.map(e => Math.round(e.getBoundingClientRect().width))) : -1,
+          h: document.documentElement.scrollHeight,
+          overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth };
+      });
+      check(`mobile ctrl-sub not vertical ${lang}`, st.minW === -1 || st.minW >= 120, JSON.stringify(st));
+      check(`mobile controls no h-overflow ${lang}`, st.overflowX <= 0, JSON.stringify(st));
+    });
+    await page.goto(base + '#/policy/genai', { waitUntil: 'load' });
+    await page.waitForTimeout(1600);
+    await probe(`mobile switch label ${lang}`, async () => {
+      const st = await page.evaluate(() => {
+        let bad = 0, n = 0;
+        document.querySelectorAll('label').forEach(l => {
+          const inp = l.querySelector(':scope > input[type=checkbox]');
+          if (!inp || !l.offsetParent) return;
+          n++;
+          const r = inp.getBoundingClientRect();
+          const text = [...l.childNodes].find(x => x.nodeType === 3 && x.textContent.trim());
+          if (text) { const range = document.createRange(); range.selectNodeContents(text);
+            const tr = range.getBoundingClientRect();
+            if (tr.left < r.right - 1) bad++; }
+        });
+        return { n, bad };
+      });
+      check(`switch label not crushed ${lang}`, st.bad === 0, JSON.stringify(st));
+    });
+    await ctx.close();
+  }
+  {
+    const ctx = await browser.newContext({ viewport: { width: 768, height: 1024 },
+      colorScheme: 'light', locale: 'zh-CN', hasTouch: true });
+    const page = await ctx.newPage();
+    await page.addInitScript(() => { localStorage.setItem('frigate-notify-lang', 'zh');
+      localStorage.setItem('frigate-notify-theme', 'carbon'); localStorage.setItem('frigate-notify-mode', 'light'); });
+    await page.goto(base + '#/controls', { waitUntil: 'load' });
+    await page.waitForTimeout(1600);
+    await probe('tablet rail', async () => {
+      const st = await page.evaluate(() => ({
+        sbW: Math.round(document.querySelector('.sidebar').getBoundingClientRect().width),
+        h: document.documentElement.scrollHeight,
+        overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      }));
+      check('tablet icon rail <=80px', st.sbW <= 80, JSON.stringify(st));
+      check('tablet controls height sane', st.h < 4500, JSON.stringify(st));
+      check('tablet no h-overflow', st.overflowX <= 0, JSON.stringify(st));
+    });
+    await ctx.close();
+  }
 } finally {
   await browser.close();
 }
