@@ -2102,6 +2102,8 @@ label:has(>input[type=checkbox])>input[type=checkbox]{ flex:none; }
   .ctrl-row .scene-activate{ min-width:76px; }
   .ctrl-row.scene-row{ grid-template-columns:minmax(0,1fr) auto; }
   .ctrl-row.scene-row .ctrl-main{ grid-column:1 / -1; }
+  .ctrl-row:has(>button+button){ grid-template-columns:minmax(0,1fr) auto; }
+  .ctrl-row:has(>button+button) .ctrl-main{ grid-column:1 / -1; }
   .ctrl-name,.ctrl-sub{ white-space:normal; overflow-wrap:anywhere; }
   .sched-editor{ grid-column:1/-1; }
   /* tables become cards (DOM/semantics unchanged) */
