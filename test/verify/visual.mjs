@@ -99,6 +99,159 @@ try {
     check('weights 400/500/600 only', [...weights].every(w => ['400','500','600'].includes(w)), [...weights].join(','));
     check('no sub-12px font-size', !/font-size:\s*(9|10|11)(\.\d+)?px/.test(css), '');
   });
+
+  // v0.7.0 W2: help folded, ask folded, ledger first screen
+  {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 1000 }, colorScheme: 'light', locale: 'zh-CN' });
+    const page = await ctx.newPage();
+    await page.addInitScript(() => { localStorage.setItem('frigate-notify-lang', 'zh');
+      localStorage.setItem('frigate-notify-theme', 'carbon'); localStorage.setItem('frigate-notify-mode', 'light'); });
+    await page.goto(base + '#/policy/rules', { waitUntil: 'load' });
+    await page.waitForTimeout(1600);
+    await probe('policy density', async () => {
+      const st = await page.evaluate(() => ({
+        h: document.documentElement.scrollHeight,
+        helpVisible: [...document.querySelectorAll('#page-config .field-help[hidden]')].filter(e => e.offsetParent).map(e => e.textContent.slice(0, 30) + ' @' + (e.closest('.cfg-section')?.id || e.parentElement.className)),
+        helpBtns: document.querySelectorAll('.help-btn').length,
+        toc: [...document.querySelectorAll('#cfgToc .toc-chip')].filter(c => !c.hidden).length,
+      }));
+      check('policy rules <=2.2 screens desktop', st.h <= 2200, JSON.stringify(st));
+      check('field help folded by default', st.helpBtns > 0 && st.helpVisible.length === 0, JSON.stringify(st));
+      check('policy anchor TOC present', st.toc >= 3, JSON.stringify(st));
+      const dirty = await page.evaluate(() => { const d = document.getElementById('dirtyBar');
+        return d ? getComputedStyle(d).display : 'missing'; });
+      check('no phantom dirty on load', dirty === 'none', 'dirtyBar=' + dirty);
+    });
+    await page.goto(base + '#/history', { waitUntil: 'load' });
+    await page.waitForTimeout(1600);
+    await probe('ledger first screen', async () => {
+      const st = await page.evaluate(() => {
+        const rows = [...document.querySelectorAll('.hist-row')];
+        const ask = document.getElementById('askPanel');
+        const dens = [...document.querySelectorAll('.density-switch button')].map(b => getComputedStyle(b).backgroundColor);
+        return { rows: rows.length, firstTop: rows.length ? Math.round(rows[0].getBoundingClientRect().top) : -1,
+          inView: rows.filter(r => r.getBoundingClientRect().top < 1000).length,
+          askDisplay: ask ? getComputedStyle(ask).display : 'missing', dens };
+      });
+      check('ask panel folded by default', st.askDisplay === 'none', JSON.stringify(st));
+      check('ledger page size 20', st.rows <= 20, JSON.stringify(st));
+      check('ledger first row in first screen', st.firstTop >= 0 && st.firstTop < 620, JSON.stringify(st));
+      check('density single selection', st.dens.length < 2 || st.dens[0] !== st.dens[1], JSON.stringify(st.dens));
+    });
+    await ctx.close();
+  }
+
+  // v0.7.0 W3: search aliases/dedupe, channel test surfaced, scene state
+  {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 1000 }, colorScheme: 'light', locale: 'zh-CN' });
+    const page = await ctx.newPage();
+    await page.addInitScript(() => { localStorage.setItem('frigate-notify-lang', 'zh');
+      localStorage.setItem('frigate-notify-theme', 'carbon'); localStorage.setItem('frigate-notify-mode', 'light'); });
+    await page.goto(base + '#/dashboard', { waitUntil: 'load' });
+    await page.waitForTimeout(1600);
+    await probe('search aliases', async () => {
+      const st = await page.evaluate(() => {
+        const input = document.getElementById('globalSearch');
+        const run = q => { input.value = q; globalSearchInput(input);
+          return [...document.querySelectorAll('#globalSearchResults .sb-search-item')].map(b => b.textContent.trim()); };
+        return { cam: run('摄像头'), fa: run('误报'), pw: run('密码'), cool: run('冷却') };
+      });
+      check('search 摄像头 hits', st.cam.length > 0, JSON.stringify(st.cam));
+      check('search 误报 hits', st.fa.length > 0, JSON.stringify(st.fa));
+      check('search 密码 deduped', new Set(st.pw).size === st.pw.length, JSON.stringify(st.pw));
+      check('search 冷却 hits reminder rules', st.cool.some(x => x.includes('提醒规则')), JSON.stringify(st.cool));
+    });
+    await page.goto(base + '#/channels', { waitUntil: 'load' });
+    await page.waitForTimeout(1600);
+    await probe('channel card', async () => {
+      const st = await page.evaluate(() => ({
+        heads: document.querySelectorAll('.profile-card .profile-head').length,
+        testBtns: document.querySelectorAll('.prof-test-head').length,
+      }));
+      check('channel test-send surfaced in head', st.heads === 0 || st.testBtns >= st.heads, JSON.stringify(st));
+      if (st.heads > 0) {
+        const box = await page.locator('.profile-card .profile-head b').first().boundingBox();
+        if (box) await page.mouse.click(box.x + 4, box.y + box.height / 2);
+        await page.waitForTimeout(500);
+        const exp = await page.evaluate(() => document.querySelectorAll('.profile-card.expanded .prof-body').length);
+        check('channel card head click expands', exp > 0, 'expanded=' + exp);
+      }
+    });
+    await page.goto(base + '#/controls', { waitUntil: 'load' });
+    await page.waitForTimeout(1600);
+    await probe('controls hierarchy', async () => {
+      const st = await page.evaluate(() => ({
+        switches: document.querySelectorAll('.ctrl-row .qswitch').length,
+        menus: document.querySelectorAll('.ctrl-row .row-menu').length,
+        activePrimary: [...document.querySelectorAll('.scene-activate')].filter(b => b.disabled && b.classList.contains('primary')).length,
+      }));
+      check('switches unified qswitch', st.switches > 0, JSON.stringify(st));
+      check('row secondary actions in menu', st.menus > 0, JSON.stringify(st));
+      check('active scene not primary', st.activePrimary === 0, JSON.stringify(st));
+    });
+    await ctx.close();
+  }
+
+  // v0.7.0 W4: mobile squeeze fixes, tablet rail, bottom sheet
+  for (const lang of ['zh', 'en']) {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 },
+      colorScheme: 'light', locale: lang === 'zh' ? 'zh-CN' : 'en-US', isMobile: true, hasTouch: true });
+    const page = await ctx.newPage();
+    await page.addInitScript(l => { localStorage.setItem('frigate-notify-lang', l);
+      localStorage.setItem('frigate-notify-theme', 'carbon'); localStorage.setItem('frigate-notify-mode', 'light'); }, lang);
+    await page.goto(base + '#/controls', { waitUntil: 'load' });
+    await page.waitForTimeout(1600);
+    await probe(`mobile ctrl text ${lang}`, async () => {
+      const st = await page.evaluate(() => {
+        const subs = [...document.querySelectorAll('.ctrl-row .ctrl-sub')].filter(e => e.offsetParent);
+        return { minW: subs.length ? Math.min(...subs.map(e => Math.round(e.getBoundingClientRect().width))) : -1,
+          h: document.documentElement.scrollHeight,
+          overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth };
+      });
+      check(`mobile ctrl-sub not vertical ${lang}`, st.minW === -1 || st.minW >= 120, JSON.stringify(st));
+      check(`mobile controls no h-overflow ${lang}`, st.overflowX <= 0, JSON.stringify(st));
+    });
+    await page.goto(base + '#/policy/genai', { waitUntil: 'load' });
+    await page.waitForTimeout(1600);
+    await probe(`mobile switch label ${lang}`, async () => {
+      const st = await page.evaluate(() => {
+        let bad = 0, n = 0;
+        document.querySelectorAll('label').forEach(l => {
+          const inp = l.querySelector(':scope > input[type=checkbox]');
+          if (!inp || !l.offsetParent) return;
+          n++;
+          const r = inp.getBoundingClientRect();
+          const text = [...l.childNodes].find(x => x.nodeType === 3 && x.textContent.trim());
+          if (text) { const range = document.createRange(); range.selectNodeContents(text);
+            const tr = range.getBoundingClientRect();
+            if (tr.left < r.right - 1) bad++; }
+        });
+        return { n, bad };
+      });
+      check(`switch label not crushed ${lang}`, st.bad === 0, JSON.stringify(st));
+    });
+    await ctx.close();
+  }
+  {
+    const ctx = await browser.newContext({ viewport: { width: 768, height: 1024 },
+      colorScheme: 'light', locale: 'zh-CN', hasTouch: true });
+    const page = await ctx.newPage();
+    await page.addInitScript(() => { localStorage.setItem('frigate-notify-lang', 'zh');
+      localStorage.setItem('frigate-notify-theme', 'carbon'); localStorage.setItem('frigate-notify-mode', 'light'); });
+    await page.goto(base + '#/controls', { waitUntil: 'load' });
+    await page.waitForTimeout(1600);
+    await probe('tablet rail', async () => {
+      const st = await page.evaluate(() => ({
+        sbW: Math.round(document.querySelector('.sidebar').getBoundingClientRect().width),
+        h: document.documentElement.scrollHeight,
+        overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      }));
+      check('tablet icon rail <=80px', st.sbW <= 80, JSON.stringify(st));
+      check('tablet controls height sane', st.h < 4500, JSON.stringify(st));
+      check('tablet no h-overflow', st.overflowX <= 0, JSON.stringify(st));
+    });
+    await ctx.close();
+  }
 } finally {
   await browser.close();
 }
