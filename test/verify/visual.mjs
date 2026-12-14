@@ -86,6 +86,19 @@ try {
     });
     await ctx.close();
   }
+
+  // v0.7.0 W1: design-token convergence (static, source-level)
+  await probe('token convergence', async () => {
+    const src = fs.readFileSync('webui/index.html', 'utf8');
+    const css = src.slice(src.indexOf('<style>'), src.indexOf('</style>'));
+    const fsizes = new Set([...css.matchAll(/font-size:\s*([^;}]+)/g)].map(m => m[1].trim()));
+    const radii = new Set([...css.matchAll(/border-radius:\s*([^;}]+)/g)].map(m => m[1].trim()));
+    const weights = new Set([...css.matchAll(/font-weight:\s*(\d+)/g)].map(m => m[1]));
+    check('type scale <=9 values', fsizes.size <= 9, [...fsizes].join(','));
+    check('radius <=8 values', radii.size <= 8, [...radii].join(','));
+    check('weights 400/500/600 only', [...weights].every(w => ['400','500','600'].includes(w)), [...weights].join(','));
+    check('no sub-12px font-size', !/font-size:\s*(9|10|11)(\.\d+)?px/.test(css), '');
+  });
 } finally {
   await browser.close();
 }
