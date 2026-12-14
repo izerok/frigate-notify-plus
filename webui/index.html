@@ -3073,7 +3073,7 @@ function foldSubsections(root){
     }
   });
   // Big nested cards (digest/disconnect/escalation) fold to summary rows.
-  root.querySelectorAll('.cfg-section .card .card, .cfg-section > .card ~ .card').forEach(card=>{
+  root.querySelectorAll('.cfg-section .card .card, #sub-routing-escalation > .card').forEach(card=>{
     if(card.closest('details.sub-fold') || card.classList.contains('rule-card') || card.classList.contains('signal-card')) return;
     // digest/disconnect reuse .schedule-card; collectConfig excludes them
     // by id, so the id must stay on the card, never move to the wrapper.
