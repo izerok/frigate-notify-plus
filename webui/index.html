@@ -1893,6 +1893,21 @@ img,table{max-width:100%}
   .topic-copy{min-height:32px}
   .ctrl-row .ctrl-toggle{width:64px;flex-basis:64px}
 }
+
+/* visual gate 2026-12-14 fixes */
+[hidden]{display:none!important}
+@media (max-width:720px){
+  .scene-row .ctrl-main{flex:1 1 100%}
+  #sysBackupList table{display:table;table-layout:fixed;min-width:0!important;width:100%}
+  #sysBackupList thead{display:table-header-group}#sysBackupList tbody{display:table-row-group}
+  #sysBackupList th:nth-child(1){width:22%}#sysBackupList th:nth-child(2){width:16%}#sysBackupList th:nth-child(3){width:14%}
+  #sysBackupList th:nth-child(4),#sysBackupList td:nth-child(4){display:none}
+  #sysBackupList td:nth-child(2){overflow-wrap:anywhere}#sysBackupList td:nth-child(3){white-space:nowrap}
+  #sysBackupList td:last-child .row{flex-wrap:wrap!important}
+  #sysBackupList td:last-child{white-space:normal}
+  #sysBackupList td:last-child .btn{margin:2px 2px 2px 0;padding:0 8px;font-size:12px;min-height:36px}
+  #sysBackupList th,#sysBackupList td{padding:8px 4px;font-size:12.5px}
+}
 </style>
 </head>
 <body>
@@ -4569,7 +4584,7 @@ function sceneActionsText(sc){
   return (sc.actions||[]).map(a=>(bySlug[a.slug] || (a.slug+' ('+t('ctrl.sceneMissingSwitch')+')'))+' → '+(a.on?t('ctrl.on'):t('ctrl.off'))).join(' · ');
 }
 function sceneRowHtml(sc){
-  return '<div class="ctrl-row"><div class="ctrl-main"><div class="ctrl-name">'+esc(sc.name)
+  return '<div class="ctrl-row scene-row"><div class="ctrl-main"><div class="ctrl-name">'+esc(sc.name)
     + '<span class="ctrl-tag">'+esc(sc.slug)+'</span>'
     + (sc.homekit_hidden ? '<span class="ctrl-tag hk-hidden">'+t('ctrl.hkHiddenBadge')+'</span>' : '')
     + ' <span class="pill '+(sc.active?'ok':'')+'">'+(sc.active?t('ctrl.sceneActive'):t('ctrl.sceneInactive'))+'</span></div>'
