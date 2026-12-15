@@ -9808,7 +9808,12 @@ function valMsg(err){
     return H(t('val.choice').replace('{opts}', opts));
   }
   if(LANG === 'en') return H(msg.replace(/^[A-Za-z0-9_.]+:\s*/, ''));
-  return H(t('val.invalid'));
+  // Unmapped zh fallback keeps the actionable token visible (template
+  // field/function name, short raw detail) after the localised lead.
+  const tok = (msg.match(/can't evaluate field (\w+)/) || msg.match(/function "(\w+)" not defined/) || [])[1];
+  if(tok) return H(t('val.invalid') + '（' + tok + '）');
+  const clean = msg.replace(/^[A-Za-z0-9_.]+:\s*/, '');
+  return H(t('val.invalid') + (clean.length <= 90 ? '（' + clean + '）' : ''));
 }
 function errText(e){
   const raw = String(e && e.message || e || '');
@@ -9839,9 +9844,14 @@ function errText(e){
     if(/empty summary/i.test(clean)) return t('err.emptySummary');
     const hasCJK = /[\u3400-\u9fff]/.test(clean);
     // A backend sentence in the other language does not lead the
-    // toast/card; the raw text stays in the technical detail/title.
-    if(LANG === 'zh' && !hasCJK && /[A-Za-z]{3,}\s+[A-Za-z]{2,}/.test(clean)) return t('err.generic');
-    if(LANG === 'en' && hasCJK) return t('err.generic');
+    // toast/card. A short raw detail (the actionable token: a field
+    // name, "bad token") stays visible in brackets after the
+    // localised lead; a long one stays in the technical detail/title.
+    const wrongLang = (LANG === 'zh' && !hasCJK && /[A-Za-z]{3,}\s+[A-Za-z]{2,}/.test(clean))
+      || (LANG === 'en' && hasCJK);
+    if(wrongLang) return clean.length <= 90
+      ? t('err.generic') + (LANG === 'zh' ? '（' + clean + '）' : ' (' + clean + ')')
+      : t('err.generic');
     return clean;
   }
   return t('err.generic');
@@ -10844,7 +10854,8 @@ async function wizTestInner(btn){
     if(r.result==='sent'){ wiz.tested = true; wiz.testResult = {kind:'sent'}; toast(t('wiz.testOk')); }
     else if(r.result==='failed'){ wiz.tested = false;
       const info = providerErrInfo(r.error || t('common.unknownError'));
-      wiz.testResult = {kind:'failed', error:info.text + ' ' + info.next};
+      wiz.testResult = {kind:'failed', error:info.text + ' ' + info.next
+        + (info.raw && info.raw.length <= 90 ? (LANG === 'zh' ? '（' + info.raw + '）' : ' (' + info.raw + ')') : '')};
       toast(t('test.failPrefix') + info.text + ' ' + info.next, {kind:'err'}); }
     else { wiz.tested = false; wiz.testResult = {kind:'timeout'};
       toast(t('wiz.testTimeoutPill').replace(/<[^>]*>/g,''), {kind:'warn'}); }
