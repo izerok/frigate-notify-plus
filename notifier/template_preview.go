@@ -32,25 +32,51 @@ func SamplePreviewEvent() models.Event {
 	return setExtras([]models.Event{event})
 }
 
+// TemplateFuncs is the single function set every template path registers —
+// preview, save validation and runtime rendering must agree, or a template
+// can preview fine yet be rejected on save (or worse, save fine and fail
+// at send time). Round 4 W1: previously only preview/custom runtime had
+// `env`; save validation and named-template preview did not.
+func TemplateFuncs() template.FuncMap {
+	return template.FuncMap{"env": includeenv}
+}
+
+// ValidateTemplate parses text with the runtime function set and executes
+// it against the sample event. Parse alone cannot catch unknown fields
+// ({{ .Extra.Nope }} parses, then fails at Execute), so save validation
+// must run the same execute the preview does. The returned error names
+// the offending field/line from the template engine.
+func ValidateTemplate(name, text string) error {
+	tmpl, err := template.New(name).Funcs(TemplateFuncs()).Parse(text)
+	if err != nil {
+		return fmt.Errorf("template %s: %w", name, err)
+	}
+	var rendered bytes.Buffer
+	if err := tmpl.Execute(&rendered, SamplePreviewEvent()); err != nil {
+		return fmt.Errorf("template %s: %w", name, err)
+	}
+	return nil
+}
+
 // RenderTemplatePreview renders a message template against the sample event.
 // When text is non-empty it is rendered as a custom template; otherwise the
-// named template (plaintext, markdown or html) is rendered. Unlike
-// renderMessage, parse and execute failures are returned as errors instead
-// of logging fatally.
+// named template (plaintext, markdown or html) is rendered. Parse and
+// execute failures are returned as errors (with the engine's field/line
+// detail) so the UI can show exactly what is wrong.
 func RenderTemplatePreview(name, text string) (string, error) {
 	event := SamplePreviewEvent()
 
 	var tmpl *template.Template
 	var err error
 	if text != "" {
-		tmpl, err = template.New("custom").Funcs(template.FuncMap{"env": includeenv}).Parse(text)
+		tmpl, err = template.New("custom").Funcs(TemplateFuncs()).Parse(text)
 		if err != nil {
 			return "", fmt.Errorf("failed to parse custom template: %w", err)
 		}
 	} else {
 		switch name {
 		case "plaintext", "markdown", "html":
-			tmpl, err = template.ParseFS(TemplateFiles, "templates/"+name+".template")
+			tmpl, err = template.New(name+".template").Funcs(TemplateFuncs()).ParseFS(TemplateFiles, "templates/"+name+".template")
 			if err != nil {
 				return "", fmt.Errorf("failed to parse %s template: %w", name, err)
 			}

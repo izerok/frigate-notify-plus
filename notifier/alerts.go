@@ -940,26 +940,38 @@ func setExtras(events []models.Event) models.Event {
 	return key
 }
 
+// fallbackMessageText is delivered when a template cannot be rendered at
+// send time. A broken template must never kill the process (round 4 W1:
+// Execute failure used to be log.Fatal, template.Must panicked on a bad
+// file template, and a failed custom Parse left tmpl nil). The fallback
+// still tells the user what happened and where; the render error is
+// logged at Error level and the delivery itself lands in the ledger via
+// the normal sender path.
+func fallbackMessageText(event models.Event) string {
+	return fmt.Sprintf("Frigate alert: %s detected on %s (message template failed to render — check the template in the Web UI)", event.Label, event.Camera)
+}
+
 // Build notification based on template
 func renderMessage(sourceTemplate string, event models.Event, mtype string, provider string) string {
 	// Render template
 	var tmpl *template.Template
 	var err error
 	if sourceTemplate == "markdown" || sourceTemplate == "plaintext" || sourceTemplate == "html" || sourceTemplate == "json" {
-		tmpl = template.Must(template.ParseFS(TemplateFiles, "templates/"+sourceTemplate+".template"))
+		tmpl, err = template.New(sourceTemplate+".template").Funcs(TemplateFuncs()).ParseFS(TemplateFiles, "templates/"+sourceTemplate+".template")
 	} else {
-		tmpl, err = template.New("custom").Funcs(template.FuncMap{"env": includeenv}).Parse(sourceTemplate)
-		if err != nil {
-			log.Warn().Err(err).Msg("Failed to render event message")
-		}
+		tmpl, err = template.New("custom").Funcs(TemplateFuncs()).Parse(sourceTemplate)
+	}
+	if err != nil {
+		log.Error().Err(err).Str("event_id", event.ID).Str("provider", provider).
+			Msg("Failed to parse event message template; sending fallback text")
+		return fallbackMessageText(event)
 	}
 
 	var renderedTemplate bytes.Buffer
-	err = tmpl.Execute(&renderedTemplate, event)
-	if err != nil {
-		log.Fatal().
-			Err(err).
-			Msgf("Failed to render event message")
+	if err := tmpl.Execute(&renderedTemplate, event); err != nil {
+		log.Error().Err(err).Str("event_id", event.ID).Str("provider", provider).
+			Msg("Failed to render event message; sending fallback text")
+		return fallbackMessageText(event)
 	}
 
 	log.Debug().
@@ -978,21 +990,22 @@ func renderHTTPKV(list []map[string]string, event models.Event, kvtype string, p
 
 	for _, item := range list {
 		for k, v := range item {
-			// Render
-			tmpl, err := template.New("custom").Funcs(template.FuncMap{"env": includeenv}).Parse(v)
+			// Render. A bad header/param template degrades to the raw
+			// value (round 4 W1: this used to log.Fatal on Execute
+			// failure and nil-panic after a failed Parse).
+			tmpl, err := template.New("custom").Funcs(TemplateFuncs()).Parse(v)
 			if err != nil {
-				log.Warn().Err(err).Msgf("Failed to render HTTP %s", kvtype)
+				log.Error().Err(err).Str("event_id", event.ID).Str("provider", provider).
+					Msgf("Failed to parse HTTP %s template; sending raw value", kvtype)
+			} else {
+				var renderedTemplate bytes.Buffer
+				if err := tmpl.Execute(&renderedTemplate, event); err != nil {
+					log.Error().Err(err).Str("event_id", event.ID).Str("provider", provider).
+						Msgf("Failed to render HTTP %s; sending raw value", kvtype)
+				} else {
+					v = renderedTemplate.String()
+				}
 			}
-
-			var renderedTemplate bytes.Buffer
-			err = tmpl.Execute(&renderedTemplate, event)
-			if err != nil {
-				log.Fatal().
-					Err(err).
-					Msgf("Failed to render HTTP %s", kvtype)
-			}
-
-			v = renderedTemplate.String()
 			renderedList = append(renderedList, map[string]string{k: v})
 		}
 	}

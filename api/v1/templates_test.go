@@ -87,3 +87,32 @@ func TestPutTemplates(t *testing.T) {
 		t.Errorf("Expected HTTP 422 for an unknown template, got %d", resp.Code)
 	}
 }
+
+// Round 4 W1 (audit C P1): save validation executes against the sample
+// event — an unknown field (parses fine, fails at Execute) must be
+// rejected with the field named, and env (accepted by preview/runtime)
+// must be accepted on save.
+func TestPutTemplatesExecuteValidation(t *testing.T) {
+	setupTemplatesTest(t)
+
+	_, api := humatest.New(t)
+	Registerv1Routes(api)
+
+	bad, _ := json.Marshal(map[string]string{"plaintext": "hi {{ .Extra.Nope }}"})
+	resp := api.Put("/api/v1/templates", bytes.NewReader(bad))
+	if resp.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("unknown-field template: got %d, want 422: %s", resp.Code, resp.Body.String())
+	}
+	if !bytes.Contains(resp.Body.Bytes(), []byte("Nope")) {
+		t.Errorf("422 body must name the offending field: %s", resp.Body.String())
+	}
+	if _, err := os.Stat(filepath.Join(notifier.TemplateDir, "plaintext.template")); !os.IsNotExist(err) {
+		t.Error("unknown-field template must not be written to disk")
+	}
+
+	envOK, _ := json.Marshal(map[string]string{"plaintext": `{{ env "FN_W1_UNSET" }}hi {{ .Label }}`})
+	resp = api.Put("/api/v1/templates", bytes.NewReader(envOK))
+	if resp.Code != http.StatusAccepted {
+		t.Errorf("env template: got %d, want 202: %s", resp.Code, resp.Body.String())
+	}
+}
