@@ -3,9 +3,11 @@ package config
 import (
 	"fmt"
 	"html/template"
+	"net"
 	"net/url"
 	"os/exec"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -43,6 +45,7 @@ func (c *Config) validate(offline bool) []string {
 	// file sees an explicit value. Huma fills these on a JSON PUT; this
 	// covers the load paths that do not go through huma.
 	c.normalizePointerDefaults()
+	c.normalizeMQTTServer()
 
 	// Check Frigate Connectivity
 	if results := c.validateFrigateServer(offline); len(results) > 0 {
@@ -536,6 +539,52 @@ func (c *Config) validateControls() []string {
 	return configErrors
 }
 
+// normalizeMQTTServer repairs a stored frigate.mqtt.server that still
+// carries its port ("192.0.2.10:1883"). The setup wizard used to save
+// the prefilled host:port address verbatim while port stayed a
+// separate field, so the dial address became tcp://host:1883:1883 and
+// MQTT could never connect. Splitting the embedded port into the port
+// field is a correction of a value the user already meant, not a
+// migration: plain hosts, an explicit port field and every other
+// config shape are untouched, and re-running it is a no-op. The
+// embedded port wins over the port field because it is the one the
+// user saw in the address they typed. A scheme or trailing path
+// ("tcp://host:1883/") is stripped the same way, and a bare IPv6
+// literal gains brackets so the tcp://host:port dial stays valid.
+func (c *Config) normalizeMQTTServer() {
+	s := strings.TrimSpace(c.Frigate.MQTT.Server)
+	if s == "" {
+		return
+	}
+	if i := strings.Index(s, "://"); i >= 0 {
+		s = s[i+3:]
+	}
+	if i := strings.Index(s, "/"); i >= 0 {
+		s = s[:i]
+	}
+	s = strings.TrimSpace(s)
+	if host, portStr, err := net.SplitHostPort(s); err == nil {
+		if port, perr := strconv.Atoi(portStr); perr == nil && port >= 1 && port <= 65535 && host != "" {
+			if strings.Contains(host, ":") {
+				host = "[" + host + "]"
+			}
+			if c.Frigate.MQTT.Port != 0 && c.Frigate.MQTT.Port != port {
+				log.Warn().Msgf("MQTT server %q already carries port %d; using it instead of the configured port %d", c.Frigate.MQTT.Server, port, c.Frigate.MQTT.Port)
+			}
+			c.Frigate.MQTT.Server = host
+			c.Frigate.MQTT.Port = port
+			return
+		}
+	}
+	// Bare IPv6 literal without brackets or port: bracket it so the
+	// dial URL parses. Anything else is left exactly as stored;
+	// validateMQTT reports a still-embedded invalid port.
+	if strings.Count(s, ":") > 1 && !strings.HasPrefix(s, "[") {
+		s = "[" + s + "]"
+	}
+	c.Frigate.MQTT.Server = s
+}
+
 func (c *Config) validateMQTT() []string {
 	var configErrors []string
 	// Check MQTT Config
@@ -548,6 +597,16 @@ func (c *Config) validateMQTT() []string {
 	}
 	if c.Frigate.MQTT.Port == 0 {
 		c.Frigate.MQTT.Port = 1883
+	}
+	// A valid embedded port was already split out by
+	// normalizeMQTTServer; a colon left in a non-IPv6 server means the
+	// embedded port was not a usable number, which would dial a
+	// malformed address. Name the fix instead of failing silently.
+	if srv := c.Frigate.MQTT.Server; strings.Contains(srv, ":") && !strings.HasPrefix(srv, "[") {
+		configErrors = append(configErrors, "frigate.mqtt.server must be a host name or IP address without a port; put the port in frigate.mqtt.port")
+	}
+	if c.Frigate.MQTT.Port < 1 || c.Frigate.MQTT.Port > 65535 {
+		configErrors = append(configErrors, "frigate.mqtt.port must be between 1 and 65535")
 	}
 	if c.Frigate.MQTT.TopicPrefix == "" {
 		c.Frigate.MQTT.TopicPrefix = "frigate"
