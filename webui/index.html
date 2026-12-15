@@ -6321,7 +6321,7 @@ function locateAskEntry(i){
   const set = (id,v)=>{ const el=document.getElementById(id); if(el) el.value=v; };
   set('histSearch', h.genai_title || h.description || '');
   set('histFilterCamera', h.camera || '');
-  set('histFilterResult', ''); set('histFilterProvider', '');
+  set('histFilterProvider', '');
   set('histFilterReason', ''); set('histFrom', ''); set('histTo', '');
   loadHistoryPage(true);
   const box = document.getElementById('historyBox');
