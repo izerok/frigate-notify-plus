@@ -10,6 +10,10 @@
 
 ![控制台总览（Carbon 浅色）](docs/screenshots/zh/dashboard.png)
 
+**看 82 秒介绍视频**——首次引导、通知渠道、开关与场景、投递账本排障、搜索：
+
+[![观看 Frigate Notify Plus 介绍视频](docs/img/video-cover-zh.png)](https://github.com/izerok/frigate-notify-plus/releases/download/v0.10.0/frigate-notify-plus-zh.mp4)
+
 ## 它解决什么问题
 
 | 问题 | 解法 |
