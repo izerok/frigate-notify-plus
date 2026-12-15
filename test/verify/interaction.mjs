@@ -541,6 +541,137 @@ try {
     });
     await ctx.close();
   }
+  // ---- round 4 W3: lazy init, nav links, live region, Alt+M, conflict ----
+  {
+    const { ctx, page } = await newPage({});
+    await page.goto(base + '#/dashboard', { waitUntil: 'load' });
+    await page.waitForTimeout(1800);
+    await probe('W3 lazy init + nav landmark/links', async () => {
+      const st = await page.evaluate(() => ({
+        cfgChildren: document.getElementById('configBox').querySelectorAll('[data-path]').length,
+        navLandmark: !!document.querySelector('nav#sbNav'),
+        navLinks: document.querySelectorAll('#sbNav a.sb-item[href^="#/"]').length,
+        bottomLinks: document.querySelectorAll('#bottomBar a[href^="#/"]').length,
+        ariaCurrent: document.querySelectorAll('#sbNav [aria-current="page"]').length,
+        histLive: (() => { const el = document.getElementById('histSummary');
+          return el && el.getAttribute('aria-live'); })(),
+        skipQuick: !!document.querySelector('.skip-quick'),
+        segStops: [...document.querySelectorAll('.sb-mode-seg button')].filter(b => b.tabIndex === 0).length,
+      }));
+      check('config form not built at boot (lazy)', st.cfgChildren === 0, JSON.stringify(st));
+      check('nav landmark + real links + aria-current',
+        st.navLandmark && st.navLinks >= 10 && st.bottomLinks === 5 && st.ariaCurrent === 1,
+        JSON.stringify(st));
+      check('ledger summary live region + skip-quick + roving seg (1 stop)',
+        st.histLive === 'polite' && st.skipQuick && st.segStops === 1, JSON.stringify(st));
+      // first visit builds it
+      await page.evaluate(() => { cfgGo('providers'); showPage('config'); });
+      await page.waitForTimeout(900);
+      const built = await page.evaluate(() =>
+        document.getElementById('configBox').querySelectorAll('[data-path]').length);
+      check('config form builds on first visit', built > 10, 'fields=' + built);
+      const unlabeled = await page.evaluate(() => {
+        cfgGo('genai'); showPage('config');
+        return new Promise(res => setTimeout(() => {
+          const bad = [...document.querySelectorAll('#page-config select, #page-config input[type="time"]')]
+            .filter(el => el.offsetParent !== null && !el.getAttribute('aria-label')
+              && !(el.id && document.querySelector('label[for="' + el.id + '"]'))
+              && !el.closest('label'))
+            .map(el => el.outerHTML.slice(0, 90));
+          res(bad);
+        }, 500));
+      });
+      check('policy selects/time inputs labelled', unlabeled.length === 0, JSON.stringify(unlabeled));
+    });
+    await probe('W3 Alt+M mute toggle', async () => {
+      await page.evaluate(() => showPage('dashboard'));
+      await page.waitForTimeout(700);
+      await page.keyboard.press('Alt+m');
+      await page.waitForTimeout(900);
+      const on = await page.evaluate(() => !!dashGlobalMuteUntil);
+      await page.keyboard.press('Alt+m');
+      await page.waitForTimeout(900);
+      const off = await page.evaluate(() => !dashGlobalMuteUntil);
+      check('Alt+M mutes then restores', on && off, JSON.stringify({ on, off }));
+    });
+    await probe('W3 save conflict offers reload/overwrite/keep, no edit loss', async () => {
+      await page.route('**/api/v1/config', async route => {
+        if (route.request().method() === 'PUT') {
+          await route.fulfill({ status: 409, contentType: 'application/json',
+            body: JSON.stringify({ detail: 'conflict' }) });
+        } else await route.continue();
+      });
+      await page.evaluate(() => { cfgGo('general'); showPage('config'); });
+      await page.waitForTimeout(700);
+      const edited = await page.evaluate(() => {
+        const inp = document.querySelector('#configBox [data-path="alerts.general.title"]')
+          || document.querySelector('#configBox input[type="text"][data-path]');
+        if (!inp) return null;
+        inp.focus(); inp.value = inp.value + ' W3';
+        inp.dispatchEvent(new Event('input', { bubbles: true }));
+        return inp.dataset.path;
+      });
+      await page.evaluate(() => saveConfig());
+      await page.waitForTimeout(600);
+      // low-risk single field saves directly; multi-field opens preview first
+      const preview = await page.evaluate(() =>
+        document.getElementById('saveModal').style.display === 'block');
+      if (preview) { await page.evaluate(() => confirmSave()); await page.waitForTimeout(600); }
+      const st = await page.evaluate(() => ({
+        modal: document.getElementById('confirmModal').style.display === 'block',
+        title: document.getElementById('confirmTitle').textContent,
+        extra: !document.getElementById('confirmExtraBtn').hidden,
+        extraLabel: document.getElementById('confirmExtraBtn').textContent,
+        cancelLabel: document.getElementById('confirmCancelBtn').textContent,
+      }));
+      check('409 opens conflict choice (reload/overwrite/keep)',
+        st.modal && st.extra && /最新配置|latest/.test(st.extraLabel),
+        JSON.stringify({ edited, preview, st }));
+      await page.click('#confirmCancelBtn'); // keep editing
+      await page.waitForTimeout(400);
+      const kept = await page.evaluate(() => {
+        const inp = document.querySelector('#configBox [data-path="alerts.general.title"]')
+          || document.querySelector('#configBox input[type="text"][data-path]');
+        return inp && inp.value.includes('W3');
+      });
+      check('keep-editing retains the edit', kept === true, 'kept=' + kept);
+      await page.unroute('**/api/v1/config');
+      await page.evaluate(() => { undoChanges(); });
+    });
+    await probe('W3 auto-recovery reloads error-state page', async () => {
+      await page.evaluate(() => showPage('history'));
+      await page.waitForTimeout(900);
+      await page.evaluate(() => {
+        document.getElementById('historyBox').innerHTML =
+          '<div class="fn-error" role="alert">down</div>';
+        connDown = true; connFails = 5;
+        noteApiOk();
+      });
+      await page.waitForTimeout(1200);
+      const st = await page.evaluate(() => ({
+        errGone: !document.querySelector('#page-history .fn-error'),
+        connDown,
+      }));
+      check('error-state page auto-reloads on reconnect', st.errGone && !st.connDown,
+        JSON.stringify(st));
+    });
+    await probe('W3 chunked ledger renders first chunk then drains', async () => {
+      const st = await page.evaluate(async () => {
+        showPage('history');
+        await new Promise(r => setTimeout(r, 600));
+        const rowsNow = document.querySelectorAll('#historyBox .hist-row').length;
+        await new Promise(r => setTimeout(r, 2600));
+        const rowsLater = document.querySelectorAll('#historyBox .hist-row').length;
+        const heads = [...document.querySelectorAll('#historyBox .hist-date')]
+          .map(h => h.tagName);
+        return { rowsNow, rowsLater, heads, total: histEntries.length };
+      });
+      check('ledger rows all present after drain; date groups are H2',
+        st.rowsLater >= Math.min(st.total, 15) && st.heads.every(t => t === 'H2'),
+        JSON.stringify(st));
+    });
+    await ctx.close();
+  }
 } finally {
   await browser.close();
 }

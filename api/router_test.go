@@ -1,10 +1,13 @@
 package api
 
 import (
+	"compress/gzip"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/fstest"
 )
 
 // TestProductionRouteTableRegisters builds the exact production route
@@ -119,5 +122,53 @@ func TestProductionRouteTableRegisters(t *testing.T) {
 	// Invalid profile name fails validation before any MQTT publish.
 	if w := serve(http.MethodPost, "/api/v1/frigate/profile", `{"name":"bad/name"}`); w.Code != http.StatusUnprocessableEntity {
 		t.Errorf("POST /api/v1/frigate/profile bad name: HTTP %d, want 422 (%s)", w.Code, w.Body.String())
+	}
+}
+
+// TestConsoleAssetGzipAndETag: the embedded console is served
+// precompressed with an ETag; revalidation answers 304 (round 4 W3).
+func TestConsoleAssetGzipAndETag(t *testing.T) {
+	ui := fstest.MapFS{"index.html": {Data: []byte("<html>" + strings.Repeat("x", 4096) + "</html>")}}
+	router := newRouter(ui)
+
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.Header.Set("Accept-Encoding", "gzip")
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("GET /: HTTP %d, want 200", w.Code)
+	}
+	if enc := w.Header().Get("Content-Encoding"); enc != "gzip" {
+		t.Errorf("Content-Encoding = %q, want gzip", enc)
+	}
+	etag := w.Header().Get("ETag")
+	if etag == "" {
+		t.Error("ETag missing")
+	}
+	if cc := w.Header().Get("Cache-Control"); !strings.Contains(cc, "no-cache") {
+		t.Errorf("Cache-Control = %q, want no-cache revalidation", cc)
+	}
+	gz, err := gzip.NewReader(w.Body)
+	if err != nil {
+		t.Fatalf("gzip body: %v", err)
+	}
+	plain, err := io.ReadAll(gz)
+	if err != nil || !strings.Contains(string(plain), "xxxx") {
+		t.Errorf("gunzipped body wrong: err=%v len=%d", err, len(plain))
+	}
+
+	req2 := httptest.NewRequest(http.MethodGet, "/", nil)
+	req2.Header.Set("If-None-Match", etag)
+	w2 := httptest.NewRecorder()
+	router.ServeHTTP(w2, req2)
+	if w2.Code != http.StatusNotModified {
+		t.Errorf("revalidate: HTTP %d, want 304", w2.Code)
+	}
+
+	// No Accept-Encoding: identity body, still ETagged.
+	w3 := httptest.NewRecorder()
+	router.ServeHTTP(w3, httptest.NewRequest(http.MethodGet, "/", nil))
+	if w3.Header().Get("Content-Encoding") != "" || !strings.Contains(w3.Body.String(), "xxxx") {
+		t.Errorf("identity body wrong: enc=%q", w3.Header().Get("Content-Encoding"))
 	}
 }

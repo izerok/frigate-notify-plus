@@ -1,6 +1,10 @@
 package api
 
 import (
+	"bytes"
+	"compress/gzip"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"io/fs"
 	"net"
@@ -108,8 +112,22 @@ func newRouter(webuiFS fs.FS) *http.ServeMux {
 		log.Warn().Err(err).Msg("Web UI files not embedded; console will be unavailable")
 		uiHTML = []byte("<h1>Frigate Notify Plus</h1><p>Web UI is unavailable in this build.</p>")
 	}
+	// Precompress once: the console is ~850KB of inline HTML/CSS/JS,
+	// ~210KB gzipped. ETag + no-cache lets repeat loads revalidate in
+	// one 304 instead of re-downloading the whole console, while an
+	// upgraded binary still takes effect on the next load.
+	var uiGzip []byte
+	{
+		var buf bytes.Buffer
+		gz, _ := gzip.NewWriterLevel(&buf, gzip.BestCompression)
+		_, _ = gz.Write(uiHTML)
+		_ = gz.Close()
+		uiGzip = buf.Bytes()
+	}
+	sum := sha256.Sum256(uiHTML)
+	uiETag := `"` + hex.EncodeToString(sum[:16]) + `"`
 	router.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
@@ -117,7 +135,20 @@ func newRouter(webuiFS fs.FS) *http.ServeMux {
 			http.NotFound(w, r)
 			return
 		}
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		h := w.Header()
+		h.Set("Content-Type", "text/html; charset=utf-8")
+		h.Set("ETag", uiETag)
+		h.Set("Cache-Control", "no-cache")
+		h.Add("Vary", "Accept-Encoding")
+		if match := r.Header.Get("If-None-Match"); match == uiETag || match == "*" {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		if strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+			h.Set("Content-Encoding", "gzip")
+			_, _ = w.Write(uiGzip)
+			return
+		}
 		_, _ = w.Write(uiHTML)
 	})
 

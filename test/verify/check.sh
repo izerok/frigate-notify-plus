@@ -2128,4 +2128,19 @@ for needle in 'SEARCH_PINYIN' 'SEARCH_INTENT' 'searchQuery' 'searchEditDist' 'se
 done
 echo "round4 W2 phase ok"
 
+echo "== round4 W3 phase (36): lazy/chunked/a11y/conflict markers + gzip/ETag =="
+curl -fsS $API/ -o /tmp/ui.html
+for needle in 'navHref' 'navClick' 'histChunkGen' 'ledgerSkeletonHtml' 'content-visibility:auto' 'openSaveConflict' 'save.conflictReload' 'a11y.silenceShortcut' 'skipToQuick' 'rovingSeg' 'cfgStale' 'aria-live="polite"' 'hist-date' 'Alt+M'; do
+  grep -qF -- "$needle" /tmp/ui.html || { echo "FAIL: round4 W3 marker missing: $needle"; exit 1; }
+done
+# Console asset: gzip when accepted, ETag revalidation answers 304.
+curl -fsS -H 'Accept-Encoding: gzip' -D /tmp/ui-hdr.txt $API/ -o /tmp/ui.html.gz
+grep -qi '^Content-Encoding: gzip' /tmp/ui-hdr.txt || { echo "FAIL: console not gzipped"; cat /tmp/ui-hdr.txt; exit 1; }
+etag=$(grep -i '^ETag:' /tmp/ui-hdr.txt | tr -d '\r' | cut -d' ' -f2)
+[ -n "$etag" ] || { echo "FAIL: console ETag missing"; exit 1; }
+code=$(curl -s -o /dev/null -w '%{http_code}' -H "If-None-Match: $etag" $API/)
+[ "$code" = "304" ] || { echo "FAIL: If-None-Match -> $code, want 304"; exit 1; }
+gzip -dc /tmp/ui.html.gz | grep -qF 'navHref' || { echo "FAIL: gzipped console body wrong"; exit 1; }
+echo "round4 W3 phase ok"
+
 echo "ALL CHECKS PASSED"
