@@ -10,6 +10,10 @@ English | [简体中文](README.zh-CN.md)
 
 ![Console overview (Carbon light)](docs/screenshots/en/dashboard.png)
 
+**Watch the 83-second tour** — first-run setup, channels, switches & scenes, the delivery ledger, and search:
+
+[![Watch the Frigate Notify Plus tour video](docs/img/video-cover-en.png)](https://github.com/izerok/frigate-notify-plus/releases/download/v0.10.0/frigate-notify-plus-en.mp4)
+
 ## Problems it solves
 
 | Problem | Solution |
