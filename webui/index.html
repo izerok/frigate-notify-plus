@@ -5510,6 +5510,13 @@ function histTitleText(h){
     if(legacy[raw]) return legacy[raw];
     const m = raw.match(/^([✅⚠️]\s*)?(?:相机 )?(\S+) (已恢复|断连)$/);
     if(m) return (m[1] || '') + m[2] + (m[3] === '已恢复' ? ' recovered' : ' disconnected');
+    // Legacy signal titles (pre-W2 entries have no title_code).
+    let sm;
+    if((sm = raw.match(/^(\S+) 识别到车牌 (.+)$/))) return sm[1] + ' recognised plate ' + sm[2];
+    if((sm = raw.match(/^(\S+) 识别到 (.+)$/))) return sm[1] + ' recognised ' + sm[2];
+    if((sm = raw.match(/^(\S+) 检测到音频事件 (.+)$/))) return sm[1] + ' detected audio event ' + sm[2];
+    if((sm = raw.match(/^(\S+) (\S+) 变为 (.+)$/))) return sm[1] + ' ' + sm[2] + ' changed to ' + sm[3];
+    if((sm = raw.match(/^(\S+) 分类为 (.+)$/))) return sm[1] + ' classified as ' + sm[2];
   }
   return raw;
 }

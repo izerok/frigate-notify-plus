@@ -302,7 +302,12 @@ func buildProposalsAt(now time.Time) []Proposal {
 			}
 			if !ruleAlreadyNarrows(cfg, g.Camera, g.Label, maxThreat) {
 				p := Proposal{Kind: kind, Camera: g.Camera, Label: g.Label, Evidence: ev}
-				ruleName := fmt.Sprintf("%s %s 只发安静渠道", g.Camera, g.Label)
+				ruleNameZh := fmt.Sprintf("%s %s 只发安静渠道", g.Camera, g.Label)
+				ruleNameEn := fmt.Sprintf("%s %s quiet channel only", g.Camera, g.Label)
+				ruleName := ruleNameZh
+				if notifyLang() == "en" {
+					ruleName = ruleNameEn
+				}
 				if quiet != nil {
 					rule := models.RoutingRule{
 						Name:    ruleName,
@@ -316,11 +321,11 @@ func buildProposalsAt(now time.Time) []Proposal {
 					}
 					p.Patch = &ProposalPatch{Type: "add_routing_rule", Rule: &rule}
 					p.PatchSummaryZh = fmt.Sprintf("批准后新增路由规则「%s」：cameras=[%s]、labels=[%s]%s → %s #%d。写入前自动备份配置，失败整体回滚。",
-						ruleName, g.Camera, g.Label,
+						ruleNameZh, g.Camera, g.Label,
 						map[bool]string{true: "、max_threat=0", false: ""}[maxThreat != nil],
 						quiet.Provider, models.DerefInt(quiet.Index, -1))
 					p.PatchSummaryEn = fmt.Sprintf("Approving adds routing rule %q: cameras=[%s], labels=[%s]%s -> %s #%d. The config is backed up first; failure rolls everything back.",
-						ruleName, g.Camera, g.Label,
+						ruleNameEn, g.Camera, g.Label,
 						map[bool]string{true: ", max_threat=0", false: ""}[maxThreat != nil],
 						quiet.Provider, models.DerefInt(quiet.Index, -1))
 				} else {
