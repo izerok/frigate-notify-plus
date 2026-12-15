@@ -2428,6 +2428,29 @@ a.sb-item{box-sizing:border-box}
 .chan-add-top .muted{font-size:var(--t-cap)}
 /* Wizard MQTT auth + password confirm fields keep the form grid. */
 .wiz-mqtt-auth{margin-top:4px}
+/* ---- round 8 W1 interaction ---- */
+/* B1: popover menus never wider than the viewport; JS clamps the
+   horizontal position on open (clampMenu) so a right-aligned menu
+   whose trigger sits near the left edge cannot spill off-screen. */
+.menu-items,.prof-menu-items,.row-menu-items,.theme-pop{max-width:calc(100vw - 16px);box-sizing:border-box}
+/* B3: queued toasts are visible as a count pill under the stack. */
+.toast-queue{pointer-events:auto;padding:4px 12px;border:1px solid var(--fn-border-strong);
+  border-radius:var(--r-pill);background:var(--fn-surface-2);color:var(--fn-text-muted);
+  font-size:var(--t-cap);font-weight:600;box-shadow:var(--e-card)}
+/* B4/B5: modals lock background scroll, centre on desktop and dock
+   as a bottom sheet on phones (cancel stays thumb-closest, focus
+   already starts on the safe button). */
+body.modal-open{overflow:hidden}
+/* Toasts sit under the modal backdrop while a dialog is open: they
+   must not cover the dialog's buttons or float sharp over the blur. */
+body.modal-open #toast{z-index:90}
+.modal-backdrop.open{display:flex !important;align-items:flex-start;justify-content:center}
+.modal-backdrop.open .modal-card{margin-top:7vh}
+@media (max-width:720px){
+  .modal-backdrop.open{align-items:flex-end;padding:0}
+  .modal-backdrop.open .modal-card{margin:0;max-height:92dvh}
+  .modal-foot{flex-direction:column-reverse}
+}
 </style>
 </head>
 <body>
@@ -3101,6 +3124,9 @@ Object.assign(I18N.zh, {"mute.unmuteFailed": "恢复通知失败：", "shell.lan
 Object.assign(I18N.en, {"mute.unmuteFailed": "Failed to restore notifications: ", "shell.language": "Language", "ctrl.globalName": "All notifications", "ctrl.source.console": "Console", "ctrl.source.scene": "Scene", "ctrl.source.schedule": "Schedule", "ctrl.source.simulated_mqtt": "Simulated MQTT", "ctrl.source.MQTT": "MQTT", "ctrl.source.HomeKit": "HomeKit", "ctrl.source.API": "API", "cfg.notifyLang": "Notification language", "hist.detailHead": "Details", "hist.detail.genaiHeld": "Waiting for GenAI before sending", "hist.detail.genaiReleased": "Sent after GenAI", "hist.detail.genaiTimeout": "GenAI wait timed out; sent as-is", "hist.detail.genaiDropped": "Not sent after GenAI wait (switch/mute/channel off)", "hist.detail.genaiEscalation": "GenAI escalation", "hist.detail.genaiUpdate": "GenAI update", "hist.detail.test": "Test notification", "hist.detail.ackCancelled": "Acknowledged; held notification cancelled", "hist.detail.semanticTrigger": "Semantic trigger {trigger}", "hist.detail.source": "Source: {source}", "hist.label.summaryActivity": "Activity summary", "hist.label.summaryScheduled": "Scheduled summary {window}", "hist.label.summaryStats": "Statistics digest {frequency}", "hist.freq.daily": "daily", "hist.freq.weekly": "weekly", "hist.window.today": "today", "hist.window.last_hours": "last {n} hours", "hist.label.systemDown": "System alert · {name} disconnected", "hist.label.systemRecovered": "System alert · {name} recovered", "hist.cameraName": "Camera {name}", "hist.title.activity": "Activity summary", "hist.title.stats": "Notification statistics", "hist.signal.classification": "{camera} {model} changed to {state}", "hist.signal.audio": "{camera} detected audio event {type}", "hist.signal.face": "{camera} recognised {value}", "hist.signal.lpr": "{camera} recognised licence plate {value}", "hist.signal.classify": "{camera} classified as {value}", "hist.profileSwitch": "Frigate profile: {prev} → {next} ({source})", "hist.profileNone": "none", "hist.profileLocal": "switched locally", "hist.profileExternal": "switched externally", "hist.action.ack": "Acknowledged", "hist.action.silence": "Muted", "hist.action.silence_morning": "Muted until morning", "hist.action.silence_all": "All muted", "hist.action.useful": "Marked useful", "hist.action.false_alarm": "Marked false alarm", "hist.action.feedback_revoke": "Mark removed", "hist.action.proposal_approve": "Proposal approved", "hist.action.proposal_reject": "Proposal rejected", "hist.via.console": "Console", "err.validationFailed": "Validation failed; fix the marked fields.", "err.genaiDisabled": "GenAI is not enabled.", "err.emptySummary": "Frigate returned an empty summary."});
 Object.assign(I18N.zh, {"search.missedLabel": "没收到通知？看被拦下的", "search.missedSub": "投递账本 · 被拦下", "search.floodLabel": "通知太多 / 刷屏？调冷却", "search.floodSub": "通知策略 · 冷却", "search.nightLabel": "晚上别发（静默时段）", "search.nightSub": "通知策略 · 每日规则", "search.askSub": "投递账本 · 直接问", "wiz.prev": "上一步", "wiz.finishGoDash": "完成，去总览", "wiz.testAgain": "再次发送测试", "wiz.testSentAt": "测试通知已送达（{time}）", "wiz.testSentNote": "这只是测试。真实事件的第一条通知，总览会一直显示等待状态直到它到达。", "wiz.testHintPrefix": "收不到？检查", "wiz.testHintSuffix": "填得对不对，再重试。", "wiz.profileNth": "第 {n} 个", "wiz.moreSetup": "提醒节奏与控制台密码（可选，测试后再选也行）", "wiz.requiredMark": "必填", "wiz.defaultBadge": "默认", "dash.firstTitle": "等第一条真实通知", "dash.firstBody": "测试通知不算真实事件。在相机前走一圈，真实事件发出后这里会变绿；一直没来就按下面三步查。", "dash.firstTestOk": "渠道测试已通过", "dash.firstTestSkip": "渠道测试已跳过，建议先发一条测试确认手机能收到", "dash.firstMqttOk": "事件来源已连接", "dash.firstMqttBad": "事件来源还没连上，先去 Frigate 连接页看 MQTT", "dash.firstMqttUnknown": "事件来源状态未知，刷新总览再看", "dash.firstCameras": "已看到 {n} 台相机", "dash.firstLastEvent": "最近一条账本记录 {time}", "dash.firstNoEvent": "账本里还没有真实事件记录", "dash.firstStep1": "1. 在相机前走一圈，触发一次检测", "dash.firstStep2": "2. 看账本被拦下的记录，原因行旁有修复按钮", "dash.firstStep3": "3. 确认没开静默、静默时段和暂停", "dash.firstViewBlocked": "看被拦下的", "dash.firstDismiss": "不再提示", "dash.firstDoneTitle": "第一条真实通知已送达", "dash.firstDoneBody": "{time} · {camera}。之后日常就看总览和账本。", "dash.firstDoneBtn": "知道了", "dash.needsMore": "还有 {n} 项", "dash.pausedNeed": "通知已暂停（顶栏开关），不会有任何提醒", "dash.pausedResume": "恢复通知", "dash.muteDisambig": "只停 1 小时。每天固定时段安静，去", "dash.muteDisambigLink": "静默时段", "ask.presetNight": "昨晚为什么没发", "ask.presetSuppressed": "今天被拦下多少", "ask.presetFailed": "最近失败的", "ask.presetQNight": "昨晚为什么有通知没发？", "ask.presetQSuppressed": "今天有多少通知被拦下？", "ask.presetQFailed": "最近有哪些通知发送失败？", "hist.fixCooldown": "改冷却", "hist.fixCap": "改每小时上限", "hist.fixUnmute": "解除静默", "hist.fixQuiet": "改静默时段", "hist.fixChannel": "去修这个渠道", "hist.fixSwitch": "去开关页", "hist.fixChannels": "查看渠道", "hist.fixRules": "改过滤规则", "mute.disambigCtrl": "这里是临时静默，到时自动恢复。每天固定时段安静去「通知策略 → 静默时段」；全部停 1 小时在总览快捷控制。", "mute.disambigQuiet": "这是每天重复的规则。只停一会儿用开关页的定时静默；全部停 1 小时用总览快捷控制。"});
 Object.assign(I18N.en, {"search.missedLabel": "No notification? See what was held back", "search.missedSub": "Delivery ledger · held back", "search.floodLabel": "Too many alerts? Tune the cooldown", "search.floodSub": "Notification policy · cooldown", "search.nightLabel": "Quiet at night (quiet hours)", "search.nightSub": "Notification policy · daily rule", "search.askSub": "Delivery ledger · just ask", "wiz.prev": "Back", "wiz.finishGoDash": "Finish — go to dashboard", "wiz.testAgain": "Send the test again", "wiz.testSentAt": "Test notification delivered ({time})", "wiz.testSentNote": "That was only a test. The dashboard keeps showing the waiting state until your first real alert arrives.", "wiz.testHintPrefix": "Nothing arrived? Check", "wiz.testHintSuffix": "— make sure it is filled in correctly, then try again.", "wiz.profileNth": "#{n}", "wiz.moreSetup": "Alert pace and console password (optional — can wait until after the test)", "wiz.requiredMark": "required", "wiz.defaultBadge": "default", "dash.firstTitle": "Waiting for your first real alert", "dash.firstBody": "A test does not count as a real event. Walk past a camera — this turns green once a real alert is sent. If nothing comes, check the three steps below.", "dash.firstTestOk": "Channel test passed", "dash.firstTestSkip": "Channel test was skipped — send one test to confirm your phone receives it", "dash.firstMqttOk": "Event source connected", "dash.firstMqttBad": "Event source is not connected yet — check MQTT on the Frigate connection page", "dash.firstMqttUnknown": "Event source state unknown — refresh the dashboard", "dash.firstCameras": "Cameras seen: {n}", "dash.firstLastEvent": "Latest ledger entry {time}", "dash.firstNoEvent": "No real event in the ledger yet", "dash.firstStep1": "1. Walk past a camera to trigger a detection", "dash.firstStep2": "2. Check held-back ledger entries — each reason has a fix button", "dash.firstStep3": "3. Make sure mute, quiet hours and pause are off", "dash.firstViewBlocked": "See held back", "dash.firstDismiss": "Dismiss", "dash.firstDoneTitle": "Your first real alert was delivered", "dash.firstDoneBody": "{time} · {camera}. From here, the dashboard and ledger are your daily view.", "dash.firstDoneBtn": "Got it", "dash.needsMore": "{n} more", "dash.pausedNeed": "Notifications are paused (top-bar switch) — nothing will alert you", "dash.pausedResume": "Resume notifications", "dash.muteDisambig": "Mutes for 1 hour only. For the same quiet window every day, use", "dash.muteDisambigLink": "quiet hours", "ask.presetNight": "Why nothing last night", "ask.presetSuppressed": "Held back today", "ask.presetFailed": "Recent failures", "ask.presetQNight": "Why were some notifications not sent last night?", "ask.presetQSuppressed": "How many notifications were held back today?", "ask.presetQFailed": "Which notifications failed to send recently?", "hist.fixCooldown": "Tune cooldown", "hist.fixCap": "Tune hourly cap", "hist.fixUnmute": "Lift the mute", "hist.fixQuiet": "Edit quiet hours", "hist.fixChannel": "Fix this channel", "hist.fixSwitch": "Open switches", "hist.fixChannels": "View channels", "hist.fixRules": "Edit filter rules", "mute.disambigCtrl": "This is a temporary mute that lifts by itself. For the same quiet window every day use Notification policy → Quiet hours; to mute everything for 1 hour use the dashboard quick controls.", "mute.disambigQuiet": "This rule repeats every day. For a one-off pause use Timed mute on the switches page; to mute everything for 1 hour use the dashboard quick controls."});
+/* R8 W1 i18n additions (zh/en parity) */
+Object.assign(I18N.zh, {"toast.queuedMore": "还有 {n} 条提示排队中"});
+Object.assign(I18N.en, {"toast.queuedMore": "{n} more waiting"});
 /* R7 W1 i18n additions (zh/en parity) */
 Object.assign(I18N.zh, {"cfg.mqttPort": "MQTT 端口", "wiz.mqttUserLabel": "MQTT 用户名（可选）", "wiz.mqttPassLabel": "MQTT 密码（可选）", "wiz.mqttAuthHelp": "Frigate 的 MQTT 若开了账号密码，在这里填；没开就留空。", "wiz.mqttBadPort": "MQTT 地址的端口不对，请写成主机:端口，例如 192.168.1.10:1883。", "wiz.mqttAuthHalf": "MQTT 用户名和密码要一起填，或者都留空。", "dash.needFrigateImpactWebapi": "新事件不会触发通知；已经发出的通知不受影响。", "dash.needFrigateImpactMqtt": "新事件仍会经 MQTT 触发通知，但截图、详情和 AI 描述可能取不到。", "dash.needMqttImpact": "新事件不会触发通知，AI 描述和开关同步也会暂停。", "dash.needLastEvent": "上次收到事件 {time}（约 {ago}前）", "dash.needNoEventYet": "本次运行还没有收到过事件", "dash.needDownSince": "断连首次被本页发现：约 {ago}前", "dash.agoJustNow": "不到 1 分钟", "dash.agoMin": "{n} 分钟", "dash.agoHour": "{n} 小时", "dash.agoDay": "{n} 天", "notif.pillOnConnBad": "通知开启 · 连接异常", "notif.pillOnConnBadShort": "开启 · 异常", "dash.statRateRun": "投递成功率（本次运行）", "dash.statFailedRun": "失败 {n} 条（本次运行）", "fb.markedFalseToast": "已标记为误报", "fb.markedUsefulToast": "已标记为有用", "fb.unmarkedToast": "已取消标记", "ctrl.sceneActivatedNamed": "场景「{name}」已激活", "sys.loginExpiredTitle": "登录已过期", "sys.loginExpiredBody": "重新登录后，你未保存的修改还留在这页，可以继续保存。", "sys.confirmPw": "再次输入新密码", "sys.pwMismatch": "两次输入的密码不一致，请重新输入。", "chan.addTopBtn": "添加渠道", "chan.addTopHint": "新加一种渠道（例如 ntfy、Bark），不用翻到页面底部。"});
 Object.assign(I18N.en, {"cfg.mqttPort": "MQTT port", "wiz.mqttUserLabel": "MQTT username (optional)", "wiz.mqttPassLabel": "MQTT password (optional)", "wiz.mqttAuthHelp": "Fill these only if your Frigate MQTT broker requires a login; otherwise leave them empty.", "wiz.mqttBadPort": "The MQTT port looks wrong — use host:port, e.g. 192.168.1.10:1883.", "wiz.mqttAuthHalf": "Enter both the MQTT username and password, or leave both empty.", "dash.needFrigateImpactWebapi": "New events will not trigger notifications; ones already sent are unaffected.", "dash.needFrigateImpactMqtt": "New events still arrive over MQTT, but snapshots, details and AI descriptions may be missing.", "dash.needMqttImpact": "New events will not trigger notifications, and AI descriptions and switch sync are paused too.", "dash.needLastEvent": "Last event received {time} (about {ago} ago)", "dash.needNoEventYet": "No event has been received since this run started", "dash.needDownSince": "first noticed by this page about {ago} ago", "dash.agoJustNow": "a moment", "dash.agoMin": "{n} min", "dash.agoHour": "{n} h", "dash.agoDay": "{n} d", "notif.pillOnConnBad": "Notifications on · connection problem", "notif.pillOnConnBadShort": "On · problem", "dash.statRateRun": "Delivery rate (this run)", "dash.statFailedRun": "{n} failed (this run)", "fb.markedFalseToast": "Marked as a false alarm", "fb.markedUsefulToast": "Marked as useful", "fb.unmarkedToast": "Mark removed", "ctrl.sceneActivatedNamed": "Scene “{name}” is now active", "sys.loginExpiredTitle": "Your session expired", "sys.loginExpiredBody": "Sign in again — your unsaved edits stay on this page and can still be saved.", "sys.confirmPw": "Enter the new password again", "sys.pwMismatch": "The two passwords do not match. Please re-enter them.", "chan.addTopBtn": "Add a channel", "chan.addTopHint": "Add a new kind of channel (e.g. ntfy, Bark) without scrolling to the bottom."});
@@ -3961,15 +3987,43 @@ const NEW_PROFILE_FIELDS = {
 // colour the edge + icon; opts.actionLabel/onAction add an undo button.
 // Existing toast(msg) call sites keep working: failure wording infers
 // the err kind, everything else is info unless a kind is passed.
-let toastQueue = [], toastVisible = 0;
+let toastQueue = [], toastVisible = 0, toastSeq = 0;
+const toastLive = new Map(); // seq -> {item, dismiss} for visible toasts
 function toast(msg, opts){
   opts = opts || {};
   let kind = opts.kind;
   if(!kind) kind = /失败|failed|failure|error/i.test(String(msg)) ? 'err' : 'info';
-  toastQueue.push({msg:String(msg), kind:kind, actionLabel:opts.actionLabel || '',
+  toastQueue.push({seq:++toastSeq, msg:String(msg), kind:kind, actionLabel:opts.actionLabel || '',
     onAction:opts.onAction || null, hotkey:opts.hotkey !== false,
     duration:opts.duration || Math.min(16000, Math.max(opts.actionLabel ? 12000 : (kind==='err' ? 6000 : 4000), 2600 + String(msg).length * 55))});
   pumpToasts();
+}
+// B3: the queue is visible — a "+N more" pill under the stack, so a
+// queued undo never surprises the user by surfacing after its moment.
+function renderToastQueue(){
+  const box = document.getElementById('toast');
+  if(!box) return;
+  let pill = box.querySelector('.toast-queue');
+  if(!toastQueue.length){ if(pill) pill.remove(); return; }
+  if(!pill){ pill = document.createElement('div'); pill.className = 'toast-queue';
+    pill.setAttribute('role', 'status'); box.appendChild(pill); }
+  pill.textContent = t('toast.queuedMore').replace('{n}', toastQueue.length);
+  box.appendChild(pill); // keep the pill last (below the stack)
+}
+// Only the newest action toast carries the (Alt+Z) hint; older ones
+// keep a plain undo button so the shortcut target is unambiguous.
+function refreshToastHotkeyLabels(){
+  let newest = null;
+  toastLive.forEach((rec, seq)=>{ if(rec.item.actionLabel && rec.item.hotkey
+    && (!newest || seq > newest.seq)) newest = {seq:seq, rec:rec}; });
+  toastQueue.forEach(item=>{ if(item.actionLabel && item.hotkey
+    && (!newest || item.seq > newest.seq)) newest = {seq:item.seq, rec:null}; });
+  toastLive.forEach((rec, seq)=>{
+    if(!rec.btn) return;
+    rec.btn.textContent = rec.item.actionLabel
+      + (newest && newest.seq === seq ? ' (Alt+Z)' : '');
+    if(rec.item.actionLabel && rec.item.hotkey) rec.el.dataset.toastAction = '1';
+  });
 }
 function pumpToasts(){
   const box = document.getElementById('toast');
@@ -3990,8 +4044,10 @@ function pumpToasts(){
     const dismiss = ()=>{
       if(done) return; done = true;
       clearTimeout(timer);
+      toastLive.delete(item.seq);
       el.classList.add('leaving');
       setTimeout(()=>{ el.remove(); toastVisible--; pumpToasts(); }, 170);
+      refreshToastHotkeyLabels();
     };
     const arm = ()=>{ clearTimeout(timer); timer = setTimeout(dismiss, item.duration); };
     arm();
@@ -4001,15 +4057,17 @@ function pumpToasts(){
     // vanish under focus: pause on focusin, resume on focusout.
     el.addEventListener('focusin', ()=>clearTimeout(timer));
     el.addEventListener('focusout', e=>{ if(!el.contains(e.relatedTarget)) arm(); });
-    if(item.actionLabel && item.hotkey) el.dataset.toastAction = '1';
     el.querySelector('.toast-close').addEventListener('click', dismiss);
+    let actionBtn = null;
     if(item.actionLabel){
-      const btn = el.querySelector('.toast-action');
-      btn.textContent = item.actionLabel + (item.hotkey ? ' (Alt+Z)' : '');
-      btn.addEventListener('click', ()=>{ dismiss(); if(item.onAction) item.onAction(); });
+      actionBtn = el.querySelector('.toast-action');
+      actionBtn.addEventListener('click', ()=>{ dismiss(); if(item.onAction) item.onAction(); });
     }
+    toastLive.set(item.seq, {item:item, el:el, btn:actionBtn, dismiss:dismiss});
     box.appendChild(el);
   }
+  renderToastQueue();
+  refreshToastHotkeyLabels();
 }
 // Alt+Z activates the newest visible toast action (undo) from anywhere
 // outside text entry, so undo is reachable without ~50 Tab stops.
@@ -4028,8 +4086,22 @@ document.addEventListener('keydown', e=>{
   if(!e.altKey || e.ctrlKey || e.metaKey || (e.key !== 'z' && e.key !== 'Z')) return;
   const ae = document.activeElement;
   if(ae && /INPUT|TEXTAREA|SELECT/.test(ae.tagName)) return;
-  const actions = document.querySelectorAll('#toast .toast-item[data-toast-action="1"] .toast-action');
-  if(actions.length){ e.preventDefault(); actions[actions.length-1].click(); }
+  // B3: Alt+Z undoes the NEWEST action toast overall — including one
+  // still queued behind the visible stack (the old code hit the
+  // oldest visible undo while the newest sat invisible in the queue).
+  let best = null;
+  toastLive.forEach((rec, seq)=>{ if(rec.item.actionLabel && rec.item.hotkey
+    && (!best || seq > best.seq)) best = {seq:seq, rec:rec}; });
+  toastQueue.forEach(item=>{ if(item.actionLabel && item.hotkey
+    && (!best || item.seq > best.seq)) best = {seq:item.seq, queued:item}; });
+  if(!best) return;
+  e.preventDefault();
+  if(best.rec){ best.rec.dismiss(); if(best.rec.item.onAction) best.rec.item.onAction(); }
+  else{
+    toastQueue = toastQueue.filter(x=>x !== best.queued);
+    renderToastQueue(); refreshToastHotkeyLabels();
+    if(best.queued.onAction) best.queued.onAction();
+  }
 });
 // withBusy(key, el, fn): double-submit guard + busy state for core
 // actions. The key guard survives optimistic re-renders that replace
@@ -4057,6 +4129,8 @@ function openModal(id, focusSel){
   if(!modalStack.some(m=>m.id===id)) modalStack.push({id:id, trigger:document.activeElement});
   el.removeAttribute('hidden'); // [hidden]{display:none!important} would keep e.g. the login overlay invisible
   el.style.display = 'block';
+  el.classList.add('open');
+  document.body.classList.add('modal-open'); // B4: background must not scroll away
   const target = (focusSel && el.querySelector(focusSel))
     || el.querySelector('[data-autofocus]')
     || el.querySelector('.modal-foot .btn:not(.primary):not(.danger-solid)')
@@ -4065,7 +4139,8 @@ function openModal(id, focusSel){
 }
 function closeModal(id){
   const el = document.getElementById(id);
-  if(el){ el.style.display = 'none'; el.setAttribute('hidden', ''); }
+  if(el){ el.style.display = 'none'; el.setAttribute('hidden', ''); el.classList.remove('open'); }
+  if(!modalStack.some(m=>m.id!==id)) document.body.classList.remove('modal-open');
   const i = modalStack.map(m=>m.id).lastIndexOf(id);
   if(i >= 0){
     const entry = modalStack.splice(i, 1)[0];
@@ -4083,6 +4158,18 @@ function modalIsOpen(id){
   const el = document.getElementById(id);
   return !!el && el.style.display === 'block';
 }
+// B4: clicking the backdrop dismisses like Esc (safe side only: a
+// confirm resolves false, the guard stays, login is not dismissible).
+document.addEventListener('click', e=>{
+  const bd = e.target && e.target.classList && e.target.classList.contains('modal-backdrop')
+    ? e.target : null;
+  if(!bd || bd.style.display !== 'block') return;
+  if(bd.id === 'confirmModal') confirmDialogDone(false);
+  else if(bd.id === 'guardModal') guardStay();
+  else if(bd.id === 'saveModal') closeSaveModal();
+  else if(bd.id === 'quickAddModal') closeQuickAdd();
+  else if(bd.id === 'histMuteModal') closeHistMuteModal();
+});
 document.addEventListener('keydown', (e)=>{
   if(e.key !== 'Tab' || !modalStack.length) return;
   const top = modalStack[modalStack.length-1];
@@ -9966,12 +10053,37 @@ document.getElementById('configBox').addEventListener('change', (e)=>{
   if(cb) syncRuleTargets(cb.closest('.rule-card, .escalation-card, .schedule-card'));
 });
 window.addEventListener('beforeunload', (e)=>{ if((cfgOrig && isDirty()) || tplDirty || yamlDirty()){ e.preventDefault(); e.returnValue = ''; } });
-// Phase 7: dropdown menus (save-bar 更多操作, channel ⋮) close when an item
-// is chosen, when clicking anywhere outside them, or on Esc (below).
+// Phase 7 + round 8: dropdown menus (save-bar 更多操作, channel ⋮, row …)
+// close when an item is chosen, on outside click, or on Esc (below).
+// Round 8 B2: row-menus join the same governance — opening any menu
+// closes the others (they used to stack and occlude each other).
+const MENU_SEL = 'details.menu, details.prof-menu, details.hist-menu, details.theme-menu, details.row-menu';
+// B1: clamp an opened popover into the viewport. Right-aligned menus
+// whose trigger sits near the left edge (mobile 更多操作) used to spill
+// off-screen; shift them back inside with an 8px margin.
+function clampMenu(d){
+  const items = d.querySelector('.menu-items, .prof-menu-items, .row-menu-items, .theme-pop');
+  if(!items) return;
+  items.style.transform = '';
+  const r = items.getBoundingClientRect();
+  const vw = document.documentElement.clientWidth;
+  let dx = 0;
+  if(r.left < 8) dx = 8 - r.left;
+  else if(r.right > vw - 8) dx = (vw - 8) - r.right;
+  if(dx) items.style.transform = 'translateX(' + Math.round(dx) + 'px)';
+}
+document.addEventListener('toggle', (e)=>{
+  const d = e.target;
+  if(!d || !d.matches || !d.matches(MENU_SEL) || !d.open) return;
+  document.querySelectorAll(MENU_SEL.split(', ').map(x=>x+'[open]').join(', ')).forEach(o=>{
+    if(o !== d) o.removeAttribute('open');
+  });
+  clampMenu(d);
+}, true);
 document.addEventListener('click', (e)=>{
-  document.querySelectorAll('details.menu[open], details.prof-menu[open], details.hist-menu[open], details.theme-menu[open]').forEach(d=>{
+  document.querySelectorAll(MENU_SEL.split(', ').map(x=>x+'[open]').join(', ')).forEach(d=>{
     if(!d.contains(e.target)) d.removeAttribute('open');
-    else if(e.target.closest && e.target.closest('.menu-items, .prof-menu-items')) d.removeAttribute('open');
+    else if(e.target.closest && e.target.closest('.menu-items, .prof-menu-items, .row-menu-items')) d.removeAttribute('open');
   });
 });
 // Phase 5 keyboard shortcuts: Ctrl/Cmd+S opens the save preview (or
@@ -9990,8 +10102,11 @@ document.addEventListener('keydown', (e)=>{
   if(e.key==='Escape'){
     if(document.getElementById('guardModal').style.display==='block'){ guardStay(); return; }
     if(document.getElementById('histMuteModal').style.display==='block'){ closeHistMuteModal(); return; }
-    const openMenu = document.querySelector('details.menu[open], details.prof-menu[open], details.hist-menu[open], details.theme-menu[open]');
-    if(openMenu){ openMenu.removeAttribute('open'); return; }
+    const openMenu = document.querySelector(MENU_SEL.split(', ').map(x=>x+'[open]').join(', '));
+    if(openMenu){ openMenu.removeAttribute('open');
+      const sum = openMenu.querySelector('summary');
+      if(sum) try{ sum.focus({preventScroll:true}); }catch(_){}
+      return; }
     if(document.getElementById('saveModal').style.display==='block'){ closeSaveModal(); return; }
     if(document.getElementById('quickAddModal').style.display==='block'){ closeQuickAdd(); return; }
   }
