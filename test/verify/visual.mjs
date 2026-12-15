@@ -318,6 +318,105 @@ try {
     });
     await ctx.close();
   }
+  // Round 8 W1: menu clamp/exclusion, toast queue + Alt+Z newest,
+  // modal scroll lock / backdrop dismiss / mobile bottom sheet.
+  {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 },
+      colorScheme: 'light', locale: 'zh-CN', isMobile: true, hasTouch: true });
+    const page = await ctx.newPage();
+    await page.addInitScript(() => { localStorage.setItem('frigate-notify-lang', 'zh');
+      localStorage.setItem('frigate-notify-theme', 'carbon'); localStorage.setItem('frigate-notify-mode', 'light'); });
+    await page.goto(base + '#/app', { waitUntil: 'load' });
+    await page.waitForTimeout(1800);
+    await probe('mobile more-menu stays on screen', async () => {
+      await page.evaluate(() => {
+        const d = document.getElementById('moreMenu');
+        if (d) d.querySelector('summary').click();
+      });
+      await page.waitForTimeout(350); // toggle event (clamp) is async
+      const st = await page.evaluate(() => {
+        const d = document.getElementById('moreMenu');
+        if (!d) return { missing: true };
+        const items = d.querySelector('.menu-items');
+        const r = items.getBoundingClientRect();
+        return { open: d.open, left: Math.round(r.left), right: Math.round(r.right),
+          vw: document.documentElement.clientWidth };
+      });
+      check('mobile more-menu fully in viewport', st.open && st.left >= 0 && st.right <= st.vw, JSON.stringify(st));
+      await page.keyboard.press('Escape');
+      const esc = await page.evaluate(() => ({ open: document.getElementById('moreMenu').open,
+        focus: document.activeElement && document.activeElement.tagName }));
+      check('menu Esc closes and refocuses summary', !esc.open && esc.focus === 'SUMMARY', JSON.stringify(esc));
+    });
+    await page.goto(base + '#/controls', { waitUntil: 'load' });
+    await page.waitForTimeout(1800);
+    await probe('row menus are mutually exclusive', async () => {
+      const st = await page.evaluate(() => {
+        const menus = [...document.querySelectorAll('.row-menu')].filter(m => m.offsetParent);
+        if (menus.length < 2) return { n: menus.length };
+        menus[0].querySelector('summary').click();
+        const afterFirst = menus.filter(m => m.open).length;
+        menus[1].querySelector('summary').click();
+        const afterSecond = menus.filter(m => m.open).length;
+        document.body.click();
+        const afterOutside = menus.filter(m => m.open).length;
+        return { n: menus.length, afterFirst, afterSecond, afterOutside };
+      });
+      check('row-menu open closes siblings, outside click closes',
+        st.n < 2 || (st.afterFirst === 1 && st.afterSecond === 1 && st.afterOutside === 0), JSON.stringify(st));
+    });
+    await probe('toast queue visible, Alt+Z undoes newest', async () => {
+      await page.evaluate(() => {
+        window.__undone = [];
+        for (let i = 1; i <= 4; i++) toast('probe filler ' + i, { kind: 'err', duration: 30000 });
+        toast('probe mute', { actionLabel: '撤销', duration: 30000, onAction: () => window.__undone.push('mute') });
+        toast('probe scene', { actionLabel: '撤销', duration: 30000, onAction: () => window.__undone.push('scene') });
+      });
+      await page.waitForTimeout(400);
+      const q = await page.evaluate(() => ({
+        visible: document.querySelectorAll('.toast-item').length,
+        pill: (document.querySelector('.toast-queue') || {}).textContent || '',
+      }));
+      check('toast queue pill shows waiting count', q.visible === 3 && /3/.test(q.pill), JSON.stringify(q));
+      await page.keyboard.press('Alt+z');
+      await page.waitForTimeout(300);
+      const u1 = await page.evaluate(() => window.__undone);
+      check('Alt+Z undoes newest (queued) action first', u1.length === 1 && u1[0] === 'scene', JSON.stringify(u1));
+      await page.keyboard.press('Alt+z');
+      await page.waitForTimeout(300);
+      const u2 = await page.evaluate(() => window.__undone);
+      check('Alt+Z then undoes the older action', u2.length === 2 && u2[1] === 'mute', JSON.stringify(u2));
+      await page.evaluate(() => document.querySelectorAll('.toast-close').forEach(b => b.click()));
+      await page.waitForTimeout(600);
+    });
+    await probe('mobile confirm bottom sheet + scroll lock + backdrop', async () => {
+      await page.evaluate(() => { window.__confirmP = confirmDialog({ message: 'probe delete', danger: true }); });
+      await page.waitForTimeout(400);
+      const st = await page.evaluate(() => {
+        const card = document.querySelector('#confirmModal .modal-card');
+        const r = card.getBoundingClientRect();
+        const cancel = document.getElementById('confirmCancelBtn').getBoundingClientRect();
+        const ok = document.getElementById('confirmOkBtn').getBoundingClientRect();
+        return { bottom: Math.round(r.bottom), vh: innerHeight,
+          lock: document.body.classList.contains('modal-open'),
+          cancelBelowOk: cancel.top > ok.top,
+          focusCancel: document.activeElement && document.activeElement.id === 'confirmCancelBtn' };
+      });
+      check('mobile confirm docks to bottom', Math.abs(st.bottom - st.vh) <= 2, JSON.stringify(st));
+      check('modal locks background scroll', st.lock, JSON.stringify(st));
+      check('mobile confirm cancel thumb-closest + focused', st.cancelBelowOk && st.focusCancel, JSON.stringify(st));
+      await page.mouse.click(195, 120); // backdrop above the sheet
+      await page.waitForTimeout(400);
+      const after = await page.evaluate(async () => ({
+        open: document.getElementById('confirmModal').style.display,
+        lock: document.body.classList.contains('modal-open'),
+        result: await window.__confirmP,
+      }));
+      check('backdrop click cancels confirm + unlocks scroll',
+        after.open === 'none' && !after.lock && after.result === false, JSON.stringify(after));
+    });
+    await ctx.close();
+  }
 } finally {
   await browser.close();
 }
