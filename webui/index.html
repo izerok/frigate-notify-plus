@@ -1730,6 +1730,9 @@ input[type=search] { padding-left:12px; }
 .dash-stat .val{font-size:var(--t-page);font-weight:600;line-height:1.25;font-variant-numeric:tabular-nums}
 .dash-stat .val.warn{color:var(--fn-warn)} .dash-stat .val.bad{color:var(--fn-danger,#d93036)}
 .dash-stat .sub{font-size:var(--t-cap);color:var(--fn-text-faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#dashThreeQ{min-height:88px}#dashSentinel{min-height:54px}
+@media (max-width:720px){#dashThreeQ{min-height:76px}#dashSentinel{min-height:68px}}
+.cooldown-presets .chip{min-width:44px}
 .dash-threeq{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:12px}
 .dash-threeq .q-cell{background:var(--fn-surface);border:1px solid var(--fn-border);border-radius:var(--r-card);padding:12px 16px;min-width:0}
 .dash-threeq .q-lab{font-size:var(--t-cap);color:var(--fn-text-faint)}
