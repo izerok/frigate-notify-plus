@@ -34,6 +34,7 @@ English | [简体中文](README.zh-CN.md)
 | “Why so many alerts last night?” | Ask the notifications: structured ledger queries with facts and evidence entries, plus an optional manually triggered GenAI answer grounded in those entries and labelled as such |
 | Settings sprawled over three maps, rules in five pages | v0.5.0 console IA: four groups (Monitor / Control / Configure / System), one-screen Overview with Needs attention on top, Notification policy merges routing/general/GenAI/threat/quiet into four tabs with one save bar, Switches & scenes is the daily operation surface while one-time pairing/MQTT setup lives in Backup & security — old bookmarks keep working via route aliases, backend and config format unchanged |
 | Clicked, but did it happen? | v0.6.0 usability polish: toast queue with Undo, optimistic controls with rollback, plain-language errors + stale-data banner when the backend dies, Ctrl/Cmd+K search with full keyboard flow, dead clicks wired to ledger filters, ≥44px mobile touch targets, compact density that is really compact — and the Yexun light sidebar finally flips with the rest of the shell |
+| Pages jump while loading, taps feel unanswered, saving takes an extra step | v0.8.0 interaction polish: skeletons sized to content (CLS < 0.1 everywhere), pull-to-refresh label matches its threshold and waits for data, keyboard focus never drops (Alt+Z undo), unsaved channels no longer fake a successful test, human save diff with single-field direct save + undo, mobile silence in the first screen, de-noised search ranking |
 | The console feels like a wall of text | v0.7.0 thorough optimization: 7-level type tokens, help folded behind "?" (policy page 4000px → ~1900px), Needs-attention direct-fix actions, channel test-send in the header, search aliases, mobile switch labels no longer crushed, tablet icon rail, pull-to-refresh, 12px font floor |
 | Frigate profiles need Home Assistant to schedule | Profile card in the console (active state, switch/deactivate over MQTT, no Frigate admin session), scenes can bind a profile so scene schedules double as profile schedules; state-classification and audio (smoke alarm, glass break…) rules notify as signals, and face/plate/object classification writes back onto the ledger entry |
 
@@ -45,8 +46,8 @@ You need Frigate 0.18.x reachable on your LAN and Docker. GenAI features need a 
 docker run -d --name frigate-notify-plus --network host \
   -v /srv/frigate-notify-plus:/data \
   -e TZ=Asia/Shanghai \
-  ghcr.io/izerok/frigate-notify-plus:v0.7.0
-# Docker Hub: zerozzcc/frigate-notify-plus:v0.7.0
+  ghcr.io/izerok/frigate-notify-plus:v0.8.0
+# Docker Hub: zerozzcc/frigate-notify-plus:v0.8.0
 ```
 
 Open `http://<host>:8000` and follow the three-step first-run guide. All state lives in the mounted `/data`; upgrading is an image-tag swap. Compose and offline tarball: see the [install docs](docs/install.md).
@@ -54,7 +55,7 @@ Open `http://<host>:8000` and follow the three-step first-run guide. All state l
 > [!WARNING]
 > The console has no password by default and is LAN-only (an optional password can be enabled). Do not expose port 8000 to the internet.
 
-## Console map (v0.7.0)
+## Console map (v0.8.0)
 
 - **Monitor** — Overview (stat strip, Needs attention, recent alerts, quick controls) · Delivery ledger · Feedback & noise
 - **Control** — Switches & scenes (scenes, switch list, timed mute, motion sensors)
