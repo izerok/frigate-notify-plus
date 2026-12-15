@@ -2166,7 +2166,7 @@ zh = d['zh']
 assert '渠道 profile' not in ''.join(zh.values())
 assert zh['policy.tab.quiet'] == '静默与过滤'
 assert zh['prof.title'].startswith('Frigate 配置档')
-assert zh['dash.statSuppressed'] == '被拦下的'
+assert zh['dash.statSuppressed'] == '被拦下的（今日）'  # R7 B2: window in the label
 # Anti-spam default is wizard-written for new installs only.
 assert 'hadAnyChannel' in ui and 'next.alerts.general.cooldown = 60' in ui
 # System page: password card second, in-page TOC present.
