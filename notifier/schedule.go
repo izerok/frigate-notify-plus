@@ -46,13 +46,29 @@ func scheduleDue(s models.GenAISchedule, now time.Time, lastFired string) bool {
 // scheduleWindowLabel is the short human-readable window name recorded in
 // history and shown in the UI, e.g. "今天" or "过去 11 小时".
 func scheduleWindowLabel(s models.GenAISchedule) string {
+	return scheduleWindowLabelLang(s, "zh")
+}
+
+func scheduleWindowLabelLang(s models.GenAISchedule, lang string) string {
 	if isToday, hours, err := config.ParseScheduleWindow(s.Window); err == nil {
 		if isToday {
-			return "今天"
+			return pick(lang, "今天", "today")
 		}
-		return fmt.Sprintf("过去 %d 小时", hours)
+		return fmt.Sprintf(pick(lang, "过去 %d 小时", "last %d hours"), hours)
 	}
 	return s.Window
+}
+
+// scheduleWindowArgs is the structured window for ledger detail args:
+// window=today, or window=last_hours with hours=N.
+func scheduleWindowArgs(s models.GenAISchedule) map[string]string {
+	if isToday, hours, err := config.ParseScheduleWindow(s.Window); err == nil {
+		if isToday {
+			return map[string]string{"window": "today"}
+		}
+		return map[string]string{"window": "last_hours", "hours": fmt.Sprintf("%d", hours)}
+	}
+	return map[string]string{"window": s.Window}
 }
 
 // RunGenAISchedule executes one scheduled summary now and sends the text to
@@ -68,7 +84,7 @@ func RunGenAISchedule(s models.GenAISchedule) error {
 	}
 	now := time.Now()
 	start, end := scheduleWindow(s, now)
-	summary, source, _, err := generateDigest(s, start, end)
+	summary, source, _, err := generateDigestLang(s, start, end, notifyLang())
 	if err != nil {
 		return err
 	}
@@ -76,8 +92,9 @@ func RunGenAISchedule(s models.GenAISchedule) error {
 		return fmt.Errorf("Frigate returned an empty summary")
 	}
 	label := "定时总结 " + scheduleWindowLabel(s)
-	dispatchSummaryWithArgs(summaryEvent(summary, start), s.Targets, label,
-		map[string]string{"digest_source": source})
+	dispatchSummaryCoded(summaryEvent(summary, start), s.Targets, label,
+		map[string]string{"digest_source": source},
+		"summary_scheduled", scheduleWindowArgs(s), "activity_title", nil)
 	return nil
 }
 
@@ -99,6 +116,15 @@ type DigestPreview struct {
 // not burn provider calls. The cache key includes the schedule fields,
 // so a config edit never serves a stale preview.
 func PreviewGenAIDigest(index int) (DigestPreview, error) {
+	return PreviewGenAIDigestLang(index, notifyLang())
+}
+
+// PreviewGenAIDigestLang previews in the console UI language: the
+// deterministic rungs (stats/list/quiet line) and the default GenAI
+// prompt follow lang, so an English console never previews Chinese
+// text. A custom schedule prompt is user text and stays as written.
+func PreviewGenAIDigestLang(index int, lang string) (DigestPreview, error) {
+	lang = normLang(lang)
 	schedules := config.ConfigData.Alerts.General.GenAI.Schedules
 	if index < 0 || index >= len(schedules) {
 		return DigestPreview{}, fmt.Errorf("no GenAI schedule at index %d", index)
@@ -107,7 +133,7 @@ func PreviewGenAIDigest(index int) (DigestPreview, error) {
 		return DigestPreview{}, fmt.Errorf("GenAI is not enabled")
 	}
 	s := schedules[index]
-	key := digestPreviewKey(index, s)
+	key := digestPreviewKey(index, s) + "|" + lang
 	digestPreviewMu.Lock()
 	if hit, ok := digestPreviewCache[key]; ok && time.Since(hit.at) < digestPreviewCacheTTL {
 		preview := hit.preview
@@ -119,12 +145,12 @@ func PreviewGenAIDigest(index int) (DigestPreview, error) {
 
 	now := time.Now()
 	start, end := scheduleWindow(s, now)
-	text, source, facts, err := generateDigest(s, start, end)
+	text, source, facts, err := generateDigestLang(s, start, end, lang)
 	if err != nil {
 		return DigestPreview{}, err
 	}
 	preview := DigestPreview{
-		Text: text, Source: source, Window: scheduleWindowLabel(s),
+		Text: text, Source: source, Window: scheduleWindowLabelLang(s, lang),
 		From: start, To: end, Facts: facts,
 	}
 	digestPreviewMu.Lock()
@@ -162,6 +188,10 @@ func digestPreviewKey(index int, s models.GenAISchedule) string {
 // the deterministic ledger paragraph appended when include_ledger is
 // on, so the notification narrative survives every rung.
 func generateDigest(s models.GenAISchedule, start, end time.Time) (string, string, *DigestFacts, error) {
+	return generateDigestLang(s, start, end, notifyLang())
+}
+
+func generateDigestLang(s models.GenAISchedule, start, end time.Time, lang string) (string, string, *DigestFacts, error) {
 	var facts *DigestFacts
 	if includeLedger(s) {
 		f := digestFactsFor(start, end)
@@ -171,7 +201,7 @@ func generateDigest(s models.GenAISchedule, start, end time.Time) (string, strin
 		if facts == nil {
 			return text
 		}
-		if p := facts.paragraph(); p != "" {
+		if p := facts.paragraphLang(lang); p != "" {
 			return text + "\n\n" + p
 		}
 		return text
@@ -188,24 +218,24 @@ func generateDigest(s models.GenAISchedule, start, end time.Time) (string, strin
 		} else if serr != nil {
 			log.Warn().Err(serr).Msg("Frigate summarize failed, falling back")
 		}
-		return digestLastResort(s, start, end, nil, 0, facts)
+		return digestLastResortLang(s, start, end, nil, 0, facts, lang)
 	}
 	if len(reviews) == 0 {
-		return appendFacts(scheduleWindowLabel(s) + "没有检测到活动"), DigestSourceList, facts, nil
+		return appendFacts(scheduleWindowLabelLang(s, lang) + pick(lang, "没有检测到活动", ": no activity detected")), DigestSourceList, facts, nil
 	}
 	lines := digestLines(reviews)
 	if len(lines) > 0 {
 		prompt := s.Prompt
 		if prompt == "" {
 			if facts != nil {
-				prompt = defaultDigestPromptLedger
+				prompt = pick(lang, defaultDigestPromptLedger, defaultDigestPromptLedgerEN)
 			} else {
-				prompt = defaultDigestPrompt
+				prompt = pick(lang, defaultDigestPrompt, defaultDigestPromptEN)
 			}
 		}
-		prompt += "\n\n事件列表（时间 相机: 描述）：\n" + digestRender(lines, digestPromptMaxLines)
+		prompt += pick(lang, "\n\n事件列表（时间 相机: 描述）：\n", "\n\nEvent list (time camera: description):\n") + digestRender(lines, digestPromptMaxLines)
 		if facts != nil {
-			prompt += "\n\n" + facts.promptBlock()
+			prompt += "\n\n" + facts.promptBlockLang(lang)
 		}
 		if models.DerefBool(s.IncludeTranscription, false) {
 			if block := transcriptionPromptBlock(start, end); block != "" {
@@ -225,22 +255,22 @@ func generateDigest(s models.GenAISchedule, start, end time.Time) (string, strin
 			log.Warn().Err(err).Msg("Frigate summarize failed, falling back")
 		}
 	}
-	return digestLastResort(s, start, end, lines, len(reviews), facts)
+	return digestLastResortLang(s, start, end, lines, len(reviews), facts, lang)
 }
 
 // digestLastResort is the bottom of the fallback chain, per the
 // schedule's fallback setting. lines/reviewCount may be empty when the
 // review list itself was unavailable.
-func digestLastResort(s models.GenAISchedule, start, end time.Time, lines []digestLine, reviewCount int, facts *DigestFacts) (string, string, *DigestFacts, error) {
+func digestLastResortLang(s models.GenAISchedule, start, end time.Time, lines []digestLine, reviewCount int, facts *DigestFacts, lang string) (string, string, *DigestFacts, error) {
 	mode := digestFallbackMode(s)
 	if mode == "none" {
 		return "", "", facts, fmt.Errorf("GenAI digest failed and fallback is none; nothing sent")
 	}
 	if mode == "stats" {
 		if agg := AggregateStats(start, end); agg.Total > 0 {
-			text := buildStatsDigestWindow(start, end, scheduleWindowLabel(s))
+			text := buildStatsDigestWindowLang(start, end, scheduleWindowLabelLang(s, lang), lang)
 			if facts != nil {
-				if sup := facts.supplement(); sup != "" {
+				if sup := facts.supplementLang(lang); sup != "" {
 					text += "\n" + sup
 				}
 			}
@@ -252,16 +282,16 @@ func digestLastResort(s models.GenAISchedule, start, end time.Time, lines []dige
 	if len(lines) > 0 {
 		text := digestRender(lines, digestMaxLines)
 		if facts != nil {
-			if p := facts.paragraph(); p != "" {
+			if p := facts.paragraphLang(lang); p != "" {
 				text += "\n\n" + p
 			}
 		}
 		return text, DigestSourceList, facts, nil
 	}
 	if reviewCount > 0 {
-		text := fmt.Sprintf("%s检测到 %d 条活动（无 GenAI 描述）", scheduleWindowLabel(s), reviewCount)
+		text := fmt.Sprintf(pick(lang, "%s检测到 %d 条活动（无 GenAI 描述）", "%s: %d activities detected (no GenAI descriptions)"), scheduleWindowLabelLang(s, lang), reviewCount)
 		if facts != nil {
-			if p := facts.paragraph(); p != "" {
+			if p := facts.paragraphLang(lang); p != "" {
 				text += "\n\n" + p
 			}
 		}
@@ -277,6 +307,10 @@ const defaultDigestPrompt = "请用简体中文总结下面事件列表里这段
 // narrative is included: two sections, activity then notifications,
 // citing only the facts block numbers for the second.
 const defaultDigestPromptLedger = "请用简体中文写一份定时摘要，分两段：第一段总结下面事件列表里这段时间家里发生了什么，按时间顺序概述，把同类或连续的活动合并（例如多次进出、持续的工作或休息），点出值得注意的情况，不要逐条罗列；第二段以“通知情况：”开头，依据通知账本事实说明发出了多少条、被抑制多少条及主因、确认与失败情况，有需要处理的问题要点明。不要编造事件列表和账本事实中没有的信息，总长度控制在300字以内。"
+
+const defaultDigestPromptEN = "Summarize in English what happened at home during this period from the event list below: chronological, merge similar or continuous activities (for example repeated entries/exits, ongoing work or rest), flag anything noteworthy. Do not list every event, do not invent details not in the list, keep it under 120 words."
+
+const defaultDigestPromptLedgerEN = "Write a scheduled digest in English in two sections: first summarize what happened at home during this period from the event list below (chronological, merge similar activities, flag anything noteworthy, do not list every event); then a \"Notifications:\" section from the delivery-ledger facts (sent, suppressed and why, acknowledgements, failures, anything needing attention). Do not invent details not in the list or facts; keep it under 180 words."
 
 const digestMaxLines = 30
 

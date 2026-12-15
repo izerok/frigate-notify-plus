@@ -122,7 +122,8 @@ func PostControls(ctx context.Context, input *ControlCreateInput) (*ControlOutpu
 }
 
 // PostControlSet flips one switch. The source is recorded on the switch
-// (last_command_source); the console passes "控制台", direct API callers
+// (last_command_source); the console passes "console" (legacy "控制台" is
+// still accepted and normalised), direct API callers
 // omit it and read as "API". Every flip fans out to MQTT (retained state
 // echo) and HomeKit (accessory push) from the store.
 func PostControlSet(ctx context.Context, input *ControlSetInput) (*ControlOutput, error) {

@@ -110,7 +110,7 @@ func TestDigestChatPromptIncludesFacts(t *testing.T) {
 	found := false
 	for _, e := range History() {
 		if e.Kind == KindSummary && e.ReasonArgs["digest_source"] == DigestSourceChat &&
-			strings.Contains(e.Detail, "来源 GenAI chat") {
+			strings.Contains(e.Detail, "来源 GenAI 对话") {
 			found = true
 		}
 	}

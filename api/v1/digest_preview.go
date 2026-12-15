@@ -16,7 +16,8 @@ import (
 // digest 2.0): the real generation chain runs, nothing is sent.
 type DigestPreviewInput struct {
 	Body struct {
-		Index int `json:"index" doc:"Index of the schedule in alerts.general.genai.schedules"`
+		Index int    `json:"index" doc:"Index of the schedule in alerts.general.genai.schedules"`
+		Lang  string `json:"lang,omitempty" doc:"Console UI language for the preview text (zh or en); empty uses the configured notification language"`
 	}
 }
 
@@ -42,7 +43,7 @@ func PreviewDigest(ctx context.Context, input *DigestPreviewInput) (*DigestPrevi
 	if !models.DerefBool(config.ConfigData.Alerts.General.GenAI.Enabled, true) {
 		return nil, huma.Error422UnprocessableEntity("GenAI is not enabled")
 	}
-	preview, err := notifier.PreviewGenAIDigest(input.Body.Index)
+	preview, err := notifier.PreviewGenAIDigestLang(input.Body.Index, input.Body.Lang)
 	if err != nil {
 		return nil, huma.Error422UnprocessableEntity(err.Error())
 	}

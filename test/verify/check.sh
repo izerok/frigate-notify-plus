@@ -567,7 +567,7 @@ n_before=$(wc -l < /tmp/webhook-posts.jsonl)
 curl -fsS -X POST -H 'Content-Type: application/json' -d '{"enabled":false,"source":"控制台"}' $API/api/v1/controls/global/set | python3 -c "
 import json,sys
 d = json.load(sys.stdin)
-assert d['enabled'] is False and d['last_command_source'] == '控制台', d
+assert d['enabled'] is False and d['last_command_source'] == 'console', d  # legacy 控制台 input normalises to the code
 print('global OFF ok, source:', d['last_command_source'])
 "
 python3 test/verify/publish_mqtt.py genai
@@ -2218,5 +2218,83 @@ grep -qi '^X-Config-Version:' /tmp/yaml-hdr.txt || { echo "FAIL: YAML GET has no
 code=$(curl -s -o /dev/null -w '%{http_code}' -X PUT -H 'Content-Type: text/yaml' -H 'X-Config-Version: stale-token' --data-binary @/tmp/config.yml $API/api/v1/config/yaml)
 [ "$code" = "409" ] || { echo "FAIL: stale YAML PUT -> $code, want 409"; exit 1; }
 echo "round6 W1 phase ok"
+
+echo "--- phase 40: i18n separation (round 6 W2) ---"
+python3 - <<'PY'
+import json, re, sys
+html = open('webui/index.html', encoding='utf-8').read()
+fail = []
+# Dictionary: extract base I18N + Object.assign blocks (zh/en).
+def js_obj(txt):
+    txt = re.sub(r'([{,])\s*([A-Za-z_$][\w$]*)\s*:', r'\1"\2":', txt)
+    return json.loads(txt)
+m = re.search(r'const I18N = (\{.*?\});\n', html, re.S)
+I = js_obj(m.group(1))
+for lang, body in re.findall(r'Object\.assign\(I18N\.(zh|en), (\{.*?\})\);', html, re.S):
+    I[lang].update(js_obj(body))
+zh, en = I['zh'], I['en']
+if set(zh) != set(en):
+    fail.append(f'dict parity: zh-only={sorted(set(zh)-set(en))[:5]} en-only={sorted(set(en)-set(zh))[:5]}')
+CJK = re.compile(r'[\u3400-\u9fff]')
+for k in sorted(set(zh) & set(en)):
+    pz = sorted(re.findall(r'\{(\w+)\}', str(zh[k])))
+    pe = sorted(re.findall(r'\{(\w+)\}', str(en[k])))
+    if pz != pe:
+        fail.append(f'placeholder mismatch {k}: {pz} vs {pe}')
+    if CJK.search(str(en[k])):
+        fail.append(f'en value contains CJK: {k}={en[k]!r}')
+    zv = re.sub(r'<[^>]+>', ' ', str(zh[k]))
+    if not CJK.search(zv) and len(re.findall(r"[A-Za-z][A-Za-z']+", zv)) >= 2:
+        fail.append(f'zh value is an English phrase: {k}={zh[k]!r}')
+# Every literal t('...') / data-i18n* reference exists (missing keys
+# render as the raw key — the mute.unmuteFailed class).
+refs = {m.group(1) for m in re.finditer(r"\bt\('([a-zA-Z0-9_.]+)'", html)
+        if html[m.end():m.end()+1] != '+'}
+refs |= set(re.findall(r'data-i18n(?:-[a-z]+)?="([a-zA-Z0-9_.]+)"', html))
+missing = sorted(r for r in refs if not r.endswith('.') and r not in zh)
+if missing:
+    fail.append(f't()/data-i18n references missing from dict: {missing[:10]}')
+# Static HTML attributes with Chinese must carry a data-i18n-* twin;
+# the first-frame <title> must be language-neutral.
+head = html.split('<script')[0]
+tm = re.search(r'<title>([^<]*)</title>', head)
+if tm and CJK.search(tm.group(1)):
+    fail.append(f'static <title> is Chinese: {tm.group(1)!r}')
+for tag in re.findall(r'<[^>]+>', head):
+    for attr, twin in (('aria-label', 'data-i18n-aria'), ('title', 'data-i18n-title'),
+                       ('placeholder', 'data-i18n-ph')):
+        am = re.search(attr + r'="([^"]*)"', tag)
+        if am and CJK.search(am.group(1)) and twin not in tag:
+            fail.append(f'static {attr} Chinese without {twin}: {tag[:120]}')
+# setLang must re-render every region (the 161-residue root cause).
+sl = re.search(r'function setLang\(l\)\{(.*?)\n\}', html, re.S).group(1)
+for marker in ('renderControlsPage', 'renderQuickControls', 'loadFeedbackPage',
+               'loadSystem', 'relabelTemplates', 'syncThemeUI', 'loadHistoryPage',
+               'loadLedgerSummary', 'renderDashStats', 'langForceRender'):
+    if marker not in sl:
+        fail.append(f'setLang does not re-render: {marker} missing')
+# Frontend sends language-neutral source codes, never Chinese.
+for bad in ("source:'控制台'", 'source:"控制台"'):
+    if bad in html:
+        fail.append(f'frontend still sends Chinese source: {bad}')
+# Backend channels: structured detail/title codes + source codes +
+# notification-language config (zero migration: default zh).
+hist = open('notifier/history.go', encoding='utf-8').read()
+for marker in ('detail_code', 'title_code', 'DetailCode', 'TitleCode'):
+    if marker not in hist:
+        fail.append(f'ledger code channel missing: {marker}')
+sw = open('controls/switches.go', encoding='utf-8').read()
+if not re.search(r'SourceConsole\s+= "console"', sw) or 'NormalizeSource' not in sw:
+    fail.append('source codes / legacy normalisation missing')
+cfg = open('models/config.go', encoding='utf-8').read()
+if 'NotifyLanguage' not in cfg:
+    fail.append('notification language config missing')
+for fn in ('notifier/stats.go', 'notifier/disconnect.go', 'notifier/schedule.go'):
+    if 'notifyLang()' not in open(fn, encoding='utf-8').read():
+        fail.append(f'{fn} does not use the notification language')
+if fail:
+    print('FAIL phase 40:'); [print(' ', x) for x in fail[:20]]; sys.exit(1)
+print(f'i18n static ok: dict {len(zh)}={len(en)} parity, {len(refs)} refs, setLang full re-render, code channels present')
+PY
 
 echo "ALL CHECKS PASSED"

@@ -249,6 +249,8 @@ func RecordSuppressed(event models.Event, reason string, args map[string]string,
 	entry.OK = false
 	entry.Result = resultForDecision(DecisionSuppressed, reason)
 	entry.Detail = reason
+	entry.DetailCode = "reason"
+	entry.DetailArgs = mergeArgs(args, map[string]string{"reason_code": reason})
 	return prependHistory(entry)
 }
 
@@ -267,6 +269,8 @@ func RecordSuppressedKind(event models.Event, kind, reason string, args map[stri
 	entry.OK = false
 	entry.Result = resultForDecision(DecisionSuppressed, reason)
 	entry.Detail = reason
+	entry.DetailCode = "reason"
+	entry.DetailArgs = mergeArgs(args, map[string]string{"reason_code": reason})
 	return prependHistory(entry)
 }
 

@@ -316,6 +316,8 @@ func recordSignalSuppressed(camera, title, reason string, args map[string]string
 	entry := baseEntry(event)
 	entry.Kind = KindSignal
 	entry.GenAITitle = title
+	entry.TitleCode = "signal"
+	entry.TitleArgs = args
 	recordSuppressedEntry(entry, reason, args, title)
 }
 
@@ -328,6 +330,8 @@ func dispatchSignal(camera, title, body string, targets []models.RoutingTarget, 
 		entry := baseEntry(event)
 		entry.Kind = KindSignal
 		entry.GenAITitle = title
+		entry.TitleCode = "signal"
+		entry.TitleArgs = args
 		entry.ParentID = parentID
 		recordSuppressedEntry(entry, reason, mergeArgs(args, extra), detail)
 		return nil
@@ -378,6 +382,10 @@ func dispatchSignal(camera, title, body string, targets []models.RoutingTarget, 
 	entry := baseEntry(event)
 	entry.Kind = KindSignal
 	entry.GenAITitle = title
+	entry.TitleCode = "signal"
+	entry.TitleArgs = args
+	entry.DetailCode = "signal"
+	entry.DetailArgs = mergeArgs(args, map[string]string{"providers": strings.Join(names, ",")})
 	entry.ParentID = parentID
 	entry.ReasonArgs = args
 	entry.Detail = strings.Join(names, ", ") + " · " + title

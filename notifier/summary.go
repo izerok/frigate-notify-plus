@@ -264,8 +264,9 @@ func requestFrigateSummary(start, end time.Time) (string, error) {
 }
 
 func sendSummaryNotification(summary string, activityStart time.Time) {
-	dispatchSummaryWithArgs(summaryEvent(summary, activityStart), nil, "活动总结",
-		map[string]string{"digest_source": DigestSourceSummarize})
+	dispatchSummaryCoded(summaryEvent(summary, activityStart), nil, "活动总结",
+		map[string]string{"digest_source": DigestSourceSummarize},
+		"summary_activity", nil, "activity_title", nil)
 }
 
 // summaryEvent builds the synthetic event that carries a summary through the
@@ -273,7 +274,7 @@ func sendSummaryNotification(summary string, activityStart time.Time) {
 // it naturally.
 func summaryEvent(summary string, windowStart time.Time) models.Event {
 	var event models.Event
-	event.Extra.GenAITitle = "活动摘要"
+	event.Extra.GenAITitle = pick(notifyLang(), "活动摘要", "Activity summary")
 	event.Extra.GenAISummary = summary
 	event.Extra.CameraName = "All Cameras"
 	event.Extra.FormattedTime = windowStart.String()
@@ -303,12 +304,19 @@ func dispatchSummary(event models.Event, targets []models.RoutingTarget, label s
 // (the digest source label) merged into the recorded entry, on both
 // the sent and the gate-dropped paths.
 func dispatchSummaryWithArgs(event models.Event, targets []models.RoutingTarget, label string, args map[string]string) []string {
+	return dispatchSummaryCoded(event, targets, label, args, "", nil, "", nil)
+}
+
+// dispatchSummaryCoded is dispatchSummaryWithArgs plus the structured
+// label/title codes recorded on the ledger entry (see
+// recordSummaryEntryCoded).
+func dispatchSummaryCoded(event models.Event, targets []models.RoutingTarget, label string, args map[string]string, labelCode string, labelArgs map[string]string, titleCode string, titleArgs map[string]string) []string {
 	// Summaries bypass sendAlert (they carry no snapshot and no cooldown),
 	// so the global switch gate lives here directly. The hourly cap still
 	// applies below; the drop is recorded like any other summary outcome.
 	if !controls.GlobalEnabled() {
 		log.Info().Str("summary", label).Msg("Summary dropped - Global switch off")
-		recordSummaryEntry(event, nil, label+" · 全局通知已关闭", ReasonGlobalSwitchOff, args)
+		recordSummaryEntryCoded(event, nil, label+" · 全局通知已关闭", ReasonGlobalSwitchOff, args, labelCode, labelArgs, titleCode, titleArgs)
 		return nil
 	}
 	// The global timed mute (Telegram "全部静默" / console) silences
@@ -316,12 +324,12 @@ func dispatchSummaryWithArgs(event models.Event, targets []models.RoutingTarget,
 	// mutes do not apply — a summary covers all cameras.
 	if muted, until := GlobalMuted(); muted {
 		log.Info().Str("summary", label).Time("muted_until", until).Msg("Summary dropped - Global timed mute")
-		recordSummaryEntry(event, nil, label+" · 全部静默至 "+until.Format("15:04"), ReasonMutedGlobal, mergeArgs(args, map[string]string{"muted_until": until.Format(time.RFC3339)}))
+		recordSummaryEntryCoded(event, nil, label+" · 全部静默至 "+until.Format("15:04"), ReasonMutedGlobal, mergeArgs(args, map[string]string{"muted_until": until.Format(time.RFC3339)}), labelCode, labelArgs, titleCode, titleArgs)
 		return nil
 	}
 	if !controls.ScheduledEnabled() {
 		log.Info().Str("summary", label).Msg("Summary dropped - Scheduled switch off")
-		recordSummaryEntry(event, nil, label+" · 定时通知已关闭", ReasonScheduledSwitchOff, args)
+		recordSummaryEntryCoded(event, nil, label+" · 定时通知已关闭", ReasonScheduledSwitchOff, args, labelCode, labelArgs, titleCode, titleArgs)
 		return nil
 	}
 	senders := allAlertSenders()
@@ -340,12 +348,12 @@ func dispatchSummaryWithArgs(event models.Event, targets []models.RoutingTarget,
 		senders = kept
 	}
 	if len(senders) == 0 {
-		recordSummaryEntry(event, nil, label+" · 没有可用渠道", ReasonNoEligibleProvider, args)
+		recordSummaryEntryCoded(event, nil, label+" · 没有可用渠道", ReasonNoEligibleProvider, args, labelCode, labelArgs, titleCode, titleArgs)
 		return nil
 	}
 	if !hourlyCap.allow(config.ConfigData.Alerts.General.MaxNotificationsPerHour) {
 		log.Info().Str("summary", label).Str("reason_code", ReasonHourlyCap).Msg("Summary dropped - Hourly cap reached")
-		recordSummaryEntry(event, nil, label+" · 已达每小时上限", ReasonHourlyCap, args)
+		recordSummaryEntryCoded(event, nil, label+" · 已达每小时上限", ReasonHourlyCap, args, labelCode, labelArgs, titleCode, titleArgs)
 		return nil
 	}
 	config.Internal.Status.LastNotification = time.Now()
@@ -359,6 +367,18 @@ func dispatchSummaryWithArgs(event models.Event, targets []models.RoutingTarget,
 		entry.Detail += " · 来源 " + digestSourceLabel(src)
 	}
 	entry.ReasonArgs = args
+	if labelCode != "" {
+		entry.DetailCode = "summary"
+		entry.DetailArgs = mergeArgs(labelArgs, map[string]string{
+			"providers":  strings.Join(names, ", "),
+			"label_code": labelCode,
+		})
+		if src := args["digest_source"]; src != "" {
+			entry.DetailArgs["digest_source"] = src
+		}
+	}
+	entry.TitleCode = titleCode
+	entry.TitleArgs = titleArgs
 	entry.Gates = []GateOutcome{{Gate: "delivery", Outcome: deliveryGateOutcome(results), Detail: deliveryDetail(results)}}
 	recordDispatch(entry, results)
 	return names
