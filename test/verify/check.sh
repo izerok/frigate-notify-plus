@@ -567,7 +567,7 @@ n_before=$(wc -l < /tmp/webhook-posts.jsonl)
 curl -fsS -X POST -H 'Content-Type: application/json' -d '{"enabled":false,"source":"控制台"}' $API/api/v1/controls/global/set | python3 -c "
 import json,sys
 d = json.load(sys.stdin)
-assert d['enabled'] is False and d['last_command_source'] == '控制台', d
+assert d['enabled'] is False and d['last_command_source'] == 'console', d  # legacy 控制台 input normalises to the code
 print('global OFF ok, source:', d['last_command_source'])
 "
 python3 test/verify/publish_mqtt.py genai
