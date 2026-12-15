@@ -1,5 +1,42 @@
 # Changelog
 
+## [v0.13.0](https://github.com/izerok/frigate-notify-plus/releases/tag/v0.13.0) - Dec 16 2026
+
+「运维与交互」第八轮：两份审计（四旅程真跑、交互态真跑）的排名项逐项修复。控制台里终于能看日志、下载诊断包；恢复备份不再藏在「预演」后面；升级横幅给步骤；移动菜单不再溢出屏外，Alt+Z 撤最新一条。零新配置键、零迁移（新增两个只读诊断接口）。好用仍待真机确认，不宣称完成。
+
+"Ops & interaction" round 8: every ranked item from the two audits (four-journey walkthrough and interaction-state probes). The console can finally show logs and download a diagnostic bundle; backup restore no longer hides behind "Preview"; the upgrade banner carries its steps; mobile menus stay on-screen and Alt+Z undoes the newest action. Zero new config keys and zero migration (two new read-only diagnostics endpoints). Good-to-use still awaits real-device confirmation; not claimed complete.
+
+### 运维旅程 Ops journeys
+
+ - 日志与诊断入口：备份与安全新增「日志与诊断」卡——版本/健康/日志路径、最近 30 行日志（密钥与带凭据链接打码）、一键下载诊断包（版本、健康、脱敏配置、最近 100 行脱敏日志）；新接口 `GET /api/v1/diagnostics[/download]`，设了控制台密码时同样受密码保护。运维搜索别名补齐：日志/诊断/报bug 直达诊断卡（此前日志落账本、诊断零命中），迁移/换手机/换机器直达备份（此前零命中），导出给备份+账本双结果，MQTT 设置直达 Frigate 连接（此前首命中泛「设置」）。
+ - 备份恢复正名与挑份信息：「预演」改「预演并恢复」、「导入备份…」改「导入并预演…」；内容列说人话（配置、开关与场景、静默、统计、消息模板）替代「5 项」，挑份不再靠时间猜；下载出 ⋯ 菜单常显（脱敏下载/删除仍在菜单）；页顶提醒备份与数据同盘、偶尔下载一份到别处；说明墙去掉内部名 actions_secret。
+ - 升级横幅给步骤+版本卡补全：横幅加升级三步（先备份→换 tag 重启→确认版本号，回滚换回旧 tag）、「升级前先备份」直达备份卡、升级说明链接，中性色不再混故障行；版本卡显最新版/检查结果/上次检查时间、「立即检查」（`?force=1`，30 秒限频）、查失败与已最新分得清、已跳过版本可撤销跳过。永不自更新不变。
+ - 策略冷却统一命名+分钟预设：所有冷却标签都带「冷却」字样（冷却：两次提醒…/单相机冷却/信号冷却），预设 chips 不限制/1/5/10/30 分钟直接写秒数、免心算 600；删「定时总结（统计版）」旧子名残留。
+ - 向导前置预告：第 1 步底部预告第 3 步要准备的渠道与前置（装 Bark App/建 Telegram bot，提前准备不用中断）；第 2 步明说 GenAI 解说需 Frigate 先配 descriptions 生成器并给说明链接。
+ - Logs & diagnostics entry: a new card on Backup & security — version/health/log path, the last 30 log lines (secrets and credential-bearing links masked) and a one-click diagnostic bundle (version, health, redacted config, last 100 redacted log lines); new `GET /api/v1/diagnostics[/download]`, gated by the console password like every `/api/v1/` route. Ops search aliases completed: 日志/诊断/报bug land on the diagnostics card (日志 used to land on the ledger, 诊断 had zero hits), 迁移/换手机 land on backups (zero hits before), 导出 returns backup + ledger, MQTT 设置 lands on the Frigate connection (generic Settings used to win).
+ - Backup restore naming and picking info: "Preview" becomes "Preview & restore", "Import backup…" becomes "Import & preview…"; the contents column lists plain words (config, switches & scenes, mutes, stats, templates) instead of "5 items", so picking a snapshot is not guesswork by timestamp; Download leaves the overflow menu (redacted download/delete stay inside); an offsite reminder notes backups share the data disk; the internal name actions_secret leaves the note wall.
+ - Upgrade steps and a complete version card: the banner carries the three steps (back up, switch tag and restart, confirm the version; roll back by switching back), a back-up-first button into the backup card and a guide link, in neutral styling; the version card shows latest/result/last-checked, a Check now button (`?force=1`, 30s rate limit), check-failed told apart from up-to-date, and skipped versions can be un-skipped. Still never self-updates.
+ - Cooldown unified naming and minute presets: every cooldown label says Cooldown, preset chips (no limit/1/5/10/30 min) write the stored seconds with no mental math; the stale digest sub-name is removed.
+ - Wizard forewarning: step 1 ends with what step 3 will need (install the Bark app / create the Telegram bot ahead of time); step 2 states the GenAI prerequisite (Frigate needs a descriptions provider) with a guide link.
+
+### 交互态 Interaction states
+
+ - 移动「更多操作」菜单左溢出修复：弹窗菜单限宽 100vw-16px 并在打开时钳回屏内（此前 390px 下 x=-94、左半截被裁，改 YAML/下备份/导入这条路基本废了）。
+ - 行菜单治理：开关/场景的 … 菜单与主题/更多菜单同规矩——互斥（连开两个不再叠着遮挡）、Esc 关闭并回焦、点空白关闭。
+ - toast 队列可见+Alt+Z 撤最新：排队中的提示以「还有 N 条排队中」pill 显示，只有最新一条带 (Alt+Z) 标记；Alt+Z 撤最新一条（含还在排队的，此前撤的是最旧可见条、最新条在队列里看不见）。
+ - 弹窗三件套一致：打开锁背景滚动（此前滚轮能把背后页面滚走 800px），点 backdrop 按安全侧关闭（确认=取消、守卫=留下、登录不可点关），焦点回位一致（quickAdd Esc 回触发按钮不再落 BODY）；弹窗打开时 toast 降到 backdrop 之下不再盖住弹窗按钮。
+ - 移动弹窗安全默认顺序：确认弹窗改底 sheet（此前顶锚+下方大片空 backdrop），取消在拇指最近处且保持初始焦点，危险确认在其上方。
+ - Mobile more-actions menu overflow fixed: popover menus are capped at 100vw-16px and clamped into the viewport on open (at 390px the menu used to sit at x=-94 with its left half cropped, breaking the YAML/backup/import path on phones).
+ - Row-menu governance: switch/scene … menus follow the same rules as theme/more menus — mutually exclusive (two no longer stack and occlude), Esc closes and refocuses, outside click closes.
+ - Visible toast queue and Alt+Z on the newest: queued toasts show as a "+N more waiting" pill, only the newest action toast carries the (Alt+Z) hint, and Alt+Z undoes the newest action including one still queued (it used to hit the oldest visible undo while the newest sat invisible in the queue).
+ - Modal consistency: opening a dialog locks background scroll (the wheel used to scroll the page 800px behind it), backdrop tap dismisses on the safe side (confirm = cancel, guard = stay, login not dismissible), focus restore is consistent (quick-add Esc returns to its trigger, not BODY), and toasts drop under the backdrop so they never cover dialog buttons.
+ - Mobile dialog safe order: confirms dock as a bottom sheet (no more top-anchored sheet over empty backdrop) with cancel thumb-closest and initially focused, the danger confirm above it.
+
+### 升级注意 Upgrade notes
+
+ - 零新配置键、零迁移；新增只读接口 `GET /api/v1/diagnostics` 与 `/api/v1/diagnostics/download`（诊断包脱敏，设了控制台密码时受密码保护），`/api/v1/version/check` 新增 `?force=1` 与 `check_error` 字段。旧 hash 路由别名、七主题×深浅、中英对等保留。
+ - Zero new config keys and zero migration; new read-only `GET /api/v1/diagnostics` and `/api/v1/diagnostics/download` (redacted bundle, password-gated when a console password is set), and `/api/v1/version/check` gains `?force=1` plus a `check_error` field. Old hash-route aliases, seven themes × light/dark and zh/en parity kept.
+
 ## [v0.12.0](https://github.com/izerok/frigate-notify-plus/releases/tag/v0.12.0) - Dec 15 2026
 
 「首次与异常」第七轮：三份审计（日常/异常旅程、首次/运维旅程与文档一致性）的排名项逐项修复。按向导默认走 MQTT 不再存坏地址，手机新装直达向导，断连说清影响与时长，总览数字都标时间窗。零新配置键；存量写坏的 MQTT host:port 值在加载/保存时自动归一化纠正（纠正的是已存坏的值，普通配置零变化）。好用仍待真机确认，不宣称完成。
