@@ -45,7 +45,7 @@ const EXTRACT = `(() => {
       if (st.display === 'none' || st.visibility === 'hidden') return false;
       e = e.parentElement; }
     const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
-  const userData = el => el.closest('.hist-title,.hist-body,.tpl-prev,pre,code,.mono,textarea,[data-user-data]');
+  const userData = el => el.closest('.hist-title,.hist-body,.recent-title,.recent-body,.tpl-prev,pre,code,.mono,textarea,[data-user-data]');
   for (const root of roots) {
     const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT); let n;
     while (n = w.nextNode()) {
