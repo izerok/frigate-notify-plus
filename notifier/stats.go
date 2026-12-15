@@ -261,39 +261,48 @@ func topCounts(m map[string]int, n int) []string {
 }
 
 // BuildStatsDigest renders the digest text for the configured frequency at
-// now. The text is Chinese like the other summary labels recorded in
-// history; channel/camera names are user data.
+// now, in the configured notification language; channel/camera names
+// are user data.
 func BuildStatsDigest(frequency string, now time.Time) string {
+	return buildStatsDigestLang(frequency, now, notifyLang())
+}
+
+func buildStatsDigestLang(frequency string, now time.Time, lang string) string {
 	from, to := digestWindow(frequency, now)
-	period := "过去 24 小时"
+	period := pick(lang, "过去 24 小时", "last 24 hours")
 	if frequency == "weekly" {
-		period = "过去 7 天"
+		period = pick(lang, "过去 7 天", "last 7 days")
 	}
-	return buildStatsDigestWindow(from, to, period)
+	return buildStatsDigestWindowLang(from, to, period, lang)
 }
 
 // buildStatsDigestWindow renders the statistics digest for an arbitrary
 // window (the GenAI digest fallback uses the schedule's own window, so
 // the fallback text covers exactly the period the digest promised).
 func buildStatsDigestWindow(from, to time.Time, period string) string {
+	return buildStatsDigestWindowLang(from, to, period, notifyLang())
+}
+
+func buildStatsDigestWindowLang(from, to time.Time, period, lang string) string {
 	agg := AggregateStats(from, to)
 	var b strings.Builder
-	fmt.Fprintf(&b, "📊 通知统计（%s，%s – %s）\n", period,
+	fmt.Fprintf(&b, pick(lang, "📊 通知统计（%s，%s – %s）\n", "📊 Notification statistics (%s, %s – %s)\n"), period,
 		from.Format("01-02 15:04"), to.Format("01-02 15:04"))
 	if agg.Total == 0 {
-		b.WriteString("这段时间没有通知记录。")
+		b.WriteString(pick(lang, "这段时间没有通知记录。", "No notifications in this period."))
 	} else {
-		fmt.Fprintf(&b, "共 %d 条：已发送 %d · 失败 %d · 已静默 %d · 已过滤 %d\n",
+		fmt.Fprintf(&b, pick(lang, "共 %d 条：已发送 %d · 失败 %d · 已静默 %d · 已过滤 %d\n",
+			"%d total: %d sent · %d failed · %d muted · %d filtered\n"),
 			agg.Total, agg.ByResult[ResultSent], agg.ByResult[ResultFailed],
 			agg.ByResult[ResultMuted], agg.ByResult[ResultFiltered])
-		if reasons := topReasonLabels(agg.ByReason, 3); len(reasons) > 0 {
-			fmt.Fprintf(&b, "抑制/失败主因：%s\n", strings.Join(reasons, " · "))
+		if reasons := topReasonLabelsLang(agg.ByReason, 3, lang); len(reasons) > 0 {
+			fmt.Fprintf(&b, pick(lang, "抑制/失败主因：%s\n", "Top suppression/failure reasons: %s\n"), strings.Join(reasons, " · "))
 		}
-		if cams := topCounts(agg.ByCamera, 5); len(cams) > 0 {
-			fmt.Fprintf(&b, "相机排行：%s\n", strings.Join(cams, " · "))
+		if cams := topCountsLang(agg.ByCamera, 5, lang); len(cams) > 0 {
+			fmt.Fprintf(&b, pick(lang, "相机排行：%s\n", "Top cameras: %s\n"), strings.Join(cams, " · "))
 		}
 		if chans := topCounts(agg.ByChannel, 5); len(chans) > 0 {
-			fmt.Fprintf(&b, "渠道投递：%s\n", strings.Join(chans, " · "))
+			fmt.Fprintf(&b, pick(lang, "渠道投递：%s\n", "Channel deliveries: %s\n"), strings.Join(chans, " · "))
 		}
 		// Busiest hours (top 3 with any activity).
 		type hv struct{ h, v int }
@@ -315,26 +324,26 @@ func buildStatsDigestWindow(from, to time.Time, period string) string {
 		if len(hours) > 0 {
 			parts := make([]string, len(hours))
 			for i, e := range hours {
-				parts[i] = fmt.Sprintf("%02d:00 %d 条", e.h, e.v)
+				parts[i] = fmt.Sprintf(pick(lang, "%02d:00 %d 条", "%02d:00 %d"), e.h, e.v)
 			}
-			fmt.Fprintf(&b, "最忙时段：%s\n", strings.Join(parts, " · "))
+			fmt.Fprintf(&b, pick(lang, "最忙时段：%s\n", "Busiest hours: %s\n"), strings.Join(parts, " · "))
 		}
 		if len(agg.Failures) > 0 {
-			b.WriteString("最近失败：\n")
+			b.WriteString(pick(lang, "最近失败：\n", "Recent failures:\n"))
 			for _, e := range agg.Failures {
 				title := e.GenAITitle
 				if title == "" {
 					title = e.Description
 				}
 				if title == "" {
-					title = "通知"
+					title = pick(lang, "通知", "Notification")
 				}
-				fmt.Fprintf(&b, "· %s %s %s（%s）\n", e.Time.Format("01-02 15:04"), e.Camera, title, e.Detail)
+				fmt.Fprintf(&b, pick(lang, "· %s %s %s（%s）\n", "· %s %s %s (%s)\n"), e.Time.Format("01-02 15:04"), cameraLabelLang(e.Camera, lang), title, detailTextLang(e, lang))
 			}
 		}
 	}
 	if !agg.Covered && !agg.Since.IsZero() {
-		fmt.Fprintf(&b, "（统计自 %s 起，窗口前段无数据）", agg.Since.Format("01-02 15:04"))
+		fmt.Fprintf(&b, pick(lang, "（统计自 %s 起，窗口前段无数据）", "(Statistics start %s; no data for the earlier part of the window)"), agg.Since.Format("01-02 15:04"))
 	}
 	return strings.TrimRight(b.String(), "\n")
 }
@@ -368,16 +377,23 @@ func RunStatsDigest() []string {
 	text := BuildStatsDigest(frequency, now)
 	label := "统计摘要 " + map[string]string{"daily": "每日", "weekly": "每周"}[frequency]
 	event := summaryEvent(text, now)
-	event.Extra.GenAITitle = "通知统计"
-	return dispatchSummaryWithArgs(event, d.Targets, label, map[string]string{"digest_source": DigestSourceStats})
+	event.Extra.GenAITitle = pick(notifyLang(), "通知统计", "Notification statistics")
+	return dispatchSummaryCoded(event, d.Targets, label,
+		map[string]string{"digest_source": DigestSourceStats},
+		"summary_stats", map[string]string{"frequency": frequency},
+		"stats_title", nil)
 }
 
-// PreviewStatsDigest returns the digest text without sending it.
-func PreviewStatsDigest() string {
+// PreviewStatsDigest returns the digest text without sending it, in
+// the console UI language (lang; empty means the configured language).
+func PreviewStatsDigest(lang string) string {
 	d := config.ConfigData.Alerts.General.StatsDigest
 	frequency := d.Frequency
 	if frequency == "" {
 		frequency = "daily"
 	}
-	return BuildStatsDigest(frequency, time.Now())
+	if lang == "" {
+		lang = notifyLang()
+	}
+	return buildStatsDigestLang(frequency, time.Now(), lang)
 }

@@ -1116,6 +1116,9 @@ func (c *Config) validateHistoryStats() []string {
 	if r := c.Alerts.General.LedgerRetention; r != nil && (*r < 100 || *r > 20000) {
 		errs = append(errs, "alerts.general.ledger_retention: must be between 100 and 20000")
 	}
+	if lang := c.Alerts.General.Language; lang != "" && lang != "zh" && lang != "en" {
+		errs = append(errs, "alerts.general.language: must be 'zh' or 'en'")
+	}
 	d := c.Alerts.General.StatsDigest
 	if d.Frequency != "" && d.Frequency != "daily" && d.Frequency != "weekly" {
 		errs = append(errs, "alerts.general.stats_digest.frequency: must be 'daily' or 'weekly'")

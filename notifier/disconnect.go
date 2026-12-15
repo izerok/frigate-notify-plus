@@ -148,7 +148,7 @@ func disconnectTickOnce(now time.Time) {
 	if models.DerefBool(cfg.Cameras, true) && apiOK {
 		for name, fps := range cameras {
 			observations = append(observations, observation{
-				disconnectSource{"camera:" + name, "相机 " + name},
+				disconnectSource{"camera:" + name, name},
 				fps > 0,
 			})
 		}
@@ -230,17 +230,34 @@ func probeFrigate(server string) (apiOK bool, cameras map[string]float64) {
 // chosen targets (all enabled profiles when empty), respecting the
 // global switch only, and records the outcome in history.
 func dispatchDisconnectAlert(src disconnectSource, recovered bool, downFor time.Duration, targets []models.RoutingTarget) []string {
+	lang := notifyLang()
+	// Display name in the notification language; the legacy Chinese
+	// label is kept for the stored detail text.
+	name := src.label
+	legacyName := src.label
+	if strings.HasPrefix(src.key, "camera:") {
+		name = pick(lang, "相机 ", "Camera ") + src.label
+		legacyName = "相机 " + src.label
+	}
 	var title, body, label string
 	minutes := int(downFor.Round(time.Minute) / time.Minute)
 	if recovered {
-		title = "✅ " + src.label + " 已恢复"
-		body = fmt.Sprintf("%s 连接已恢复（中断约 %d 分钟）。", src.label, minutes)
-		label = "系统告警 · " + src.label + " 已恢复"
+		title = "✅ " + name + pick(lang, " 已恢复", " recovered")
+		body = fmt.Sprintf(pick(lang, "%s 连接已恢复（中断约 %d 分钟）。", "%s connection recovered (down for about %d minutes)."), name, minutes)
+		label = "系统告警 · " + legacyName + " 已恢复"
 	} else {
-		title = "⚠️ " + src.label + " 断连"
-		body = fmt.Sprintf("%s 已持续断开约 %d 分钟，请检查。", src.label, minutes)
-		label = "系统告警 · " + src.label + " 断连"
+		title = "⚠️ " + name + pick(lang, " 断连", " disconnected")
+		body = fmt.Sprintf(pick(lang, "%s 已持续断开约 %d 分钟，请检查。", "%s has been disconnected for about %d minutes; please check."), name, minutes)
+		label = "系统告警 · " + legacyName + " 断连"
 	}
+	labelCode := "system_down"
+	titleCode := "system_down_title"
+	if recovered {
+		labelCode = "system_recovered"
+		titleCode = "system_recovered_title"
+	}
+	labelArgs := map[string]string{"source_key": src.key, "source_name": src.label,
+		"minutes": fmt.Sprintf("%d", minutes)}
 	event := summaryEvent(body, time.Now())
 	event.Extra.GenAITitle = title
 	if strings.HasPrefix(src.key, "camera:") {
@@ -250,7 +267,7 @@ func dispatchDisconnectAlert(src disconnectSource, recovered bool, downFor time.
 
 	if !controls.GlobalEnabled() {
 		log.Info().Str("source", src.key).Msg("Disconnect alert dropped - Global switch off")
-		recordSystemEntry(event, nil, label+" · 全局通知已关闭", ReasonGlobalSwitchOff)
+		recordSystemEntryCoded(event, nil, label+" · 全局通知已关闭", ReasonGlobalSwitchOff, labelCode, labelArgs, titleCode, labelArgs)
 		return nil
 	}
 	senders := allAlertSenders()
@@ -269,7 +286,7 @@ func dispatchDisconnectAlert(src disconnectSource, recovered bool, downFor time.
 		senders = kept
 	}
 	if len(senders) == 0 {
-		recordSystemEntry(event, nil, label+" · 没有可用渠道", ReasonNoEligibleProvider)
+		recordSystemEntryCoded(event, nil, label+" · 没有可用渠道", ReasonNoEligibleProvider, labelCode, labelArgs, titleCode, labelArgs)
 		return nil
 	}
 	config.Internal.Status.LastNotification = time.Now()
@@ -281,6 +298,11 @@ func dispatchDisconnectAlert(src disconnectSource, recovered bool, downFor time.
 	}
 	entry.Kind = KindSystem
 	entry.Detail = strings.Join(names, ", ") + " · " + label
+	entry.DetailCode = "system"
+	entry.DetailArgs = mergeArgs(labelArgs, map[string]string{
+		"providers": strings.Join(names, ", "), "label_code": labelCode})
+	entry.TitleCode = titleCode
+	entry.TitleArgs = labelArgs
 	entry.Gates = []GateOutcome{{Gate: "delivery", Outcome: deliveryGateOutcome(results), Detail: deliveryDetail(results)}}
 	recordDispatch(entry, results)
 	log.Info().Str("source", src.key).Bool("recovered", recovered).Msg("Disconnect alert dispatched")

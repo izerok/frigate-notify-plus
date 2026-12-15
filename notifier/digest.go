@@ -24,18 +24,23 @@ const (
 	DigestSourceList      = "list"
 )
 
-// digestSourceLabel is the Chinese source name recorded in the ledger
-// detail (the console renders reason_args.digest_source itself).
+// digestSourceLabel is the Chinese source name recorded in the legacy
+// ledger detail text (the console renders reason_args.digest_source
+// itself, in the UI language).
 func digestSourceLabel(source string) string {
+	return digestSourceLabelLang(source, "zh")
+}
+
+func digestSourceLabelLang(source, lang string) string {
 	switch source {
 	case DigestSourceChat:
-		return "GenAI chat"
+		return pick(lang, "GenAI 对话", "GenAI chat")
 	case DigestSourceSummarize:
-		return "GenAI summarize"
+		return pick(lang, "GenAI 总结", "GenAI summarize")
 	case DigestSourceStats:
-		return "统计摘要"
+		return pick(lang, "统计摘要", "Stats digest")
 	case DigestSourceList:
-		return "事件列表"
+		return pick(lang, "事件列表", "Event list")
 	default:
 		return source
 	}
@@ -178,10 +183,53 @@ func topReasonCounts(counts map[string]int, n int) []ReasonCount {
 	return out
 }
 
+var reasonLabelsEN = map[string]string{
+	ReasonCooldown:            "cooldown",
+	ReasonQuietGlobal:         "quiet hours",
+	ReasonMutedGlobal:         "all muted",
+	ReasonMutedCamera:         "camera muted",
+	ReasonZoneBlocked:         "zone filter",
+	ReasonZoneUnzoned:         "zone filter",
+	ReasonLabelBlocked:        "label filter",
+	ReasonLabelNotAllowed:     "label filter",
+	ReasonSublabelBlocked:     "sub-label filter",
+	ReasonCameraExcluded:      "camera excluded",
+	ReasonMinScore:            "score too low",
+	ReasonHourlyCap:           "hourly cap",
+	ReasonGlobalSwitchOff:     "switch off",
+	ReasonCameraSwitchOff:     "switch off",
+	ReasonChannelSwitchOff:    "switch off",
+	ReasonInstantSwitchOff:    "switch off",
+	ReasonScheduledSwitchOff:  "switch off",
+	ReasonNoEligibleProvider:  "no channel available",
+	ReasonRoutingNoTarget:     "routing has no target",
+	ReasonProviderFilter:      "channel filter",
+	ReasonProviderFailed:      "channel failure",
+	ReasonThreatBelow:         "threat too low",
+	ReasonThreatAbove:         "threat too high",
+	ReasonNotifyOnce:          "already notified",
+	ReasonAlreadyNotifiedZone: "already notified",
+	ReasonDetectionOnly:       "detection only",
+	ReasonAudioOnly:           "audio only",
+	ReasonNoMedia:             "no media",
+	ReasonNosnap:              "no media",
+	ReasonAckedSuppressed:     "acknowledged",
+}
+
 // reasonLabelZH is the short Chinese name for a ledger reason code,
 // used in digest/stats text (the console has its own i18n table).
 // Unknown codes render as themselves rather than disappearing.
 func reasonLabelZH(code string) string {
+	return reasonLabelLang(code, "zh")
+}
+
+func reasonLabelLang(code, lang string) string {
+	if normLang(lang) == "en" {
+		if label, ok := reasonLabelsEN[code]; ok {
+			return label
+		}
+		return code
+	}
 	switch code {
 	case ReasonCooldown:
 		return "冷却"
@@ -235,25 +283,58 @@ func reasonLabelZH(code string) string {
 
 // topReasonLabels renders "冷却 17 · 安静时段 9" for a reason-count map.
 func topReasonLabels(counts map[string]int, n int) []string {
+	return topReasonLabelsLang(counts, n, notifyLang())
+}
+
+func topReasonLabelsLang(counts map[string]int, n int, lang string) []string {
 	var out []string
 	for _, rc := range topReasonCounts(counts, n) {
-		out = append(out, fmt.Sprintf("%s %d", reasonLabelZH(rc.Reason), rc.Count))
+		out = append(out, fmt.Sprintf("%s %d", reasonLabelLang(rc.Reason, lang), rc.Count))
 	}
 	return out
 }
 
-func (f DigestFacts) reasonText() string {
+func (f DigestFacts) reasonText(lang string) string {
 	var parts []string
 	for _, rc := range f.TopReasons {
-		parts = append(parts, fmt.Sprintf("%s %d", reasonLabelZH(rc.Reason), rc.Count))
+		parts = append(parts, fmt.Sprintf("%s %d", reasonLabelLang(rc.Reason, lang), rc.Count))
 	}
-	return strings.Join(parts, "、")
+	return strings.Join(parts, pick(lang, "、", ", "))
 }
 
 // promptBlock renders the facts for the GenAI chat prompt: every number
 // the narrative may cite, with the counting basis named so the model
 // (and a reader of the prompt) knows what the counts cover.
 func (f DigestFacts) promptBlock() string {
+	return f.promptBlockLang(notifyLang())
+}
+
+func (f DigestFacts) promptBlockLang(lang string) string {
+	if normLang(lang) == "en" {
+		basis := "delivery-ledger entries"
+		if f.Basis == "stats" {
+			basis = "hourly stats buckets (the retained ledger does not cover the whole window; ack/threat/channel-failure counts come from retained entries only)"
+		}
+		var b strings.Builder
+		fmt.Fprintf(&b, "Delivery-ledger facts (window %s – %s, basis: %s): %d entries, %d sent, %d partially failed, %d failed, %d suppressed",
+			f.From.Format("01-02 15:04"), f.To.Format("01-02 15:04"), basis,
+			f.Total, f.Sent, f.Partial, f.Failed, f.Suppressed)
+		if f.Held > 0 {
+			fmt.Fprintf(&b, ", %d held for GenAI", f.Held)
+		}
+		b.WriteString(".")
+		if reasons := f.reasonText(lang); reasons != "" {
+			fmt.Fprintf(&b, " Top suppression reasons: %s.", reasons)
+		}
+		if cams := topCountsLang(f.ByCamera, 5, "en"); len(cams) > 0 {
+			fmt.Fprintf(&b, " Top cameras: %s.", strings.Join(cams, " · "))
+		}
+		if threat := f.threatText(lang); threat != "" {
+			fmt.Fprintf(&b, " Threat mix: %s.", threat)
+		}
+		fmt.Fprintf(&b, " %d acknowledged; %d channel failures.", f.Acked, f.ChannelFailures)
+		return b.String()
+	}
 	basis := "投递账本条目"
 	if f.Basis == "stats" {
 		basis = "小时统计桶（账本保留期不足以覆盖整个窗口，确认/威胁/渠道失败数仅来自保留条目）"
@@ -266,29 +347,31 @@ func (f DigestFacts) promptBlock() string {
 		fmt.Fprintf(&b, "，等待 GenAI %d", f.Held)
 	}
 	b.WriteString("。")
-	if reasons := f.reasonText(); reasons != "" {
+	if reasons := f.reasonText(lang); reasons != "" {
 		fmt.Fprintf(&b, "抑制主因：%s。", reasons)
 	}
 	if cams := topCounts(f.ByCamera, 5); len(cams) > 0 {
 		fmt.Fprintf(&b, "相机排行：%s。", strings.Join(cams, " · "))
 	}
-	if threat := f.threatText(); threat != "" {
+	if threat := f.threatText(lang); threat != "" {
 		fmt.Fprintf(&b, "威胁分布：%s。", threat)
 	}
 	fmt.Fprintf(&b, "已确认 %d 条；渠道失败 %d 次。", f.Acked, f.ChannelFailures)
 	return b.String()
 }
 
-func (f DigestFacts) threatText() string {
+func (f DigestFacts) threatText(lang string) string {
+	labels := []struct{ key, zh, en string }{
+		{"0", "正常", "normal"}, {"1", "可疑", "suspicious"},
+		{"2", "严重", "critical"}, {"unknown", "未知", "unknown"},
+	}
 	var parts []string
-	for _, kv := range []struct{ key, label string }{
-		{"0", "正常"}, {"1", "可疑"}, {"2", "严重"}, {"unknown", "未知"},
-	} {
+	for _, kv := range labels {
 		if n := f.ByThreat[kv.key]; n > 0 {
-			parts = append(parts, fmt.Sprintf("%s %d", kv.label, n))
+			parts = append(parts, fmt.Sprintf("%s %d", pick(lang, kv.zh, kv.en), n))
 		}
 	}
-	return strings.Join(parts, "、")
+	return strings.Join(parts, pick(lang, "、", ", "))
 }
 
 // paragraph renders the deterministic notification paragraph appended
@@ -296,8 +379,35 @@ func (f DigestFacts) threatText() string {
 // narrative is present even when no LLM wrote it. Empty when the
 // window saw no notification activity at all.
 func (f DigestFacts) paragraph() string {
+	return f.paragraphLang(notifyLang())
+}
+
+func (f DigestFacts) paragraphLang(lang string) string {
 	if f.Total == 0 {
 		return ""
+	}
+	if normLang(lang) == "en" {
+		var b strings.Builder
+		fmt.Fprintf(&b, "Notifications: %d sent", f.Sent+f.Partial)
+		if f.Partial > 0 {
+			fmt.Fprintf(&b, " (%d partially failed)", f.Partial)
+		}
+		if f.Failed > 0 {
+			fmt.Fprintf(&b, ", %d failed", f.Failed)
+		}
+		fmt.Fprintf(&b, ", %d suppressed", f.Suppressed)
+		if reasons := f.reasonText(lang); reasons != "" {
+			fmt.Fprintf(&b, " (%s)", reasons)
+		}
+		fmt.Fprintf(&b, ", %d acknowledged", f.Acked)
+		if f.ChannelFailures > 0 {
+			fmt.Fprintf(&b, "; %d channel failures", f.ChannelFailures)
+		}
+		b.WriteString(".")
+		if f.Basis == "stats" {
+			b.WriteString(" (Counts come from hourly stats buckets; the retained ledger does not cover the whole window.)")
+		}
+		return b.String()
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "通知情况：共发出 %d 条", f.Sent+f.Partial)
@@ -308,7 +418,7 @@ func (f DigestFacts) paragraph() string {
 		fmt.Fprintf(&b, "，%d 条发送失败", f.Failed)
 	}
 	fmt.Fprintf(&b, "，另有 %d 条被抑制", f.Suppressed)
-	if reasons := f.reasonText(); reasons != "" {
+	if reasons := f.reasonText(lang); reasons != "" {
 		fmt.Fprintf(&b, "（%s）", reasons)
 	}
 	fmt.Fprintf(&b, "，%d 条已被确认", f.Acked)
@@ -325,20 +435,25 @@ func (f DigestFacts) paragraph() string {
 // supplement renders the facts the stats-digest text does not already
 // carry (acks, threat mix, channel failures), for the stats rung.
 func (f DigestFacts) supplement() string {
+	return f.supplementLang(notifyLang())
+}
+
+func (f DigestFacts) supplementLang(lang string) string {
 	var parts []string
 	if f.Acked > 0 {
-		parts = append(parts, fmt.Sprintf("已确认 %d 条", f.Acked))
+		parts = append(parts, fmt.Sprintf(pick(lang, "已确认 %d 条", "%d acknowledged"), f.Acked))
 	}
-	if threat := f.threatText(); threat != "" {
-		parts = append(parts, "威胁分布："+threat)
+	if threat := f.threatText(lang); threat != "" {
+		parts = append(parts, pick(lang, "威胁分布：", "Threat mix: ")+threat)
 	}
 	if f.ChannelFailures > 0 {
-		parts = append(parts, fmt.Sprintf("渠道失败 %d 次", f.ChannelFailures))
+		parts = append(parts, fmt.Sprintf(pick(lang, "渠道失败 %d 次", "%d channel failures"), f.ChannelFailures))
 	}
 	if len(parts) == 0 {
 		return ""
 	}
-	return "账本补充：" + strings.Join(parts, "；") + "。"
+	return pick(lang, "账本补充：", "Ledger supplement: ") +
+		strings.Join(parts, pick(lang, "；", "; ")) + pick(lang, "。", ".")
 }
 
 // includeLedger reports the schedule's effective include_ledger

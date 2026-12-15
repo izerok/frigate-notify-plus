@@ -15,13 +15,24 @@ type StatsDigestPreviewOutput struct {
 
 // PreviewStatsDigest returns the statistics digest text for the configured
 // frequency without sending it (console preview).
-func PreviewStatsDigest(ctx context.Context, input *struct{}) (*StatsDigestPreviewOutput, error) {
+type StatsDigestPreviewInput struct {
+	// Body is optional: pre-W2 clients POST with no body at all.
+	Body *struct {
+		Lang string `json:"lang,omitempty" doc:"Console UI language for the preview text (zh or en); empty uses the configured notification language"`
+	}
+}
+
+func PreviewStatsDigest(ctx context.Context, input *StatsDigestPreviewInput) (*StatsDigestPreviewOutput, error) {
 	log.Trace().
 		Str("uri", V1_PREFIX+"/stats_digest/preview").
 		Str("method", "POST").
 		Msg("Received API request")
 	resp := &StatsDigestPreviewOutput{}
-	resp.Body.Text = notifier.PreviewStatsDigest()
+	lang := ""
+	if input.Body != nil {
+		lang = input.Body.Lang
+	}
+	resp.Body.Text = notifier.PreviewStatsDigest(lang)
 	return resp, nil
 }
 

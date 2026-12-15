@@ -26,6 +26,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/izerok/frigate-notify-plus/config"
 	"github.com/rs/zerolog/log"
 )
 
@@ -154,9 +155,13 @@ func SetMotionResetSeconds(seconds int) error {
 // holds swMu. A camera with no row reads as a disabled sensor.
 func toSensorLocked(camera string) MotionSensor {
 	row := sensors[camera]
-	name := camera + " 移动"
+	suffix := " 移动"
+	if config.ConfigData.Alerts.General.NotifyLanguage() == "en" {
+		suffix = " motion"
+	}
+	name := camera + suffix
 	if sw, ok := switches["camera_"+camera]; ok && sw.Name != "" {
-		name = sw.Name + " 移动"
+		name = sw.Name + suffix
 	}
 	s := MotionSensor{
 		Camera: camera, Name: name, Enabled: row.Enabled,

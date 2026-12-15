@@ -485,14 +485,22 @@ func sendAlert(events []models.Event, opts sendOptions) {
 			all := append(results, skipped...)
 			entry.Gates = append(append([]GateOutcome{}, gates...),
 				GateOutcome{Gate: "delivery", Outcome: deliveryGateOutcome(results), Detail: deliveryDetail(results)})
+			entry.DetailArgs = map[string]string{"providers": strings.Join(senderNames(senders), ", ")}
 			if opts.isEscalation {
 				entry.Detail = strings.Join(senderNames(senders), ", ") + " · GenAI 升级提醒"
+				entry.DetailCode = "genai_escalation"
 			} else if opts.isTrigger {
 				entry.Detail = strings.Join(senderNames(senders), ", ") + " · semantic trigger " + events[0].Extra.TriggerName
+				entry.DetailCode = "semantic_trigger"
+				entry.DetailArgs["trigger"] = events[0].Extra.TriggerName
 			} else if isGenAIUpdate {
 				entry.Detail = strings.Join(senderNames(senders), ", ") + " · GenAI update"
+				entry.DetailCode = "genai_update"
 			} else if opts.isTest {
 				entry.Detail = strings.Join(senderNames(senders), ", ") + " · test"
+				entry.DetailCode = "test"
+			} else {
+				entry.DetailCode = "providers"
 			}
 			recordDispatch(entry, all)
 		} else if len(heldSenders) == 0 && len(heldKeys) == 0 {

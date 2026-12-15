@@ -43,14 +43,18 @@ const (
 )
 
 // Command sources recorded on each switch (last_command_source).
+// Language-neutral codes: the console renders them in the UI language.
+// Stored values from before this change may still hold the old Chinese
+// labels; NormalizeSource maps those to the codes on read, so no
+// switches.json migration is needed.
 const (
 	SourceMQTT      = "MQTT"
 	SourceHomeKit   = "HomeKit"
-	SourceConsole   = "控制台"
+	SourceConsole   = "console"
 	SourceAPI       = "API"
-	SourceSimulated = "模拟 MQTT"
-	SourceSchedule  = "定时计划"
-	SourceScene     = "场景"
+	SourceSimulated = "simulated_mqtt"
+	SourceSchedule  = "schedule"
+	SourceScene     = "scene"
 )
 
 // ChangeKind tells listeners what a switch change means for the transports.
@@ -224,6 +228,14 @@ func NormalizeSource(source string) string {
 	switch source {
 	case SourceMQTT, SourceHomeKit, SourceConsole, SourceAPI, SourceSimulated, SourceSchedule, SourceScene:
 		return source
+	case "控制台":
+		return SourceConsole
+	case "模拟 MQTT":
+		return SourceSimulated
+	case "定时计划":
+		return SourceSchedule
+	case "场景":
+		return SourceScene
 	default:
 		return SourceAPI
 	}
@@ -297,12 +309,21 @@ func refreshSync(sw *Switch) {
 	sw.HKSync, sw.HKSyncError, sw.HKSyncedAt = st, errMsg, at
 }
 
+// normalizeStoredSource canonicalises a persisted last_command_source
+// for display; empty (never commanded) stays empty.
+func normalizeStoredSource(source string) string {
+	if source == "" {
+		return ""
+	}
+	return NormalizeSource(source)
+}
+
 func toSwitch(slug string, row switchRow) Switch {
 	st, errMsg, at := HKSyncFor(slug)
 	sw := Switch{
 		Slug: slug, Name: row.Name, Type: row.Type, Target: row.Target,
 		Enabled: row.Enabled, UpdatedAt: row.UpdatedAt,
-		LastCommandAt: row.LastCommandAt, LastCommandSource: row.LastCommandSource,
+		LastCommandAt: row.LastCommandAt, LastCommandSource: normalizeStoredSource(row.LastCommandSource),
 		AID: row.AID, HomeKitHidden: row.HomeKitHidden,
 		Schedules: row.Schedules,
 		HKSync:    st, HKSyncError: errMsg, HKSyncedAt: at,

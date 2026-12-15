@@ -581,6 +581,8 @@ func recordAckedHeldDrop(h *heldAlert) {
 	entry.ReasonCode = ReasonAckedSuppressed
 	entry.Result = resultForDecision(DecisionSuppressed, ReasonAckedSuppressed)
 	entry.Detail = "已确认，等待中的通知已取消"
+	entry.DetailCode = "ack_cancelled"
+	entry.DetailArgs = nil
 	entry.Gates = []GateOutcome{{Gate: "ack", Outcome: GateDrop, Detail: ReasonAckedSuppressed}}
 	prependHistory(entry)
 }
@@ -588,14 +590,16 @@ func recordAckedHeldDrop(h *heldAlert) {
 // recordActionEntry appends the kind=action ledger entry for one tap.
 func recordActionEntry(a Action, via string, res ActionResult) {
 	entry := HistoryEntry{
-		Time:     actionNowFunc(),
-		ReviewID: a.ReviewID,
-		Camera:   a.Camera,
-		Kind:     KindAction,
-		Decision: DecisionSent,
-		OK:       true,
-		Result:   ResultSent,
-		Detail:   a.Kind + " via " + via,
+		Time:       actionNowFunc(),
+		ReviewID:   a.ReviewID,
+		Camera:     a.Camera,
+		Kind:       KindAction,
+		Decision:   DecisionSent,
+		OK:         true,
+		Result:     ResultSent,
+		Detail:     a.Kind + " via " + via,
+		DetailCode: "action",
+		DetailArgs: map[string]string{"action": a.Kind, "via": via},
 		ReasonArgs: map[string]string{
 			"action": a.Kind,
 			"via":    via,

@@ -293,28 +293,33 @@ type RoutingTarget struct {
 }
 
 type General struct {
-	Cooldown                int              `koanf:"cooldown" json:"cooldown,omitempty" yaml:"cooldown" minimum:"0" default:"0" doc:"Seconds to wait between notifications from any camera; 0 disables the global cooldown"`
-	MaxNotificationsPerHour int              `koanf:"max_notifications_per_hour" yaml:"max_notifications_per_hour,omitempty" json:"max_notifications_per_hour,omitempty" doc:"Maximum dispatched alerts per rolling hour across all providers (0 = unlimited); filtered, muted and cooled-down alerts do not count, test alerts are exempt, GenAI updates and escalations do count" default:"0"`
-	CameraCooldown          map[string]int   `koanf:"camera_cooldown" json:"camera_cooldown,omitempty" yaml:"camera_cooldown,omitempty" doc:"Per-camera notification cooldowns in seconds; omitted cameras have no camera-specific cooldown"`
-	Title                   string           `koanf:"title" yaml:"title,omitempty" json:"title,omitempty" doc:"Notification title" default:"Frigate Alert"`
-	TimeFormat              string           `koanf:"timeformat" yaml:"timeformat,omitempty" json:"timeformat,omitempty" doc:"Time format used in notifications" default:""`
-	NoSnap                  string           `koanf:"nosnap,omitempty" yaml:"nosnap,omitempty" json:"nosnap" enum:"allow,drop" doc:"Allow/Drop events if they do not have a snapshot" default:"allow"`
-	SnapBbox                bool             `koanf:"snap_bbox,omitempty" yaml:"snap_bbox,omitempty" json:"snap_bbox" enum:"true,false" doc:"Include bounding box on snapshots" default:"false"`
-	SnapTimestamp           bool             `koanf:"snap_timestamp,omitempty" yaml:"snap_timestamp,omitempty" json:"snap_timestamp" enum:"true,false" doc:"Include timestamp on snapshots" default:"false"`
-	SnapCrop                bool             `koanf:"snap_crop,omitempty" yaml:"snap_crop,omitempty" json:"snap_crop" enum:"true,false" doc:"Crop snapshots" default:"false"`
-	SnapHiRes               bool             `koanf:"snap_hires" yaml:"snap_hires,omitempty" json:"snap_hires,omitempty" enum:"true,false" doc:"Collect snapshot from camera recording stream" default:"false"`
-	MaxSnapRetry            int              `koanf:"max_snap_retry,omitempty" yaml:"max_snap_retry,omitempty" json:"max_snap_retry" doc:"Maximum number of retry attempts when snapshot is not ready yet" default:"10"`
-	NotifyOnce              bool             `koanf:"notify_once,omitempty" yaml:"notify_once,omitempty" json:"notify_once" enum:"true,false" doc:"Only notify once per event (For app mode: events)" default:"false"`
-	NotifyDetections        bool             `koanf:"notify_detections,omitempty" yaml:"notify_detections,omitempty" json:"notify_detections" enum:"true,false" doc:"Enable notifications on detection (For app mode: reviews)" default:"false"`
-	RecheckDelay            int              `koanf:"recheck_delay" yaml:"recheck_delay,omitempty" json:"recheck_delay,omitempty" default:"0" doc:"Delay before re-checking event details from Frigate"`
-	AudioOnly               string           `koanf:"audio_only" yaml:"audio_only,omitempty" json:"audio_only,omitempty" enum:"allow,drop" doc:"Allow/Drop events that only contain audio detections" default:"allow"`
-	HistoryRetention        *int             `koanf:"history_retention" yaml:"history_retention,omitempty" json:"history_retention,omitempty" doc:"Notification history entries kept in the console and history.jsonl (100-5000)" minimum:"100" maximum:"5000" default:"100"`
-	LedgerRetention         *int             `koanf:"ledger_retention" yaml:"ledger_retention,omitempty" json:"ledger_retention,omitempty" doc:"Delivery ledger entries kept in the console and history.jsonl, suppressions included (100-20000); unset falls back to history_retention, then 2000" minimum:"100" maximum:"20000" default:"2000"`
-	StatsDigest             StatsDigest      `koanf:"stats_digest" yaml:"stats_digest,omitempty" json:"stats_digest,omitempty" doc:"Daily/weekly notification statistics digest"`
-	DisconnectAlerts        DisconnectAlerts `koanf:"disconnect_alerts" yaml:"disconnect_alerts,omitempty" json:"disconnect_alerts,omitempty" doc:"Alerts when Frigate, MQTT or a camera disconnects (and recovers)"`
-	GenAI                   GenAIConfig      `koanf:"genai" yaml:"genai,omitempty" json:"genai,omitempty" doc:"GenAI feature settings"`
-	ThreatPriority          ThreatPriority   `koanf:"threat_priority" yaml:"threat_priority,omitempty" json:"threat_priority,omitempty" doc:"Per-threat-level notification priority per provider"`
-	Proxy                   Proxy            `koanf:"proxy" yaml:"proxy,omitempty" json:"proxy,omitempty" doc:"Outbound proxy for notification delivery"`
+	Cooldown                int            `koanf:"cooldown" json:"cooldown,omitempty" yaml:"cooldown" minimum:"0" default:"0" doc:"Seconds to wait between notifications from any camera; 0 disables the global cooldown"`
+	MaxNotificationsPerHour int            `koanf:"max_notifications_per_hour" yaml:"max_notifications_per_hour,omitempty" json:"max_notifications_per_hour,omitempty" doc:"Maximum dispatched alerts per rolling hour across all providers (0 = unlimited); filtered, muted and cooled-down alerts do not count, test alerts are exempt, GenAI updates and escalations do count" default:"0"`
+	CameraCooldown          map[string]int `koanf:"camera_cooldown" json:"camera_cooldown,omitempty" yaml:"camera_cooldown,omitempty" doc:"Per-camera notification cooldowns in seconds; omitted cameras have no camera-specific cooldown"`
+	Title                   string         `koanf:"title" yaml:"title,omitempty" json:"title,omitempty" doc:"Notification title" default:"Frigate Alert"`
+	// Language is the language of backend-generated notification text
+	// (disconnect alerts, statistics/scheduled digests). Unset means zh,
+	// the historical behaviour; the console UI language is separate
+	// (browser-local) and never rewrites this.
+	Language         string           `koanf:"language" yaml:"language,omitempty" json:"language,omitempty" enum:"zh,en" doc:"Language of backend-generated notification text (disconnect alerts, statistics and scheduled digests): zh or en; unset means zh" default:"zh"`
+	TimeFormat       string           `koanf:"timeformat" yaml:"timeformat,omitempty" json:"timeformat,omitempty" doc:"Time format used in notifications" default:""`
+	NoSnap           string           `koanf:"nosnap,omitempty" yaml:"nosnap,omitempty" json:"nosnap" enum:"allow,drop" doc:"Allow/Drop events if they do not have a snapshot" default:"allow"`
+	SnapBbox         bool             `koanf:"snap_bbox,omitempty" yaml:"snap_bbox,omitempty" json:"snap_bbox" enum:"true,false" doc:"Include bounding box on snapshots" default:"false"`
+	SnapTimestamp    bool             `koanf:"snap_timestamp,omitempty" yaml:"snap_timestamp,omitempty" json:"snap_timestamp" enum:"true,false" doc:"Include timestamp on snapshots" default:"false"`
+	SnapCrop         bool             `koanf:"snap_crop,omitempty" yaml:"snap_crop,omitempty" json:"snap_crop" enum:"true,false" doc:"Crop snapshots" default:"false"`
+	SnapHiRes        bool             `koanf:"snap_hires" yaml:"snap_hires,omitempty" json:"snap_hires,omitempty" enum:"true,false" doc:"Collect snapshot from camera recording stream" default:"false"`
+	MaxSnapRetry     int              `koanf:"max_snap_retry,omitempty" yaml:"max_snap_retry,omitempty" json:"max_snap_retry" doc:"Maximum number of retry attempts when snapshot is not ready yet" default:"10"`
+	NotifyOnce       bool             `koanf:"notify_once,omitempty" yaml:"notify_once,omitempty" json:"notify_once" enum:"true,false" doc:"Only notify once per event (For app mode: events)" default:"false"`
+	NotifyDetections bool             `koanf:"notify_detections,omitempty" yaml:"notify_detections,omitempty" json:"notify_detections" enum:"true,false" doc:"Enable notifications on detection (For app mode: reviews)" default:"false"`
+	RecheckDelay     int              `koanf:"recheck_delay" yaml:"recheck_delay,omitempty" json:"recheck_delay,omitempty" default:"0" doc:"Delay before re-checking event details from Frigate"`
+	AudioOnly        string           `koanf:"audio_only" yaml:"audio_only,omitempty" json:"audio_only,omitempty" enum:"allow,drop" doc:"Allow/Drop events that only contain audio detections" default:"allow"`
+	HistoryRetention *int             `koanf:"history_retention" yaml:"history_retention,omitempty" json:"history_retention,omitempty" doc:"Notification history entries kept in the console and history.jsonl (100-5000)" minimum:"100" maximum:"5000" default:"100"`
+	LedgerRetention  *int             `koanf:"ledger_retention" yaml:"ledger_retention,omitempty" json:"ledger_retention,omitempty" doc:"Delivery ledger entries kept in the console and history.jsonl, suppressions included (100-20000); unset falls back to history_retention, then 2000" minimum:"100" maximum:"20000" default:"2000"`
+	StatsDigest      StatsDigest      `koanf:"stats_digest" yaml:"stats_digest,omitempty" json:"stats_digest,omitempty" doc:"Daily/weekly notification statistics digest"`
+	DisconnectAlerts DisconnectAlerts `koanf:"disconnect_alerts" yaml:"disconnect_alerts,omitempty" json:"disconnect_alerts,omitempty" doc:"Alerts when Frigate, MQTT or a camera disconnects (and recovers)"`
+	GenAI            GenAIConfig      `koanf:"genai" yaml:"genai,omitempty" json:"genai,omitempty" doc:"GenAI feature settings"`
+	ThreatPriority   ThreatPriority   `koanf:"threat_priority" yaml:"threat_priority,omitempty" json:"threat_priority,omitempty" doc:"Per-threat-level notification priority per provider"`
+	Proxy            Proxy            `koanf:"proxy" yaml:"proxy,omitempty" json:"proxy,omitempty" doc:"Outbound proxy for notification delivery"`
 	// UpdateCheckEnabled gates the periodic GitHub releases check that
 	// powers the console update banner. Pointer: unset means on. The
 	// check only reads the public releases feed (no user data) and
@@ -331,6 +336,15 @@ type General struct {
 	// unset means off. When the console password is on, /metrics
 	// requires it too.
 	MetricsEnabled *bool `koanf:"metrics_enabled" yaml:"metrics_enabled,omitempty" json:"metrics_enabled,omitempty" doc:"Expose Prometheus metrics at /metrics; unset means off" default:"false"`
+}
+
+// NotifyLanguage reports the effective backend notification language
+// ("zh" unless explicitly "en").
+func (g General) NotifyLanguage() string {
+	if g.Language == "en" {
+		return "en"
+	}
+	return "zh"
 }
 
 // UpdateCheckOn reports whether the release check may run.

@@ -68,7 +68,17 @@ type HistoryEntry struct {
 	// Result is the console filter category (sent/failed/muted/filtered).
 	// Entries recorded before v0.2.0 lack it; ResultOf derives it then.
 	Result string `json:"result,omitempty"`
-	Detail string `json:"detail,omitempty"`
+	// Detail is the legacy human text (Chinese), kept for exports and
+	// older clients. DetailCode/DetailArgs are the structured form the
+	// console renders in the UI language; TitleCode/TitleArgs do the
+	// same for backend-generated titles (GenAITitle stays the sent /
+	// legacy text). All additive: older lines lack them and the console
+	// maps the known legacy Chinese strings for display instead.
+	Detail     string            `json:"detail,omitempty"`
+	DetailCode string            `json:"detail_code,omitempty"`
+	DetailArgs map[string]string `json:"detail_args,omitempty"`
+	TitleCode  string            `json:"title_code,omitempty"`
+	TitleArgs  map[string]string `json:"title_args,omitempty"`
 
 	// Ledger fields (v0.3.0 WS-A), all additive: pre-ledger lines lack
 	// them and load unchanged, with kind/decision derived on read.
@@ -391,6 +401,15 @@ func RecordHistory(event models.Event, providers []string, isGenAIUpdate bool, i
 	}
 	entry.Result = resultForDecision(entry.Decision, entry.ReasonCode)
 	entry.Detail = detail
+	switch {
+	case isTest:
+		entry.DetailCode = "test"
+	case isGenAIUpdate:
+		entry.DetailCode = "genai_update"
+	default:
+		entry.DetailCode = "providers"
+	}
+	entry.DetailArgs = map[string]string{"providers": strings.Join(providers, ", ")}
 	return prependHistory(entry)
 }
 
@@ -418,6 +437,10 @@ func recordDispatch(entry HistoryEntry, deliveries []Delivery) string {
 	if entry.Detail == "" {
 		entry.Detail = strings.Join(providers, ", ")
 	}
+	if entry.DetailCode == "" {
+		entry.DetailCode = "providers"
+		entry.DetailArgs = map[string]string{"providers": strings.Join(providers, ", ")}
+	}
 	return prependHistory(entry)
 }
 
@@ -430,6 +453,10 @@ func recordSuppressedEntry(entry HistoryEntry, reason string, args map[string]st
 	entry.OK = false
 	entry.Result = resultForDecision(DecisionSuppressed, reason)
 	entry.Detail = detail
+	if entry.DetailCode == "" {
+		entry.DetailCode = "reason"
+		entry.DetailArgs = mergeArgs(args, map[string]string{"reason_code": reason})
+	}
 	return prependHistory(entry)
 }
 
@@ -457,20 +484,25 @@ func heldEntry(event models.Event, providers []string, phase string) HistoryEntr
 	entry.OK = len(providers) > 0
 	entry.Kind = KindHeld
 	entry.Decision = DecisionSent
+	entry.DetailArgs = map[string]string{"providers": strings.Join(providers, ", ")}
 	switch phase {
 	case "held":
 		entry.Held = true
 		entry.Decision = DecisionHeld
 		entry.Detail = detail + "等待 GenAI 生成后发送"
+		entry.DetailCode = "genai_held"
 	case "released":
 		entry.Detail = detail + "GenAI 生成后发送"
+		entry.DetailCode = "genai_released"
 	case "timeout":
 		entry.Detail = detail + "GenAI 等待超时，已直接发送"
+		entry.DetailCode = "genai_timeout"
 	case "dropped":
 		entry.OK = false
 		entry.Decision = DecisionSuppressed
 		entry.ReasonCode = ReasonChannelSwitchOff
 		entry.Detail = detail + "GenAI 等待后未发送（开关/静默/渠道已关闭）"
+		entry.DetailCode = "genai_dropped"
 	}
 	entry.Result = resultForDecision(entry.Decision, entry.ReasonCode)
 	return entry
@@ -540,6 +572,8 @@ func RecordEscalationHistory(event models.Event, providers []string) string {
 	}
 	entry.Result = resultForDecision(entry.Decision, entry.ReasonCode)
 	entry.Detail = detail
+	entry.DetailCode = "genai_escalation"
+	entry.DetailArgs = map[string]string{"providers": strings.Join(providers, ", ")}
 	return prependHistory(entry)
 }
 
@@ -551,6 +585,13 @@ func RecordScheduledSummary(event models.Event, providers []string, label string
 }
 
 func recordSummaryEntry(event models.Event, providers []string, label, reason string, args map[string]string) string {
+	return recordSummaryEntryCoded(event, providers, label, reason, args, "", nil, "", nil)
+}
+
+// recordSummaryEntryCoded additionally records the structured label
+// (detail_code "summary" + label_code/window/frequency/digest_source
+// args) and title code so the console renders both in the UI language.
+func recordSummaryEntryCoded(event models.Event, providers []string, label, reason string, args map[string]string, labelCode string, labelArgs map[string]string, titleCode string, titleArgs map[string]string) string {
 	detail := strings.Join(providers, ", ")
 	if detail != "" {
 		detail += " · "
@@ -573,6 +614,24 @@ func recordSummaryEntry(event models.Event, providers []string, label, reason st
 	entry.ReasonArgs = args
 	entry.Result = resultForDecision(entry.Decision, entry.ReasonCode)
 	entry.Detail = detail
+	if labelCode != "" {
+		entry.DetailCode = "summary"
+		entry.DetailArgs = mergeArgs(labelArgs, map[string]string{
+			"providers":  strings.Join(providers, ", "),
+			"label_code": labelCode,
+		})
+		if src := args["digest_source"]; src != "" {
+			entry.DetailArgs["digest_source"] = src
+		}
+		if reason != "" {
+			entry.DetailArgs["drop_reason"] = reason
+		}
+		if until := args["muted_until"]; until != "" {
+			entry.DetailArgs["muted_until"] = until
+		}
+	}
+	entry.TitleCode = titleCode
+	entry.TitleArgs = titleArgs
 	return prependHistory(entry)
 }
 
@@ -583,6 +642,10 @@ func RecordSystemAlert(event models.Event, providers []string, label string) str
 }
 
 func recordSystemEntry(event models.Event, providers []string, label, reason string) string {
+	return recordSystemEntryCoded(event, providers, label, reason, "", nil, "", nil)
+}
+
+func recordSystemEntryCoded(event models.Event, providers []string, label, reason string, labelCode string, labelArgs map[string]string, titleCode string, titleArgs map[string]string) string {
 	detail := strings.Join(providers, ", ")
 	if detail != "" {
 		detail += " · "
@@ -606,6 +669,18 @@ func recordSystemEntry(event models.Event, providers []string, label, reason str
 	}
 	entry.Result = resultForDecision(entry.Decision, entry.ReasonCode)
 	entry.Detail = detail
+	if labelCode != "" {
+		entry.DetailCode = "system"
+		entry.DetailArgs = mergeArgs(labelArgs, map[string]string{
+			"providers":  strings.Join(providers, ", "),
+			"label_code": labelCode,
+		})
+		if reason != "" {
+			entry.DetailArgs["drop_reason"] = reason
+		}
+	}
+	entry.TitleCode = titleCode
+	entry.TitleArgs = titleArgs
 	return prependHistory(entry)
 }
 
@@ -822,4 +897,56 @@ func QueryHistory(q HistoryQuery) HistoryPage {
 		page.Reasons = []string{}
 	}
 	return page
+}
+
+// cameraLabelLang renders the stored all-cameras sentinel in lang;
+// real camera names are user data and pass through.
+// topCountsLang is topCounts with the all-cameras sentinel rendered
+// in lang (stored camera names pass through).
+func topCountsLang(m map[string]int, n int, lang string) []string {
+	out := topCounts(m, n)
+	for i, c := range out {
+		if strings.HasPrefix(c, "全部相机 ") {
+			out[i] = cameraLabelLang("全部相机", lang) + strings.TrimPrefix(c, "全部相机")
+		}
+	}
+	return out
+}
+
+func cameraLabelLang(camera, lang string) string {
+	if camera == "全部相机" {
+		return pick(lang, "全部相机", "All cameras")
+	}
+	return camera
+}
+
+// detailTextLang renders an entry's detail in lang from its structured
+// code when present (used by the statistics digest's recent-failure
+// lines); legacy entries fall back to the stored text.
+func detailTextLang(e HistoryEntry, lang string) string {
+	switch e.DetailCode {
+	case "reason":
+		return reasonLabelLang(e.DetailArgs["reason_code"], lang)
+	case "genai_held":
+		return pick(lang, "等待 GenAI 生成后发送", "Held for GenAI, then sent")
+	case "genai_released":
+		return pick(lang, "GenAI 生成后发送", "Sent after GenAI")
+	case "genai_timeout":
+		return pick(lang, "GenAI 等待超时，已直接发送", "GenAI wait timed out; sent as-is")
+	case "genai_dropped":
+		return pick(lang, "GenAI 等待后未发送", "Not sent after GenAI wait")
+	case "genai_escalation":
+		return pick(lang, "GenAI 升级提醒", "GenAI escalation")
+	case "genai_update":
+		return pick(lang, "GenAI 更新", "GenAI update")
+	case "test":
+		return pick(lang, "测试通知", "Test notification")
+	case "ack_cancelled":
+		return pick(lang, "已确认，等待中的通知已取消", "Acknowledged; held notification cancelled")
+	default:
+		if e.Detail != "" {
+			return e.Detail
+		}
+		return strings.Join(e.Providers, ", ")
+	}
 }

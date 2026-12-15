@@ -308,8 +308,8 @@ func TestChangeListeners(t *testing.T) {
 	if _, err := CreateSwitch("X", "x", Target{Kind: TargetAll}); err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 2 || got[0] != "0:global:MQTT" || got[1] != "1:x:控制台" {
-		t.Fatalf("listener calls = %v, want [0:global:MQTT 1:x:控制台]", got)
+	if len(got) != 2 || got[0] != "0:global:MQTT" || got[1] != "1:x:console" {
+		t.Fatalf("listener calls = %v, want [0:global:MQTT 1:x:console]", got)
 	}
 }
 
@@ -475,5 +475,26 @@ func TestHomeKitHiddenOldFileCompat(t *testing.T) {
 		if sw.HomeKitHidden {
 			t.Fatalf("switch %q from an old file reads hidden, want visible", sw.Slug)
 		}
+	}
+}
+
+// Legacy Chinese command sources normalise to language-neutral codes
+// on read/write, so stored switches.json needs no migration.
+func TestNormalizeSourceLegacy(t *testing.T) {
+	cases := map[string]string{
+		"控制台": "console", "场景": "scene", "定时计划": "schedule",
+		"模拟 MQTT": "simulated_mqtt", "console": "console",
+		"MQTT": "MQTT", "HomeKit": "HomeKit", "whatever": "API",
+	}
+	for in, want := range cases {
+		if got := NormalizeSource(in); got != want {
+			t.Errorf("NormalizeSource(%q) = %q, want %q", in, got, want)
+		}
+	}
+	if got := normalizeStoredSource(""); got != "" {
+		t.Errorf("empty stored source = %q, want empty", got)
+	}
+	if got := normalizeStoredSource("控制台"); got != "console" {
+		t.Errorf("stored legacy source = %q, want console", got)
 	}
 }

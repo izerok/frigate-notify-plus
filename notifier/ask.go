@@ -318,7 +318,7 @@ func askFactsTextZH(f AskFacts) string {
 		fmt.Fprintf(&b, "相机排行：%s。", strings.Join(cams, " · "))
 	}
 	df := DigestFacts{ByThreat: f.ByThreat}
-	if threat := df.threatText(); threat != "" {
+	if threat := df.threatText("zh"); threat != "" {
 		fmt.Fprintf(&b, "威胁分布：%s。", threat)
 	}
 	fmt.Fprintf(&b, "已确认 %d 条；渠道失败 %d 次；反馈有用 %d、误报 %d。",
@@ -337,7 +337,7 @@ func askFactsTextEN(f AskFacts) string {
 	if len(f.TopReasons) > 0 {
 		var parts []string
 		for _, rc := range f.TopReasons {
-			parts = append(parts, fmt.Sprintf("%s %d", rc.Reason, rc.Count))
+			parts = append(parts, fmt.Sprintf("%s %d", reasonLabelLang(rc.Reason, "en"), rc.Count))
 		}
 		fmt.Fprintf(&b, " Top not-sent reasons: %s.", strings.Join(parts, ", "))
 	}
