@@ -34,7 +34,7 @@ func TestVersionCheckCacheAndThrottle(t *testing.T) {
 	}
 	t.Cleanup(func() { updateFetch, updateNow = oldFetch, oldNow; ResetUpdateCheckForTest() })
 
-	out, err := GetVersionCheck(context.Background(), &struct{}{})
+	out, err := GetVersionCheck(context.Background(), &VersionCheckInput{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,7 +42,7 @@ func TestVersionCheckCacheAndThrottle(t *testing.T) {
 		t.Fatalf("check = %+v", out.Body)
 	}
 	// Second call inside the TTL is served from cache.
-	if _, err := GetVersionCheck(context.Background(), &struct{}{}); err != nil {
+	if _, err := GetVersionCheck(context.Background(), &VersionCheckInput{}); err != nil {
 		t.Fatal(err)
 	}
 	if calls != 1 {
@@ -50,7 +50,7 @@ func TestVersionCheckCacheAndThrottle(t *testing.T) {
 	}
 	// After the TTL it refreshes.
 	now = now.Add(updateCheckTTL + time.Minute)
-	if _, err := GetVersionCheck(context.Background(), &struct{}{}); err != nil {
+	if _, err := GetVersionCheck(context.Background(), &VersionCheckInput{}); err != nil {
 		t.Fatal(err)
 	}
 	if calls != 2 {
@@ -71,7 +71,7 @@ func TestVersionCheckFailureSilentAndDisabled(t *testing.T) {
 	t.Cleanup(func() { updateFetch, updateNow = oldFetch, oldNow; ResetUpdateCheckForTest() })
 
 	withGeneral(t, models.General{})
-	out, err := GetVersionCheck(context.Background(), &struct{}{})
+	out, err := GetVersionCheck(context.Background(), &VersionCheckInput{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +79,7 @@ func TestVersionCheckFailureSilentAndDisabled(t *testing.T) {
 		t.Fatalf("failed check must be silent: %+v", out.Body)
 	}
 	// Retry throttle: immediate second call does not refetch.
-	if _, err := GetVersionCheck(context.Background(), &struct{}{}); err != nil {
+	if _, err := GetVersionCheck(context.Background(), &VersionCheckInput{}); err != nil {
 		t.Fatal(err)
 	}
 	if calls != 1 {
@@ -90,7 +90,7 @@ func TestVersionCheckFailureSilentAndDisabled(t *testing.T) {
 	ResetUpdateCheckForTest()
 	off := false
 	withGeneral(t, models.General{UpdateCheckEnabled: &off})
-	out, err = GetVersionCheck(context.Background(), &struct{}{})
+	out, err = GetVersionCheck(context.Background(), &VersionCheckInput{})
 	if err != nil {
 		t.Fatal(err)
 	}

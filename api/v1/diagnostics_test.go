@@ -1,0 +1,70 @@
+package apiv1
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/izerok/frigate-notify-plus/config"
+)
+
+func TestRedactLogLine(t *testing.T) {
+	cases := []struct{ in, mustNotContain, mustContain string }{
+		{`POST https://api.telegram.org/bot123456:AAEsecret/sendMessage 401`,
+			"AAEsecret", "botREDACTED"},
+		{`{"level":"info","token":"abc123secret","msg":"x"}`,
+			"abc123secret", "REDACTED"},
+		{`device_key=KEYKEYKEY failed`, "KEYKEYKEY", "REDACTED"},
+		{`password: hunter2hunter`, "hunter2hunter", "REDACTED"},
+		{`plain line about camera front_door`, "", "front_door"},
+	}
+	for _, c := range cases {
+		out := redactLogLine(c.in)
+		if c.mustNotContain != "" && strings.Contains(out, c.mustNotContain) {
+			t.Errorf("redactLogLine(%q) = %q, still contains %q", c.in, out, c.mustNotContain)
+		}
+		if !strings.Contains(out, c.mustContain) {
+			t.Errorf("redactLogLine(%q) = %q, want %q", c.in, out, c.mustContain)
+		}
+	}
+}
+
+func TestDiagnosticsBundleRedacts(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config.yml")
+	if err := os.WriteFile(cfgPath, []byte(
+		"frigate:\n  server: http://192.0.2.10:5000\nalerts:\n  bark:\n    - device_key: BARKSECRETKEY\n"),
+		0o644); err != nil {
+		t.Fatal(err)
+	}
+	logDir := filepath.Join(dir, "logs")
+	if err := os.MkdirAll(logDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(logDir, "frigate-notify.log"),
+		[]byte("{\"msg\":\"started\"}\n{\"msg\":\"token=LOGSECRET failed\"}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	oldDir, oldCfg := config.DataDir, config.ConfigFile
+	config.DataDir, config.ConfigFile = dir, cfgPath
+	defer func() { config.DataDir, config.ConfigFile = oldDir, oldCfg }()
+
+	out, err := GetDiagnostics(context.Background(), &struct{}{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !out.Body.LogExists || len(out.Body.LogLines) != 2 {
+		t.Fatalf("diagnostics log tail wrong: %+v", out.Body)
+	}
+	bundle := diagnosticBundle()
+	for _, secret := range []string{"BARKSECRETKEY", "LOGSECRET"} {
+		if strings.Contains(bundle, secret) {
+			t.Errorf("bundle leaks %q:\n%s", secret, bundle)
+		}
+	}
+	if !strings.Contains(bundle, "192.0.2.10") {
+		t.Errorf("bundle lost non-secret config:\n%s", bundle)
+	}
+}

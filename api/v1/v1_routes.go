@@ -664,6 +664,16 @@ func Registerv1Routes(api huma.API) {
 		DefaultStatus: http.StatusAccepted,
 	}, PostControlsDemo)
 
+	// GET /diagnostics
+	huma.Register(api, huma.Operation{
+		OperationID: "get-diagnostics",
+		Method:      http.MethodGet,
+		Path:        V1_PREFIX + "/diagnostics",
+		Summary:     V1_PREFIX + "/diagnostics",
+		Description: "Logs & diagnostics for bug reports: version, health, data/log paths and the redacted log tail",
+		Tags:        []string{"Status"},
+	}, GetDiagnostics)
+
 	// GET /backups
 	huma.Register(api, huma.Operation{
 		OperationID: "get-backups",
