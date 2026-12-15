@@ -2091,4 +2091,30 @@ print('accessibility markers ok: search keyboard, deep links, clear filters, tes
 PYINNER
 echo "accessibility phase ok"
 
+echo "== round4 W1 phase (34): template execute-validation + wizard/focus markers =="
+# Save validation must Execute against the sample event: an unknown
+# field parses fine but must be rejected, naming the field, disk untouched.
+curl -fsS $API/api/v1/templates > /tmp/tpl-before.json
+code=$(curl -s -o /tmp/tpl-badfield.json -w '%{http_code}' -X PUT -H 'Content-Type: application/json' -d '{"plaintext":"hi {{ .Extra.Nope }}"}' $API/api/v1/templates)
+[ "$code" = "422" ] || { echo "FAIL: unknown-field template PUT -> $code, want 422: $(cat /tmp/tpl-badfield.json)"; exit 1; }
+grep -q 'Nope' /tmp/tpl-badfield.json || { echo "FAIL: 422 body does not name the field: $(cat /tmp/tpl-badfield.json)"; exit 1; }
+curl -fsS $API/api/v1/templates > /tmp/tpl-after.json
+python3 -c "import json; a=json.load(open('/tmp/tpl-before.json')); b=json.load(open('/tmp/tpl-after.json')); assert a['plaintext']==b['plaintext'], 'rejected template changed on disk'"
+# env is accepted by preview/runtime, so save must accept it too; then restore.
+curl -fsS -X PUT -H 'Content-Type: application/json' -d '{"plaintext":"{{ env \"FN_VERIFY_UNSET\" }}hi {{ .Label }}"}' $API/api/v1/templates | grep -q '"status":"ok"' || { echo "FAIL: env template PUT rejected"; exit 1; }
+python3 - <<'PYINNER'
+import json
+d = {k: v for k, v in json.load(open('/tmp/tpl-before.json')).items() if not k.startswith('$')}
+json.dump(d, open('/tmp/tpl-restore.json', 'w'))
+PYINNER
+curl -fsS -X PUT -H 'Content-Type: application/json' --data @/tmp/tpl-restore.json $API/api/v1/templates | grep -q '"status":"ok"'
+# Preview error names the field.
+code=$(curl -s -o /tmp/tpl-render-bad.json -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"name":"plaintext","text":"hi {{ .Extra.Nope }}"}' $API/api/v1/templates/render)
+[ "$code" = "422" ] && grep -q 'Nope' /tmp/tpl-render-bad.json || { echo "FAIL: preview unknown field -> $code: $(cat /tmp/tpl-render-bad.json)"; exit 1; }
+curl -fsS $API/ -o /tmp/ui.html
+for needle in 'wizTestResultHtml' 'wizBackToFix' 'fn-wiz-v1' 'wizRestore' 'snapshotFocus' 'restoreFocus' 'data-fkey' 'focusQuickMute' 'tpl.previewFailedDetail' 'wiz.backToFix' '回去修改' '(Alt+Z)'; do
+  grep -qF -- "$needle" /tmp/ui.html || { echo "FAIL: round4 W1 marker missing: $needle"; exit 1; }
+done
+echo "round4 W1 phase ok"
+
 echo "ALL CHECKS PASSED"

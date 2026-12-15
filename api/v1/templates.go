@@ -6,7 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"text/template"
+	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/izerok/frigate-notify-plus/notifier"
@@ -82,8 +82,10 @@ func readTemplates(src fs.FS) *TemplatesOutput {
 }
 
 // PutTemplates replaces message templates. Every submitted template is
-// parsed before anything is written, so a bad template cannot break
-// notifications. Unknown template names are rejected.
+// parsed AND executed against the sample event (same function set and
+// same path as the preview) before anything is written, so a template
+// with an unknown field cannot be saved and then fail at send time
+// (round 4 W1). Unknown template names are rejected.
 func PutTemplates(ctx context.Context, input *PutTemplatesInput) (*PutTemplatesOutput, error) {
 	log.Trace().
 		Str("uri", V1_PREFIX+"/templates").
@@ -102,14 +104,17 @@ func PutTemplates(ctx context.Context, input *PutTemplatesInput) (*PutTemplatesO
 			errs = append(errs, fmt.Sprintf("unknown template: %s", name))
 			continue
 		}
-		if _, err := template.New(name).Parse(content); err != nil {
-			errs = append(errs, fmt.Sprintf("template %s: %v", name, err))
+		if err := notifier.ValidateTemplate(name, content); err != nil {
+			errs = append(errs, err.Error())
 		}
 	}
 	if len(errs) > 0 {
 		resp.Body.Status = "validation error"
 		resp.Body.Errors = errs
-		return resp, huma.Error422UnprocessableEntity("template validation failed")
+		// The detail (field/line from the template engine) rides in the
+		// error message itself: huma error bodies are what the Web UI
+		// surfaces, and "validation failed" alone left users guessing.
+		return resp, huma.Error422UnprocessableEntity("template validation failed: " + strings.Join(errs, "; "))
 	}
 
 	if err := os.MkdirAll(notifier.TemplateDir, 0755); err != nil {
