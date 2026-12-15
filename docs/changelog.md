@@ -1,5 +1,11 @@
 # Changelog
 
+## [v0.16.0](https://github.com/izerok/frigate-notify-plus/releases/tag/v0.16.0) - Dec 16 2026
+
+「只说一遍」第十一轮：社区学习审计 + 四旅程找茬的排名项落地。诚实链此前已强，这一轮治「说得多、重复说」与假预选：向导节奏卡真预选（不点完成也写冷却 60+上限 30，预选态从已保存配置推导、存量不改写）、总览去重（需要处理 3→1、最近投递 2→0、今日失败 4→2、页高 1313→1219px）、问通知一下直开、过期/未知中性灰不假绿+首载全断单一错误卡、策略页冷却/上限首屏、移动删除弹窗取消在上、切语言关菜单回焦点、行菜单第二下不被吞、Review/Alert 人话、标题位置在前一键模板。零新配置键、存量零迁移。好用仍待真机确认，不宣称完成。
+
+"Say it once" round 11: ranked items from a community-learning audit and a four-journey fault-finding audit. The honesty chain was already strong; this round fixes repetition and fake pre-selection: the wizard pace card truly pre-selects (finishing untouched writes cooldown 60s + cap 30/hour, state derived from saved config, existing values never rewritten), the overview deduplicates (needs-attention 3→1 mentions, last delivery 2→0 outside the list, today's failures 4→2, page 1313→1219px), Ask opens in one tap, unknown/stale is neutral grey and never fake-green with a single error card on a fully-down first load, policy leads with cooldown/cap, mobile delete sheets put Cancel on top, language switching closes the menu and restores focus, row menus stop swallowing the second tap, Review/Alert gets plain words, and the title field gets a location-first preset. Zero new config keys, zero migration. Good-to-use still awaits real-device confirmation; not claimed complete.
+
 ## [v0.15.0](https://github.com/izerok/frigate-notify-plus/releases/tag/v0.15.0) - Dec 16 2026
 
 「诚实」第十轮：两份审计（四旅程、敢长期开着）排名项落地。保存链此前已诚实，这一轮补默认与总览：版本号单一事实源+发版门禁（修 v0.14.0 自报 v0.13.0）、非向导新装防刷屏起步值（存量零迁移）、总览今日失败计入要你处理且口径统一去重、诊断包 2.0 与错误面直达、能力矩阵三路可达、移动策略首屏去芯片墙、问通知折叠、测试按 test_id 报逐渠道真值。零新配置键。好用仍待真机确认，不宣称完成。
