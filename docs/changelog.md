@@ -1,5 +1,11 @@
 # Changelog
 
+## [v0.14.0](https://github.com/izerok/frigate-notify-plus/releases/tag/v0.14.0) - Dec 16 2026
+
+「社区学习落地」第九轮：对照同类通知产品与设计实践的语义审计，落地排名项。总览首屏先答四问、近 24 小时打扰量与最吵相机一眼可见；12 渠道能力矩阵显形、信任说明贴在填密钥的动作旁；测试失败三段式（发生了什么/什么还安全/下一步点哪）。零新配置键、零迁移（账本 summary 新增只读字段 by_camera_sent）。好用仍待真机确认，不宣称完成。
+
+"Community learning" round 9: ranked items from a semantic audit against peer notification products and design practice. The overview answers four questions first, with last-24-hours disturbance and the noisiest camera in view; a 12-channel capability matrix with the trust line beside the key fields; three-part test failures (what happened / what is still safe / next step). Zero new config keys and zero migration (one additive read-only ledger-summary field, by_camera_sent). Good-to-use still awaits real-device confirmation; not claimed complete.
+
 ## [v0.13.0](https://github.com/izerok/frigate-notify-plus/releases/tag/v0.13.0) - Dec 16 2026
 
 「运维与交互」第八轮：两份审计（四旅程真跑、交互态真跑）的排名项逐项修复。控制台里终于能看日志、下载诊断包；恢复备份不再藏在「预演」后面；升级横幅给步骤；移动菜单不再溢出屏外，Alt+Z 撤最新一条。零新配置键、零迁移（新增两个只读诊断接口）。好用仍待真机确认，不宣称完成。
