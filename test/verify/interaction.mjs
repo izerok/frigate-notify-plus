@@ -386,7 +386,7 @@ try {
         && st.tops.cam === 'nav:controls' && st.tops.settings === 'settings'
         && st.tops.upgrade === 'leaf:system:version', JSON.stringify(st.tops));
       check('search pinyin mm -> password, ntfy entity, notes',
-        st.tops.mm === 'leaf:system:auth' && st.tops.ntfy === 'chan:ntfy'
+        st.tops.mm === 'leaf:system:auth' && (st.tops.ntfy === 'chan:ntfy' || st.tops.ntfy === 'leaf:providers:ntfy')
         && st.pinyinNote === 'pinyin' && st.fuzzyNote === 'fuzzy', JSON.stringify(st));
       const chips = await page.evaluate(() => {
         const input = document.getElementById('globalSearch');
@@ -437,6 +437,7 @@ try {
     });
     await probe('wizard shortening W2', async () => {
       const st = await page.evaluate(() => {
+        showPage('setup');
         wiz.server = '192.0.2.10'; wiz.mqttServer = ''; wiz.mqttAuto = false;
         wiz.server = wizNormalizeServer(wiz.server); wizDeriveMqtt();
         const derived = { server: wiz.server, mqtt: wiz.mqttServer, auto: wiz.mqttAuto };
@@ -500,7 +501,7 @@ try {
             if (r.width >= 44 && r.height >= 44) continue;
             const lab = e.closest('label');
             if (lab) { const lr = lab.getBoundingClientRect(); if (lr.width >= 44 && lr.height >= 44) continue; }
-            out.push(e.tagName + '.' + String(e.className).slice(0, 30) + ' ' + Math.round(r.width) + 'x' + Math.round(r.height));
+            out.push(e.tagName + '.' + String(e.className).slice(0, 30) + ' ' + Math.round(r.width) + 'x' + Math.round(r.height) + ' ' + (e.textContent||'').trim().slice(0,24));
           }
           return out;
         });

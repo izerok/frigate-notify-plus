@@ -2310,6 +2310,11 @@ input[type=checkbox]{ border:1px solid var(--fn-text-faint); }
   /* text links that act as actions */
   .dash-sync a,.ctrl-link-act{ display:inline-flex; align-items:center; min-height:44px; }
   .search-suggest .chip{ min-height:44px; }
+  #page-dashboard a.muted{ min-width:44px; display:inline-flex; align-items:center; justify-content:center; }
+  summary{ min-width:44px; }
+  .toc-chip{ min-height:44px; }
+  .topic-copy{ min-height:44px; min-width:44px; }
+  .note-fold>summary{ min-height:44px; }
 }
 </style>
 </head>
@@ -5571,9 +5576,9 @@ function renderSwitchList(){
   const list = document.getElementById('ctrlSwitchList');
   if(!list) return;
   if(!controlsCache){ setHtml(list, loadErrs.controls ? errorHtml(loadErrs.controls, 'loadControls()') : skeletonHtml(6, 96)); }
-  else if(!controlsCache.length){ list.removeAttribute('aria-busy'); list.innerHTML = '<div class="empty-teach"><span class="muted">'+esc(t('empty.switches'))+'</span>'
+  else if(!controlsCache.length){ ctrlListDone(list,true); list.innerHTML = '<div class="empty-teach"><span class="muted">'+esc(t('empty.switches'))+'</span>'
     + '<button type="button" class="btn primary" onclick="ctrlNewSwitchOpen()">'+esc(t('empty.newSwitch'))+'</button></div>'; }
-  else { list.__fnHtml = null; list.removeAttribute('aria-busy'); list.innerHTML = controlsCache.map(sw=>switchRowHtml(sw, false)).join(''); }
+  else { list.__fnHtml = null; ctrlListDone(list,false); list.innerHTML = controlsCache.map(sw=>switchRowHtml(sw, false)).join(''); }
 }
 // Day order in the editor is Mon..Sun; rule days use Go numbering
 // (0=Sunday .. 6=Saturday).
@@ -5664,13 +5669,22 @@ function sceneRowHtml(sc){
     + '</div></details></div>';
 }
 let sceneMembersSig = '';
+function ctrlListDone(list, empty){
+  // Skeleton min-height holds layout while loading (CLS budget). When the
+  // list is populated keep that reservation so nothing below shifts; when
+  // empty collapse to content height instead of a blank card.
+  if(empty){ list.style.minHeight=''; list.removeAttribute('aria-busy'); return; }
+  const reserved = getComputedStyle(list).minHeight;
+  list.removeAttribute('aria-busy');
+  if(reserved && reserved!=='0px') list.style.minHeight = reserved;
+}
 function renderScenes(){
   const list = document.getElementById('ctrlSceneList');
   if(list){
     if(!scenesCache) setHtml(list, loadErrs.scenes ? errorHtml(loadErrs.scenes, 'loadControls()') : skeletonHtml(3, 62));
-    else if(!scenesCache.length){ list.removeAttribute('aria-busy'); list.innerHTML = '<div class="empty-teach"><span class="muted">'+esc(t('empty.scene'))+'</span>'
+    else if(!scenesCache.length){ ctrlListDone(list,true); list.innerHTML = '<div class="empty-teach"><span class="muted">'+esc(t('empty.scene'))+'</span>'
       + '<button type="button" class="btn primary" onclick="ctrlSceneNewAway()">'+esc(t('empty.newSceneAway'))+'</button></div>'; }
-    else { list.__fnHtml = null; list.removeAttribute('aria-busy'); list.innerHTML = scenesCache.map(sceneRowHtml).join(''); }
+    else { list.__fnHtml = null; ctrlListDone(list,false); list.innerHTML = scenesCache.map(sceneRowHtml).join(''); }
   }
   // Member checklist: rebuild only when the switch set changes, so the
   // 5s poll never resets ticks the user is making.
@@ -5835,9 +5849,9 @@ function renderSensors(){
   const list = document.getElementById('ctrlSensorList');
   if(list){
     if(!sensorsCache) setHtml(list, loadErrs.sensors ? errorHtml(loadErrs.sensors, 'loadControls()') : skeletonHtml(3, 62));
-    else if(!sensorsCache.length){ list.removeAttribute('aria-busy'); list.innerHTML = '<div class="empty-teach"><span class="muted">'+esc(t('empty.sensors'))+'</span>'
+    else if(!sensorsCache.length){ ctrlListDone(list,true); list.innerHTML = '<div class="empty-teach"><span class="muted">'+esc(t('empty.sensors'))+'</span>'
       + '<button type="button" class="btn" onclick="if(cfgGo(\'frigate\')!==false)showPage(\'config\')">'+esc(t('empty.checkFrigate'))+'</button></div>'; }
-    else { list.__fnHtml = null; list.removeAttribute('aria-busy'); list.innerHTML = sensorsCache.map(sensorRowHtml).join(''); }
+    else { list.__fnHtml = null; ctrlListDone(list,false); list.innerHTML = sensorsCache.map(sensorRowHtml).join(''); }
   }
   const inp = document.getElementById('ctrlSensorReset');
   if(inp && sensorResetCache!=null && document.activeElement!==inp) inp.value = sensorResetCache;
