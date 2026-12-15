@@ -2175,4 +2175,48 @@ print('round5 learning markers + terminology ok')
 PYEOF
 echo "round5 learning phase ok"
 
+
+echo "== round6 W1 phase (39): trust & error recovery =="
+curl -fsS $API/ -o /tmp/ui.html
+for needle in 'putConfig' 'base_version' 'cfgVersion' 'chanState' 'providerErrInfo' 'toastErr' 'valMsg' 'dash.needChannelFailRecent' 'dash.chanRecovered' 'err.nextRetryEdit' 'err.provAuth' 'val.range' 'sys.loginNetwork' 'focusChannelField' 'X-Config-Version' 'keepEdits'; do
+  grep -qF -- "$needle" /tmp/ui.html || { echo "FAIL: round6 W1 marker missing: $needle"; exit 1; }
+done
+python3 - <<'PYEOF'
+import json, re
+ui = open('/tmp/ui.html', encoding='utf-8').read()
+line = [l for l in ui.splitlines() if l.startswith('const I18N = ')][0]
+d = json.loads(line[len('const I18N = '):].rstrip(';'))
+for m in re.finditer(r'Object\.assign\(I18N\.(zh|en), (\{.*?\})\);', ui):
+    d[m.group(1)].update(json.loads(m.group(2)))
+assert set(d['zh']) == set(d['en']), 'i18n parity (incl. assign blocks) broken'
+# No bare catch->toast(errText) left: every error toast carries a next step.
+assert not re.search(r"toast\((?:t\('[^']+'\)\s*\+\s*)?errText\(e\)(?:\s*,\s*\{kind:'err'\})?\)", ui), 'bare error toast remains'
+# Channel health is recent-window, not cumulative-failed.
+assert "chanState(prov)==='bad'" in ui and 'prov.failed||0)>0 || prov.last_error' not in ui
+# Field errors show the mapped sentence, raw only in the title.
+assert 'div.textContent = valMsg(err)' in ui
+print('round6 W1 markers + parity ok')
+PYEOF
+# Version token: GET hands one out, a stale-base save is a 409 that
+# changes nothing, a matching-base save succeeds synchronously.
+curl -fsS $API/api/v1/config > /tmp/config-got.json
+python3 - <<'PYEOF'
+import json
+d = json.load(open('/tmp/config-got.json'))
+assert d.get('version'), 'GET /config carries no version token'
+json.dump({'config': d['config'], 'base_version': 'stale-token'}, open('/tmp/config-stale.json', 'w'))
+json.dump({'config': d['config'], 'base_version': d['version']}, open('/tmp/config-fresh.json', 'w'))
+open('/tmp/config-title.txt', 'w').write(d['config']['alerts']['general'].get('title', ''))
+PYEOF
+code=$(curl -s -o /tmp/config-stale-resp.json -w '%{http_code}' -X PUT -H 'Content-Type: application/json' --data @/tmp/config-stale.json $API/api/v1/config)
+[ "$code" = "409" ] || { echo "FAIL: stale-base PUT -> $code, want 409"; cat /tmp/config-stale-resp.json; exit 1; }
+curl -fsS -X PUT -H 'Content-Type: application/json' --data @/tmp/config-fresh.json $API/api/v1/config | grep -q '"version"'
+curl -fsS $API/api/v1/config | python3 -c "import json,sys; d=json.load(sys.stdin); assert d['config']['alerts']['general'].get('title','')==open('/tmp/config-title.txt').read(); assert d.get('version'); print('config version token + 409 ok')"
+# YAML carries the token in a header; a stale one is refused too.
+curl -fsS -D /tmp/yaml-hdr.txt $API/api/v1/config/yaml -o /tmp/config.yml
+grep -qi '^X-Config-Version:' /tmp/yaml-hdr.txt || { echo "FAIL: YAML GET has no X-Config-Version"; exit 1; }
+code=$(curl -s -o /dev/null -w '%{http_code}' -X PUT -H 'Content-Type: text/yaml' -H 'X-Config-Version: stale-token' --data-binary @/tmp/config.yml $API/api/v1/config/yaml)
+[ "$code" = "409" ] || { echo "FAIL: stale YAML PUT -> $code, want 409"; exit 1; }
+echo "round6 W1 phase ok"
+
 echo "ALL CHECKS PASSED"

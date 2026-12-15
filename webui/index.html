@@ -2956,12 +2956,14 @@ a.sb-item{box-sizing:border-box}
 <div id="loginOverlay" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="loginTitle" hidden>
   <div class="modal-card" style="max-width:380px">
     <div class="modal-head"><h2 id="loginTitle" data-i18n="sys.loginTitle">需要密码</h2></div>
+    <div class="modal-body">
     <p class="muted" data-i18n="sys.loginDesc">这个控制台已启用密码保护。</p>
     <div class="field"><label for="loginPw" data-i18n="sys.loginPw">密码</label>
       <input type="password" id="loginPw" autocomplete="current-password" onkeydown="if(event.key==='Enter')doLogin()"></div>
     <p class="muted" id="loginError" role="alert"></p>
     <div class="row" style="justify-content:flex-end;margin-top:12px">
       <button type="button" class="btn primary" onclick="doLogin()"><span data-i18n="sys.loginBtn">登录</span></button>
+    </div>
     </div>
   </div>
 </div>
@@ -3036,6 +3038,9 @@ Object.assign(I18N.en, {"nav.mainNav":"Main navigation","a11y.skipQuick":"Skip t
 /* R5 learning i18n additions (zh/en parity) */
 Object.assign(I18N.zh, {"cfg.modeReviewsShort":"仅提醒","cfg.modeEventsShort":"每次检测都提醒","dash.statSuppressedHint":"按规则没发的，点看原因","dash.statChannelsHint":"分母是已启用渠道"});
 Object.assign(I18N.en, {"cfg.modeReviewsShort":"reviews only","cfg.modeEventsShort":"every detection","dash.statSuppressedHint":"held back by your rules — tap for reasons","dash.statChannelsHint":"of enabled channels"});
+/* R6 W1 trust & error recovery i18n additions (zh/en parity) */
+Object.assign(I18N.zh, {"err.nextRetryEdit": "下一步：检查连接后点「重试保存」；你的修改还留在这页，没有丢失。", "err.nextFixField": "下一步：按字段下的提示改好，再重新保存；你的修改还留在这页，没有丢失。", "err.dataKept": "你的修改还留在这页，没有丢失。", "err.dataUnchanged": "当前配置没有被改动。", "err.retrySave": "重试保存", "err.goFix": "去修改", "err.saveWriteFailed": "配置没能写入磁盘（磁盘满或只读？），这次保存没有生效", "err.nextSaveWrite": "下一步：检查数据目录的磁盘空间与写权限，再重试保存；你的修改还留在这页，没有丢失。", "err.hintConflict": "下一步：选择继续编辑这页的修改、仍然保存覆盖最新配置，或重新加载最新配置。", "err.provAuth": "对方拒绝了密钥（401/403）：密钥可能填错或已失效", "err.nextProvAuth": "下一步：核对该渠道的密钥（token），改好后再发送测试。", "err.provNotFound": "对方找不到目标（404）：群组或设备 ID 可能填错", "err.nextProvNotFound": "下一步：核对群组/设备 ID（如 chatid），改好后再发送测试。", "err.provRate": "对方限流了（429）：发送太频繁", "err.nextProvRate": "下一步：等一会儿再重试；若经常出现，加大冷却时间。", "err.provServer": "对方服务出错（5xx），不是你的配置问题", "err.nextProvServer": "下一步：稍后重试；持续失败时查看对方服务状态。", "err.nextProvNetwork": "下一步：检查该渠道的服务器地址、代理与网络，再发送测试。", "err.provUnknown": "发送失败（对方返回了未识别的错误）", "err.nextProvGeneric": "下一步：核对该渠道的地址与密钥后重试；原始错误可在账本中查看。", "dash.needChannelFailRecent": "{name} 最近一次投递失败（{time}，本次运行共失败 {n} 次）{err}", "dash.chanRecovered": "上次失败 {time}，其后已恢复正常（本次运行共失败 {n} 次）", "sys.loginNetwork": "连不上后端，无法登录——先确认服务在运行，再重试。", "sys.reloginKeptEdits": "你未保存的修改还在页面上，没有被刷新冲掉。", "val.range": "须在 {a} 到 {b} 之间", "val.nonNegative": "不能为负数", "val.required": "这一项不能为空", "val.unknownProvider": "未知渠道「{name}」，请选择已有渠道", "val.indexRange": "指向的渠道配置不存在（序号超出范围），请重新选择", "val.genaiRequired": "需要先开启 GenAI 才能启用这一项", "val.choice": "只能填 {opts}", "val.neverMatch": "下限高于上限，这条规则永远不会命中：请调低下限或调高上限", "val.invalid": "这一项填写有误，请检查后重试", "val.quietTime": "时间格式须为 00:00（时:分）", "val.noFrigateServer": "还没有填 Frigate 服务器地址", "val.publicUrl": "公网地址须以 http:// 或 https:// 开头", "val.frigateAuth": "Frigate 用户名和密码须同时填写", "val.mqttServer": "还没有填 MQTT 服务器地址", "val.mqttPassword": "填了 MQTT 用户名，还须填密码", "val.onePolling": "事件来源只能选一种：Frigate Web API 或 MQTT，不要同时开启", "val.mqttMode": "MQTT 模式只能填 events 或 reviews", "val.reviewsVersion": "reviews 模式需要 Frigate 0.14 或更高版本；请改用 events 模式或升级 Frigate", "val.invalidPort": "端口号无效", "val.cannotReach": "连不上 Frigate 服务器，请检查地址与网络", "val.topicPrefix": "主题前缀不能含 + / # 通配符、空格或首尾的 /", "val.proxyBypass": "不走代理的条目须是主机名、域名后缀、CIDR 或 localhost，不能带协议头或空格", "val.cooldownNegative": "冷却时间不能为负数", "val.hourlyCap": "每小时上限不能为负数（0 = 不限）"});
+Object.assign(I18N.en, {"err.nextRetryEdit": "Next: check the connection and tap \"Retry save\" — your edits are still on this page, nothing is lost.", "err.nextFixField": "Next: fix the fields marked below, then save again — your edits are still on this page, nothing is lost.", "err.dataKept": "Your edits are still on this page — nothing is lost.", "err.dataUnchanged": "The current config was not changed.", "err.retrySave": "Retry save", "err.goFix": "Fix it", "err.saveWriteFailed": "The config could not be written to disk (full or read-only?) — this save did not take effect", "err.nextSaveWrite": "Next: check free space and write permission on the data directory, then retry — your edits are still on this page, nothing is lost.", "err.hintConflict": "Next: keep editing this page, overwrite with this page's edits, or reload the latest config.", "err.provAuth": "The service rejected the key (401/403): it may be wrong or revoked", "err.nextProvAuth": "Next: re-check this channel's key (token), fix it, then send a test again.", "err.provNotFound": "The service could not find the target (404 / chat not found): the group or device ID may be wrong", "err.nextProvNotFound": "Next: check the group/device ID (e.g. chatid), fix it, then send a test again.", "err.provRate": "Rate limited by the service (429): sending too often", "err.nextProvRate": "Next: wait a bit and retry; if it keeps happening, raise the cooldown.", "err.provServer": "The other service returned an error (5xx) — not your config", "err.nextProvServer": "Next: retry later; if it persists, check that service's status.", "err.nextProvNetwork": "Next: check this channel's server address, proxy and network, then send a test again.", "err.provUnknown": "Send failed (unrecognised error from the service)", "err.nextProvGeneric": "Next: check this channel's address and key, then retry; the raw error is in the ledger.", "dash.needChannelFailRecent": "{name}: last delivery failed ({time}; {n} failures this run){err}", "dash.chanRecovered": "Last failure {time}; sending normally since ({n} failures this run)", "sys.loginNetwork": "Cannot reach the backend to log in — check the service is running, then retry.", "sys.reloginKeptEdits": "Your unsaved edits are still on the page — the refresh did not overwrite them.", "val.range": "Must be between {a} and {b}", "val.nonNegative": "Must not be negative", "val.required": "This must not be empty", "val.unknownProvider": "Unknown channel \"{name}\" — pick an existing channel", "val.indexRange": "The channel config it points to does not exist (index out of range) — pick again", "val.genaiRequired": "Turn GenAI on first to enable this", "val.choice": "Must be one of: {opts}", "val.neverMatch": "The lower bound is above the upper bound, so this rule can never match — lower the minimum or raise the maximum", "val.invalid": "This value is not valid — check it and try again", "val.quietTime": "Time must look like 00:00 (HH:MM)", "val.noFrigateServer": "No Frigate server address yet", "val.publicUrl": "Public URL must start with http:// or https://", "val.frigateAuth": "Frigate username and password must both be set", "val.mqttServer": "No MQTT server address yet", "val.mqttPassword": "MQTT username is set but the password is missing", "val.onePolling": "Pick one event source only: Frigate Web API or MQTT, not both", "val.mqttMode": "MQTT mode must be \"events\" or \"reviews\"", "val.reviewsVersion": "\"reviews\" mode needs Frigate 0.14+; use \"events\" mode or update Frigate", "val.invalidPort": "Invalid port number", "val.cannotReach": "Cannot reach the Frigate server — check the address and network", "val.topicPrefix": "Topic prefix must not contain + / # wildcards, spaces, or a leading/trailing /", "val.proxyBypass": "Bypass entries must be hostnames, domain suffixes, CIDRs or localhost, without a scheme or spaces", "val.cooldownNegative": "Cooldown must not be negative", "val.hourlyCap": "Hourly cap must not be negative (0 = unlimited)"});
 function t(k){ const d = I18N[LANG]; if(d && d[k] !== undefined) return d[k]; const z = I18N.zh; return (z && z[k] !== undefined) ? z[k] : k; }
 function secLabel(s){ return (s && s.labelKey) ? t(s.labelKey) : t('nav.config'); }
 function applyStaticI18n(){
@@ -3103,6 +3108,7 @@ function setLang(l){
 }
 
 let cfg = null, cfgOrig = null, templates = null;
+let cfgVersion = ''; // version token of cfgOrig (GET /config); saves send it back as base_version
 let cfgLoadError = null; // v0.1.9 (F5): last GET /config failure, for visible degradation
 // Phase 3: Frigate meta + backend defaults. Both endpoints are built in
 // parallel by the backend agent; every use below degrades gracefully when
@@ -3823,7 +3829,7 @@ function toast(msg, opts){
   let kind = opts.kind;
   if(!kind) kind = /失败|failed|failure|error/i.test(String(msg)) ? 'err' : 'info';
   toastQueue.push({msg:String(msg), kind:kind, actionLabel:opts.actionLabel || '',
-    onAction:opts.onAction || null,
+    onAction:opts.onAction || null, hotkey:opts.hotkey !== false,
     duration:opts.duration || Math.min(16000, Math.max(opts.actionLabel ? 12000 : (kind==='err' ? 6000 : 4000), 2600 + String(msg).length * 55))});
   pumpToasts();
 }
@@ -3857,11 +3863,11 @@ function pumpToasts(){
     // vanish under focus: pause on focusin, resume on focusout.
     el.addEventListener('focusin', ()=>clearTimeout(timer));
     el.addEventListener('focusout', e=>{ if(!el.contains(e.relatedTarget)) arm(); });
-    if(item.actionLabel) el.dataset.toastAction = '1';
+    if(item.actionLabel && item.hotkey) el.dataset.toastAction = '1';
     el.querySelector('.toast-close').addEventListener('click', dismiss);
     if(item.actionLabel){
       const btn = el.querySelector('.toast-action');
-      btn.textContent = item.actionLabel + ' (Alt+Z)';
+      btn.textContent = item.actionLabel + (item.hotkey ? ' (Alt+Z)' : '');
       btn.addEventListener('click', ()=>{ dismiss(); if(item.onAction) item.onAction(); });
     }
     box.appendChild(el);
@@ -3911,6 +3917,7 @@ function openModal(id, focusSel){
   const el = document.getElementById(id);
   if(!el) return;
   if(!modalStack.some(m=>m.id===id)) modalStack.push({id:id, trigger:document.activeElement});
+  el.removeAttribute('hidden'); // [hidden]{display:none!important} would keep e.g. the login overlay invisible
   el.style.display = 'block';
   const target = (focusSel && el.querySelector(focusSel))
     || el.querySelector('[data-autofocus]')
@@ -3920,7 +3927,7 @@ function openModal(id, focusSel){
 }
 function closeModal(id){
   const el = document.getElementById(id);
-  if(el) el.style.display = 'none';
+  if(el){ el.style.display = 'none'; el.setAttribute('hidden', ''); }
   const i = modalStack.map(m=>m.id).lastIndexOf(id);
   if(i >= 0){
     const entry = modalStack.splice(i, 1)[0];
@@ -4003,6 +4010,9 @@ document.addEventListener('keydown', (e)=>{
 function errHint(err){
   const raw = String(err && err.message || err || '');
   const status = Number((err && err.status) || (raw.match(/^(\d{3})\s/) || [])[1]) || 0;
+  if(/config save failed|unable to save config|no space left|read-only file system|permission denied/i.test(raw)) return t('err.nextSaveWrite');
+  if(status===409) return t('err.hintConflict');
+  if(status===422) return t('err.nextFixField');
   if(/failed to fetch|networkerror|load failed|network request failed/i.test(raw)) return t('err.hintNetwork');
   if(/dial tcp|connection refused|i\/o timeout|no such host|connection reset/i.test(raw)) return t('err.hintRefused');
   if(status===401 || status===403) return t('err.hintAuth');
@@ -4012,7 +4022,7 @@ function errHint(err){
 function errorHtml(err, retry, title){
   const detail = errDetail(err);
   return '<div class="fn-error" role="alert"><svg class="icon" aria-hidden="true"><use href="#i-alert"></use></svg>'
-    + '<div class="fn-error-main"><div class="fn-error-title">' + esc(title || t('err.title')) + '：' + esc(errText(err)) + '</div>'
+    + '<div class="fn-error-main"><div class="fn-error-title">' + esc(title || t('err.title')) + (LANG==='en' ? ': ' : '：') + esc(errText(err)) + '</div>'
     + '<div class="fn-error-hint">' + esc(errHint(err)) + '</div>'
     + (detail ? '<details><summary>' + esc(t('common.details')) + '</summary><pre>' + esc(detail) + '</pre></details>' : '')
     + '</div>'
@@ -4207,6 +4217,20 @@ async function apiRaw(path, opts, method){
     if(method==='GET' && !(e && e.status===401)) noteApiFail();
     throw e;
   }
+}
+// putConfig sends a config save with the version token it was edited
+// from. A stale base now answers 409 (the three-way dialog) instead of
+// silently overwriting a newer save; the response token chains the
+// next save. opts.force is the explicit overwrite after that dialog;
+// opts.base overrides the token (fresh-GET callers).
+async function putConfig(next, opts){
+  opts = opts || {};
+  const body = {config: next};
+  if(opts.force) body.force = true;
+  else if(opts.base || cfgVersion) body.base_version = opts.base || cfgVersion;
+  const r = await api('/api/v1/config', {method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)});
+  if(r && r.version) cfgVersion = r.version;
+  return r;
 }
 // Connection probe so pages without a poll still notice a dead backend
 // (and its recovery) instead of silently showing stale data.
@@ -5455,7 +5479,7 @@ async function muteGlobal1h(btn){
       loadMutes();
     }catch(e){
       dashGlobalMuteUntil = prev; renderQuickControls();
-      toast(t('mute.failedPrefix') + errText(e), {kind:'err'});
+      toastErr(t('mute.failedPrefix'), e, {});
     }
   });
 }
@@ -5623,7 +5647,7 @@ async function ctrlProfileSwitchInner(name){
     await api('/api/v1/frigate/profile', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({name:name})});
     toast(t('prof.switchSent').replace('{name}', name));
     setTimeout(loadControls, 800);
-  }catch(e){ toast(t('prof.switchFailed') + errText(e)); }
+  }catch(e){ toastErr(t('prof.switchFailed'), e, {}); }
 }
 function ctrlProfileSwitchManual(){
   const inp = document.getElementById('ctrlProfileManual');
@@ -5641,7 +5665,7 @@ async function ctrlHkHideToggleInner(slug){
     // Reload immediately so the HomeKit card accessory count moves now,
     // not on the next 5s poll.
     await loadControls();
-  }catch(e){ toast(t('ctrl.hkHideFailedPrefix') + errText(e)); }
+  }catch(e){ toastErr(t('ctrl.hkHideFailedPrefix'), e, {}); }
 }
 async function ctrlToggle(slug, enabled, btn){
   await withBusy('toggle:' + slug, btn, async ()=>{
@@ -5658,7 +5682,7 @@ async function ctrlToggle(slug, enabled, btn){
       if(sw) sw.enabled = prev;
       renderQuickControls();
       if(!schedDraft) renderSwitchList();
-      toast(t('notif.toggleFailedPrefix') + errText(e), {kind:'err'});
+      toastErr(t('notif.toggleFailedPrefix'), e, {});
     }
   });
 }
@@ -5692,7 +5716,7 @@ async function ctrlCreate(){
       nameEl.value = ''; slugEl.value = ''; targetEl.value = '';
       toast(t('form.switchCreated'), {kind:'ok'});
       loadControls();
-    }catch(e){ toast(t('ctrl.createFailedPrefix') + errText(e), {kind:'err'}); }
+    }catch(e){ toastErr(t('ctrl.createFailedPrefix'), e, {}); }
   });
 }
 async function ctrlDelete(slug){ return withBusy('ctrl-delete:' + arguments[0], null, ()=>ctrlDeleteInner(slug)); }
@@ -5704,7 +5728,7 @@ async function ctrlDeleteInner(slug){
   const key = (sw && sw.type==='camera') ? 'ctrl.deleteCameraConfirm' : 'ctrl.deleteConfirm';
   if(!await confirmDialog({message:t(key).replace('{name}', sw ? sw.name : slug), danger:true})) return;
   try{ await api('/api/v1/controls/'+encodeURIComponent(slug), {method:'DELETE'}); loadControls(); }
-  catch(e){ toast(t('ctrl.createFailedPrefix') + errText(e)); }
+  catch(e){ toastErr(t('ctrl.createFailedPrefix'), e, {}); }
 }
 async function ctrlRename(slug){ return withBusy('ctrl-rename:' + arguments[0], null, ()=>ctrlRenameInner(slug)); }
 async function ctrlRenameInner(slug){
@@ -5713,7 +5737,7 @@ async function ctrlRenameInner(slug){
   const name = await confirmDialog({message:t('ctrl.renamePrompt'), input:sw.name, confirmLabel:t('ctrl.renameBtn')});
   if(name===null || name.trim()==='' || name===sw.name) return;
   try{ await api('/api/v1/controls/'+encodeURIComponent(slug)+'/rename', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({name:name})}); loadControls(); }
-  catch(e){ toast(t('ctrl.createFailedPrefix') + errText(e)); }
+  catch(e){ toastErr(t('ctrl.createFailedPrefix'), e, {}); }
 }
 async function ctrlDemo(enabled){ return withBusy('ctrl-demo', null, ()=>ctrlDemoInner(enabled)); }
 async function ctrlDemoInner(enabled){
@@ -5749,32 +5773,32 @@ async function ctrlForgetPairings(){ return withBusy('hk-forget', null, ()=>ctrl
 async function ctrlForgetPairingsInner(){
   if(!await confirmDialog({message:t('ctrl.hkForgetConfirm'), danger:true})) return;
   try{ await api('/api/v1/controls/homekit/forget-pairings', {method:'POST'}); loadControls(); }
-  catch(e){ toast(t('ctrl.createFailedPrefix') + errText(e)); }
+  catch(e){ toastErr(t('ctrl.createFailedPrefix'), e, {}); }
 }
 async function ctrlResetIdentity(){ return withBusy('hk-reset', null, ()=>ctrlResetIdentityInner()); }
 async function ctrlResetIdentityInner(){
   if(!await confirmDialog({message:t('ctrl.hkResetConfirm'), danger:true})) return;
   try{ await api('/api/v1/controls/homekit/reset-identity', {method:'POST'}); loadControls(); }
-  catch(e){ toast(t('ctrl.createFailedPrefix') + errText(e)); }
+  catch(e){ toastErr(t('ctrl.createFailedPrefix'), e, {}); }
 }
 async function ctrlResyncHomeKit(){ return withBusy('hk-resync', null, ()=>ctrlResyncHomeKitInner()); }
 async function ctrlResyncHomeKitInner(){
   if(!await confirmDialog(t('ctrl.hkResyncConfirm'))) return;
   try{ await api('/api/v1/controls/homekit/resync', {method:'POST'}); loadControls(); }
-  catch(e){ toast(t('ctrl.createFailedPrefix') + errText(e)); }
+  catch(e){ toastErr(t('ctrl.createFailedPrefix'), e, {}); }
 }
 async function ctrlRestartHomeKit(){ return withBusy('hk-restart', null, ()=>ctrlRestartHomeKitInner()); }
 async function ctrlRestartHomeKitInner(){
   if(!await confirmDialog(t('ctrl.hkRestartConfirm'))) return;
   try{ await api('/api/v1/controls/homekit/restart', {method:'POST'}); loadControls(); }
-  catch(e){ toast(t('ctrl.createFailedPrefix') + errText(e)); }
+  catch(e){ toastErr(t('ctrl.createFailedPrefix'), e, {}); }
 }
 async function ctrlRetrySync(slug){ return withBusy('hk-resync', null, ()=>ctrlRetrySyncInner(slug)); }
 async function ctrlRetrySyncInner(slug){
   // Per-row retry re-runs the bridge reconcile; the failed row is the one
   // Resync picks up (it adds any missing accessory and re-pushes state).
   try{ await api('/api/v1/controls/homekit/resync', {method:'POST'}); loadControls(); }
-  catch(e){ toast(t('ctrl.createFailedPrefix') + errText(e)); }
+  catch(e){ toastErr(t('ctrl.createFailedPrefix'), e, {}); }
 }
 // v0.2.0 WS-C: per-switch schedules + scenes.
 function renderSwitchList(){
@@ -5867,7 +5891,7 @@ async function ctrlSchedSaveInner(){
     schedDraft = null;
     toast(t('ctrl.schedSaved'));
     await loadControls();
-  }catch(e){ toast(t('ctrl.schedSaveFailedPrefix') + errText(e)); }
+  }catch(e){ toastErr(t('ctrl.schedSaveFailedPrefix'), e, {}); }
 }
 async function ctrlSchedClear(){ return withBusy('sched-clear', null, ()=>ctrlSchedClearInner()); }
 async function ctrlSchedClearInner(){
@@ -6018,7 +6042,7 @@ async function ctrlSceneSaveInner(){
     toast(t('ctrl.sceneSaved'));
     ctrlSceneCancelEdit();
     await loadControls();
-  }catch(e){ toast(t('ctrl.sceneSaveFailedPrefix') + errText(e)); }
+  }catch(e){ toastErr(t('ctrl.sceneSaveFailedPrefix'), e, {}); }
 }
 async function ctrlSceneActivate(slug, btn){
   await withBusy('scene:' + slug, btn, async ()=>{
@@ -6032,7 +6056,7 @@ async function ctrlSceneActivate(slug, btn){
     }catch(e){
       (scenesCache||[]).forEach((sc,i)=>{ sc.active = prev[i]; });
       renderQuickControls(); renderScenes();
-      toast(t('ctrl.sceneActivateFailedPrefix') + errText(e), {kind:'err'});
+      toastErr(t('ctrl.sceneActivateFailedPrefix'), e, {});
     }
   });
 }
@@ -6044,7 +6068,7 @@ async function ctrlSceneDeleteInner(slug){
     await api('/api/v1/controls/scenes/'+encodeURIComponent(slug), {method:'DELETE'});
     if(sceneEditSlug===slug) ctrlSceneCancelEdit();
     await loadControls();
-  }catch(e){ toast(t('ctrl.sceneSaveFailedPrefix') + errText(e)); }
+  }catch(e){ toastErr(t('ctrl.sceneSaveFailedPrefix'), e, {}); }
 }
 async function ctrlSceneHkHideToggle(slug){ return withBusy('scene-hk-hide:' + arguments[0], null, ()=>ctrlSceneHkHideToggleInner(slug)); }
 async function ctrlSceneHkHideToggleInner(slug){
@@ -6055,7 +6079,7 @@ async function ctrlSceneHkHideToggleInner(slug){
     await api('/api/v1/controls/scenes/'+encodeURIComponent(slug)+'/homekit-hidden', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({hidden:hide})});
     toast(hide ? t('ctrl.hkHiddenToast') : t('ctrl.hkShownToast'));
     await loadControls();
-  }catch(e){ toast(t('ctrl.hkHideFailedPrefix') + errText(e)); }
+  }catch(e){ toastErr(t('ctrl.hkHideFailedPrefix'), e, {}); }
 }
 // v0.2.0 WS-C: per-camera motion sensors.
 function sensorRowHtml(sn){
@@ -6088,7 +6112,7 @@ async function ctrlSensorToggleInner(camera, enabled){
     await api('/api/v1/controls/sensors/'+encodeURIComponent(camera)+'/enabled', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({enabled:enabled})});
     toast(enabled ? t('ctrl.sensorEnabledToast') : t('ctrl.sensorDisabledToast'));
     await loadControls();
-  }catch(e){ toast(t('ctrl.sensorFailedPrefix') + errText(e)); }
+  }catch(e){ toastErr(t('ctrl.sensorFailedPrefix'), e, {}); }
 }
 async function ctrlSensorHkHideToggle(camera){ return withBusy('sensor-hk-hide:' + arguments[0], null, ()=>ctrlSensorHkHideToggleInner(camera)); }
 async function ctrlSensorHkHideToggleInner(camera){
@@ -6099,7 +6123,7 @@ async function ctrlSensorHkHideToggleInner(camera){
     await api('/api/v1/controls/sensors/'+encodeURIComponent(camera)+'/homekit-hidden', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({hidden:hide})});
     toast(hide ? t('ctrl.hkHiddenToast') : t('ctrl.hkShownToast'));
     await loadControls();
-  }catch(e){ toast(t('ctrl.hkHideFailedPrefix') + errText(e)); }
+  }catch(e){ toastErr(t('ctrl.hkHideFailedPrefix'), e, {}); }
 }
 async function ctrlSensorResetSave(){ return withBusy('sensor-reset', null, ()=>ctrlSensorResetSaveInner()); }
 async function ctrlSensorResetSaveInner(){
@@ -6109,7 +6133,7 @@ async function ctrlSensorResetSaveInner(){
     await api('/api/v1/controls/sensors/reset', {method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify({seconds:seconds})});
     toast(t('ctrl.sensorResetSaved'));
     await loadControls();
-  }catch(e){ toast(t('ctrl.sensorFailedPrefix') + errText(e)); }
+  }catch(e){ toastErr(t('ctrl.sensorFailedPrefix'), e, {}); }
 }
 function startPagePoll(name){
   if(pollTimer){ clearInterval(pollTimer); pollTimer = null; }
@@ -6170,6 +6194,19 @@ function inputForPath(path){
 function leafOf(path){ return path.split('.').pop(); }
 function getAt(obj, path){ return path.split('.').reduce((a,k)=> (a===undefined||a===null) ? undefined : a[k], obj); }
 
+// Channel health by the most recent outcome, not the cumulative count:
+// a channel that failed once and has sent fine since is recovered, not
+// permanently bad until restart. Failed stays the this-run total and
+// the copy says so.
+function chanState(prov){
+  const lf = Date.parse(prov.last_failure || ''), ls = Date.parse(prov.last_success || '');
+  const hasFail = !isNaN(lf) && new Date(lf).getFullYear() > 1970;
+  const hasOk = !isNaN(ls) && new Date(ls).getFullYear() > 1970;
+  if(hasFail && (!hasOk || lf > ls)) return 'bad';
+  if(hasFail && hasOk && ls >= lf) return 'recovered';
+  if(prov.last_error) return 'bad';
+  return 'ok';
+}
 async function loadStatus(light, btn){
   if(btn) return withBusy('status-refresh', btn, ()=>loadStatus(light));
   const dashMeta = document.getElementById('dashMeta');
@@ -6192,12 +6229,13 @@ async function loadStatus(light, btn){
         if(!prov.enabled) return;
         channels++;
         totSent += prov.sent||0; totFailed += prov.failed||0;
-        if((prov.failed||0)>0 || prov.last_error){
+        if(chanState(prov)==='bad'){
           channelsBad++;
-          needs.push({cls:'', text:t('dash.needChannelFail')
+          needs.push({cls:'', text:t('dash.needChannelFailRecent')
               .replace('{name}', providerLabel(k)+' #'+i)
+              .replace('{time}', fmtDateTime(prov.last_failure))
               .replace('{n}', prov.failed||0)
-              .replace('{err}', prov.last_error ? '（'+plainErrMsg(prov.last_error)+'）' : ''),
+              .replace('{err}', prov.last_error ? (LANG==='en' ? ' (' : '（')+plainErrMsg(prov.last_error)+(LANG==='en' ? ')' : '）') : ''),
             actions:[{label:t('ui.fixChannel'), primary:true, go:"openChannelCard('"+k+"',"+i+")"},
                      {label:t('ui.testSend'), go:"testProfile('"+k+"',"+i+",this)"},
                      {label:t('ui.viewLedger'), go:"showPage('history')"}]});
@@ -6205,7 +6243,16 @@ async function loadStatus(light, btn){
       });
     });
     sideFailCount = totFailed;
-    window.__chanBad = {}; needs.forEach(n=>{}); Object.keys(n).forEach(k=>{(Array.isArray(n[k])?n[k]:[]).forEach((prov,i)=>{ if(prov.enabled && ((prov.failed||0)>0 || prov.last_error)) window.__chanBad[k+'#'+i]=true; });});
+    window.__chanBad = {}; window.__chanRecovered = {};
+    Object.keys(n).forEach(k=>{(Array.isArray(n[k])?n[k]:[]).forEach((prov,i)=>{
+      if(!prov.enabled) return;
+      const cs = chanState(prov);
+      if(cs==='bad') window.__chanBad[k+'#'+i]=true;
+      if(cs==='recovered') window.__chanRecovered[k+'#'+i] = t('dash.chanRecovered')
+        .replace('{time}', fmtDateTime(prov.last_failure)).replace('{n}', prov.failed||0);
+      const recEl = document.getElementById('chanRec-'+k+'-'+i);
+      if(recEl){ recEl.textContent = window.__chanRecovered[k+'#'+i] || ''; recEl.style.display = recEl.textContent ? '' : 'none'; }
+    });});
     sideChannelBad = channelsBad>0;
     if(lastHealth==='setup'){
       needs.push({cls:'warn', text:t('dash.needSetup'), btnLabel:t('dash.needOpenSetup'), go:"showPage('setup')"});
@@ -6379,7 +6426,7 @@ async function doMute(camera, minutes){
     }catch(e){
       document.querySelectorAll('.mute-item[data-optimistic]').forEach(el=>el.remove());
       loadMutes();
-      toast(t('mute.failedPrefix') + errText(e), {kind:'err'});
+      toastErr(t('mute.failedPrefix'), e, {});
       return false;
     }
   });
@@ -6466,7 +6513,7 @@ async function unmuteGlobal(btn){
       loadMutes();
     }catch(e){
       dashGlobalMuteUntil = prev; renderQuickControls();
-      toast(t('mute.unmuteFailed') + errText(e), {kind:'err'});
+      toastErr(t('mute.unmuteFailed'), e, {});
     }
   });
 }
@@ -6476,7 +6523,7 @@ async function unmuteCameraInner(camera){
     await api('/api/v1/mute?camera='+encodeURIComponent(camera), {method:'DELETE'});
     toast(t('mute.unmutedToast') + camera + t('mute.unmutedSuffix'));
     loadMutes();
-  }catch(e){ toast(t('mute.unmuteFailedPrefix') + errText(e)); }
+  }catch(e){ toastErr(t('mute.unmuteFailedPrefix'), e, {}); }
 }
 // v0.4.0 WS-B feedback & noise page: coverage banner, camera x label /
 // camera x zone noise tables, false-alarm hour strip, and the proposal
@@ -6619,9 +6666,9 @@ async function approveProposal(id, btn){
     try{
       const out = await api('/api/v1/feedback/proposals/' + encodeURIComponent(id) + '/approve', {method:'POST'});
       toast(t('fb.approvedToast').replace('{backup}', out.backup || ''), {kind:'ok'});
-      await loadConfig();
+      await loadConfig(true);
       loadFeedbackPage();
-    }catch(e){ toast(t('fb.actionFailed') + errText(e), {kind:'err'}); loadFeedbackPage(); }
+    }catch(e){ toastErr(t('fb.actionFailed'), e, {}); loadFeedbackPage(); }
   });
 }
 async function dismissProposal(id, btn){
@@ -6634,12 +6681,12 @@ async function dismissProposal(id, btn){
         try{
           await api('/api/v1/feedback/proposals/' + encodeURIComponent(id) + '/undismiss', {method:'POST'});
           toast(t('fb.undismissedToast'), {kind:'ok'});
-        }catch(e){ toast(t('fb.actionFailed') + errText(e), {kind:'err'}); }
+        }catch(e){ toastErr(t('fb.actionFailed'), e, {}); }
         loadFeedbackPage(); refreshFeedbackBadge();
       }});
       loadFeedbackPage(); refreshFeedbackBadge();
     }catch(e){
-      toast(t('fb.actionFailed') + errText(e), {kind:'err'});
+      toastErr(t('fb.actionFailed'), e, {});
       loadFeedbackPage();
     }
   });
@@ -6660,7 +6707,7 @@ async function markFeedback(src, i, verdict){
     }catch(e){
       h.feedback = prev;
       renderHistoryList();
-      toast(t('fb.markFailed') + errText(e), {kind:'err'});
+      toastErr(t('fb.markFailed'), e, {});
     }
     // Re-render replaced the button; put focus back on its successor.
     const row = document.querySelector('[data-hist-key="' + CSS.escape(h.review_id) + '"]');
@@ -6968,7 +7015,7 @@ async function runAskInner(useGenAI){
     renderAskResult();
     if(res.genai_error === 'disabled' && gBtn) gBtn.hidden = true;
   }catch(e){
-    toast(t('ask.failed') + errText(e));
+    toastErr(t('ask.failed'), e, {});
   }finally{
     if(qBtn) qBtn.disabled = false;
     if(gBtn){ gBtn.disabled = false; gBtn.textContent = t('ask.genaiBtn'); }
@@ -7361,9 +7408,10 @@ async function retestHistoryInner(btn, src, idx){
         const r = await pollTestResult(provider, null, snap, testGen);
         if(r.result==='stale') continue;
         if(r.result==='sent') toast(t('hist.retestOkPrefix') + provider);
-        else if(r.result==='failed') toast(t('hist.retestFailPrefix') + provider + '：' + plainErrMsg(r.error), {kind:'err'});
+        else if(r.result==='failed'){ const info = providerErrInfo(r.error);
+          toast(t('hist.retestFailPrefix') + provider + (LANG==='en' ? ': ' : '：') + info.text + ' ' + info.next, {kind:'err'}); }
         else toast(t('hist.retestNoDeliveryPrefix') + provider);
-      }catch(e){ toast(t('hist.retestFailPrefix') + provider + '：' + errText(e)); }
+      }catch(e){ toastErr(t('hist.retestFailPrefix') + provider + (LANG==='en' ? ': ' : '：'), e, {}); }
     }
   }finally{ btn.disabled = false; btn.textContent = oldLabel; }
 }
@@ -7506,15 +7554,27 @@ function resetSection(key){
   toast(n ? t('cfg.sectionReset') : t('cfg.sectionNoDefaults'));
   updateDirty();
 }
-async function loadConfig(){
+async function loadConfig(force){
   const cfgBox0 = document.getElementById('configBox');
   if(cfgBox0 && !cfgOrig) setBusyBox(cfgBox0, 6, 140);
   const box = document.getElementById('configBox');
+  // Unsaved edits survive a reload (session-expiry re-login, reconnect):
+  // the form and its diff base stay exactly as they are, and the base
+  // version token stays too — if the config really changed meanwhile,
+  // the next save gets the 409 three-way dialog instead of a silent
+  // overwrite. Callers that just saved/restored pass force=true.
+  const keepEdits = !force && !!(cfgOrig && cfgRendered && isDirty());
   try{
     const [cfgRes] = await Promise.all([api('/api/v1/config'), loadFrigateMeta(false)]);
     cfgLoadError = null;
+    if(keepEdits){
+      toast(t('sys.reloginKeptEdits'), {kind:'ok'});
+      updateDirty();
+      return;
+    }
     cfg = cfgRes.config || cfgRes;
     cfgDefaults = cfgRes.defaults || null; // absent on old backends: hints hide
+    cfgVersion = cfgRes.version || '';
     cfgOrig = JSON.parse(JSON.stringify(cfg));
     updateAskGenAIBtn();
     // Lazy: the config form is the heaviest DOM in the console; build it
@@ -7532,6 +7592,7 @@ async function loadConfig(){
     }
   }catch(e){
     cfgLoadError = e.message;
+    if(keepEdits){ toastErr(t('save.failedPrefix'), e, {ctx:'save'}); return; }
     box.innerHTML = errorHtml(e, 'loadConfig()') + t('cfg.loadFailedHint');
     // v0.1.9 (F5): the wizard must show the failure (with a retry)
     // instead of sitting blank/stuck when the config never loaded.
@@ -7775,6 +7836,9 @@ function providerHtml(al){
         + '<button type="button" class="btn btn-sm danger" onclick="deleteProfile(\''+key+'\','+i+t('prov.deleteBtn')
         + '</div></details>'
         + '<svg class="icon prof-chev" aria-hidden="true" style="width:14px;height:14px"><use href="#i-chevron"></use></svg></span></div>'
+        + '<div class="muted field-help chan-recovered" id="chanRec-'+key+'-'+i+'"'
+        + (((window.__chanRecovered||{})[profKey]) ? '>'+esc(window.__chanRecovered[profKey]) : ' style="display:none">')
+        + '</div>'
         + '<div class="prof-body"><div class="grid">';
       for(const fk of Object.keys(p)){
         if(fk==='enabled'||fk==='filters'||fk==='send_after_genai'||fk==='action_buttons') continue;
@@ -8136,7 +8200,7 @@ async function previewDigestInner(idx, btn){
         + String(res.text||'').split(/\n\s*\n/).map(p=>'<p style="margin:10px 0 0;font-size:var(--t-body);line-height:1.6;white-space:pre-wrap">'+esc(p)+'</p>').join('');
       panel.hidden = false;
     }
-  }catch(e){ toast(t('sched.previewFailed') + errText(e)); }
+  }catch(e){ toastErr(t('sched.previewFailed'), e, {}); }
   finally{ btn.disabled = false; btn.textContent = oldLabel; }
 }
 function addSchedule(){
@@ -8186,7 +8250,7 @@ async function runScheduleNowInner(idx, btn){
   try{
     await api('/api/v1/genai_summarize/run', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({index: idx})});
     toast(t('sched.triggeredPrefix')+idx+t('sched.triggeredSuffix'));
-  }catch(e){ toast(t('sched.triggerFailedPrefix') + errText(e)); }
+  }catch(e){ toastErr(t('sched.triggerFailedPrefix'), e, {}); }
   finally{ btn.disabled = false; btn.textContent = oldLabel; }
 }
 // ---------------- v0.2.0: statistics digest ----------------
@@ -8223,7 +8287,7 @@ async function previewStatsDigestInner(btn){
     const res = await api('/api/v1/stats_digest/preview', {method:'POST'});
     const pre = document.getElementById('digestPreview');
     if(pre){ pre.textContent = res.text || ''; pre.hidden = false; }
-  }catch(e){ toast(t('digest.previewFailed') + errText(e)); }
+  }catch(e){ toastErr(t('digest.previewFailed'), e, {}); }
   finally{ btn.disabled = false; }
 }
 async function runStatsDigest(btn){ return withBusy('stats-run', null, ()=>runStatsDigestInner(btn)); }
@@ -8234,7 +8298,7 @@ async function runStatsDigestInner(btn){
     const res = await api('/api/v1/stats_digest/run', {method:'POST'});
     const provs = (res && res.providers) || [];
     toast(provs.length ? t('digest.sentPrefix') + provs.map(providerLabel).join(', ') : t('digest.notSent'));
-  }catch(e){ toast(t('digest.runFailed') + errText(e)); }
+  }catch(e){ toastErr(t('digest.runFailed'), e, {}); }
   finally{ btn.disabled = false; }
 }
 // ---------------- v0.2.0: disconnect alerts ----------------
@@ -8531,7 +8595,7 @@ function quickAddSubmit(btn){
       // A non-empty string default fills in when the field is left blank
       // (Bark server defaults to https://api.day.app); other fields stay required.
       if(typeof def==='string' && def){ vals[f] = def; continue; }
-      toast(t('msg.fillInPrefix')+f, {kind:'warn'});
+      toast(t('msg.fillInPrefix')+fieldLabel(f), {kind:'warn'});
       return invalidFocus(el, t('form.nameRequired'));
     }
     vals[f] = (typeof def==='number') ? (Number(raw)||0) : raw;
@@ -8564,7 +8628,7 @@ async function runSavedProfileTest(provider, index){
     if(r.result==='sent') toast(t('test.okPrefix')+provider+' #'+index+t('test.sentSuffix'));
     else if(r.result==='failed') toast(t('test.failPrefix')+(r.error||t('common.unknownError')));
     else toast(t('test.noDelivery'));
-  }catch(e){ toast(t('test.failPrefix') + errText(e)); }
+  }catch(e){ toastErr(t('test.failPrefix'), e, {}); }
 }
 
 function origAt(path){
@@ -9105,18 +9169,23 @@ async function confirmSave(undoPrev){
       tplSyncDirty();
       toast(t('tpl.saved'));
       if(nav) navigateGuardTarget(navTarget || {page:nav});
-    }catch(e){ toast(t('save.failedPrefix') + errText(e)); }
+    }catch(e){ toastErr(t('save.failedPrefix'), e, {ctx:'save', retry:()=>{ pendingTemplates = next; afterSaveNav = nav; afterSaveTarget = navTarget; confirmSave(); }}); }
     return;
   }
   if(pendingYaml!==null){
     const text = pendingYaml;
     closeSaveModal();
     try{
-      await api('/api/v1/config/yaml', {method:'PUT', headers:{'Content-Type':'text/yaml'}, body: text});
-      toast(t('save.savedToast')); await loadConfig();
+      const yr = await api('/api/v1/config/yaml', {method:'PUT',
+        headers:Object.assign({'Content-Type':'text/yaml'}, yamlVersion ? {'X-Config-Version': yamlVersion} : {}), body: text});
+      if(yr && yr.version){ yamlVersion = yr.version; cfgVersion = yr.version; }
+      toast(t('save.savedToast')); await loadConfig(true);
       yamlOrig = text;
       if(nav) navigateGuardTarget(navTarget || {page:nav});
-    }catch(e){ toast(t('save.failedPrefix') + errText(e)); }
+    }catch(e){
+      if(e && e.status === 409) toast(t('save.failedPrefix') + errText(e) + ' ' + t('err.hintConflict') + ' ' + t('err.dataKept'), {kind:'err'});
+      else toastErr(t('save.failedPrefix'), e, {ctx:'save', retry:()=>{ pendingYaml = text; afterSaveNav = nav; afterSaveTarget = navTarget; confirmSave(); }});
+    }
     return;
   }
   if(!pendingSave) return;
@@ -9125,17 +9194,17 @@ async function confirmSave(undoPrev){
   pendingSave = null;
   closeSaveModal();
   try{
-    await api('/api/v1/config', {method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify({config: next})});
+    await putConfig(next);
     if(undoPrev){
       toast(t('save.savedUndo'), {kind:'ok', actionLabel:t('common.undo'), onAction:async ()=>{
         try{
-          await api('/api/v1/config', {method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify({config: undoPrev})});
-          await loadConfig();
+          await putConfig(undoPrev);
+          await loadConfig(true);
           toast(t('dirty.undone'), {kind:'ok'});
-        }catch(e){ toast(t('save.failedPrefix') + errText(e), {kind:'err'}); }
+        }catch(e){ toastErr(t('save.failedPrefix'), e, {ctx:'save'}); }
       }});
     }else toast(t('save.savedToast'));
-    await loadConfig();
+    await loadConfig(true);
     if(nav){
       // The form just saved, but the YAML card still holds unsaved edits:
       // stay and say so instead of silently abandoning them.
@@ -9156,8 +9225,12 @@ async function confirmSave(undoPrev){
     // no error names a rendered field.
     if(e && e.status === 409){ openSaveConflict(next); return; }
     const errs = saveErrors(e);
-    if(errs && errs.length && showFieldErrors(errs)) toast(t('save.failedMarked'));
-    else toast(t('save.failedPrefix') + errText(e));
+    if(errs && errs.length && showFieldErrors(errs))
+      toast(t('save.failedMarked') + ' ' + t('err.nextFixField'), {kind:'err'});
+    else toastErr(t('save.failedPrefix'), e, {ctx:'save', retry:()=>{
+      pendingSave = next; pendingTestAfterSave = testAfter;
+      afterSaveNav = nav; afterSaveTarget = navTarget; confirmSave(undoPrev);
+    }});
   }
 }
 // Round 4 W3 (audit A E-c): a 409 used to say "refresh and try again"
@@ -9175,15 +9248,15 @@ async function openSaveConflict(next){
   });
   if(choice === 'extra'){
     conflictPendingSave = null;
-    await loadConfig();
+    await loadConfig(true);
     toast(t('save.conflictReloaded'), {kind:'ok'});
   }else if(choice === true){
     const payload = conflictPendingSave; conflictPendingSave = null;
     try{
-      await api('/api/v1/config', {method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify({config: payload})});
+      await putConfig(payload, {force:true});
       toast(t('save.savedToast'), {kind:'ok'});
-      await loadConfig();
-    }catch(e2){ toast(t('save.failedPrefix') + errText(e2), {kind:'err'}); }
+      await loadConfig(true);
+    }catch(e2){ toastErr(t('save.failedPrefix'), e2, {ctx:'save'}); }
   }
   // cancel = keep editing; edits stay exactly as they are.
 }
@@ -9358,14 +9431,87 @@ function errDetail(e){
   const raw = String(e && e.message || e || '').trim();
   return raw || '';
 }
-function plainErrMsg(msg){
+// Provider errors classified into plain language + a next step, in the
+// UI language only. The raw provider text never leads; it stays in the
+// ledger / technical detail (callers may keep it in a title attribute).
+function providerErrInfo(msg){
   const raw = String(msg || '').trim();
-  if(!raw) return t('common.unknownError');
-  // Provider last_error / poll errors can be raw Go dial strings:
-  // layer them into plain language like API errors.
-  if(/dial tcp|connection refused|i\/o timeout|no such host|connection reset|failed to fetch/i.test(raw)) return errText(new Error(raw));
-  if(raw[0]==='{' || raw[0]==='[') return errText(new Error(raw));
-  return raw;
+  if(!raw) return {text:t('common.unknownError'), next:t('err.nextProvGeneric'), raw:raw};
+  if(/\b401\b|\b403\b|unauthorized|forbidden|invalid token|bad token|authentication failed|invalid api key|invalid credentials/i.test(raw))
+    return {text:t('err.provAuth'), next:t('err.nextProvAuth'), raw:raw};
+  if(/\b404\b|chat not found|not found|unknown chat|device not found|no such (user|group|channel)/i.test(raw))
+    return {text:t('err.provNotFound'), next:t('err.nextProvNotFound'), raw:raw};
+  if(/\b429\b|too many requests|rate limit|flood/i.test(raw))
+    return {text:t('err.provRate'), next:t('err.nextProvRate'), raw:raw};
+  if(/\b5\d\d\b|internal server error|bad gateway|service unavailable|gateway timeout/i.test(raw))
+    return {text:t('err.provServer'), next:t('err.nextProvServer'), raw:raw};
+  if(/dial tcp|connection refused|i\/o timeout|no such host|connection reset|failed to fetch|tls handshake|certificate/i.test(raw))
+    return {text:errText(new Error(raw)), next:t('err.nextProvNetwork'), raw:raw};
+  if(raw[0]==='{' || raw[0]==='[')
+    return {text:errText(new Error(raw)), next:t('err.nextProvGeneric'), raw:raw};
+  return {text:t('err.provUnknown'), next:t('err.nextProvGeneric'), raw:raw};
+}
+function plainErrMsg(msg){ return providerErrInfo(msg).text; }
+// toastErr is the one error-toast path: what failed (plain language) +
+// what to do next + whether the user's data is safe, with an optional
+// retry/fix action. ctx 'save' promises the edits are still on the
+// page (true for every save path: the form is never touched on error).
+function toastErr(prefix, e, opts){
+  opts = opts || {};
+  const raw = String(e && e.message || e || '');
+  let next;
+  if(opts.ctx === 'save'){
+    next = /config save failed|unable to save config|no space left|read-only file system|permission denied/i.test(raw)
+      ? t('err.nextSaveWrite') : t('err.nextRetryEdit');
+  }else next = errHint(e) + ' ' + t('err.dataUnchanged');
+  const o = {kind:'err', hotkey:false};
+  if(opts.retry){ o.actionLabel = opts.retryLabel || t('err.retrySave'); o.onAction = opts.retry; }
+  else if(opts.fix){ o.actionLabel = opts.fixLabel || t('err.goFix'); o.onAction = opts.fix; }
+  toast((prefix || '') + errText(e) + ' ' + next, o);
+}
+// Backend validation sentences mapped to the UI language; the internal
+// field path never shows (the field itself is highlighted and labelled).
+// Unmapped messages fall back to a plain "check this value" in-language,
+// with the raw text kept in the element title by markFieldError.
+function valMsg(err){
+  const str = String(err || '');
+  const path = fieldPathOf(str);
+  const msg = path ? str.slice(path.length + 2) : str;
+  const leaf = path ? leafOf(path) : '';
+  const label = leaf ? fieldLabel(leaf) : '';
+  const H = txt => ((label && label !== leaf && txt.indexOf(label) !== 0)
+    ? label + (LANG==='en' ? ': ' : '：') : '') + txt;
+  let m;
+  if(/min_threat \d+ is above max_threat|can never match/i.test(msg)) return H(t('val.neverMatch'));
+  if((m = msg.match(/must be between (-?[\d.]+) and (-?[\d.]+)/i)))
+    return H(t('val.range').replace('{a}', m[1]).replace('{b}', m[2]));
+  if(/hourly notification cap must be non-negative/i.test(msg)) return H(t('val.hourlyCap'));
+  if(/cooldown.*must be non-negative/i.test(msg)) return H(t('val.cooldownNegative'));
+  if(/must be non-negative/i.test(msg)) return H(t('val.nonNegative'));
+  if((m = msg.match(/unknown provider "([^"]+)"/i)))
+    return H(t('val.unknownProvider').replace('{name}', m[1]));
+  if(/index \d+ is out of range/i.test(msg)) return H(t('val.indexRange'));
+  if(/requires GenAI enabled/i.test(msg)) return H(t('val.genaiRequired'));
+  if(/must not be empty|must be set/i.test(msg)) return H(t('val.required'));
+  if(/quiet hours does not match format/i.test(msg)) return H(t('val.quietTime'));
+  if(/topic_prefix must be a plain/i.test(msg)) return H(t('val.topicPrefix'));
+  if(/bypass entries must be/i.test(msg)) return H(t('val.proxyBypass'));
+  if(/No Frigate server specified/i.test(msg)) return t('val.noFrigateServer');
+  if(/Public URL must include/i.test(msg)) return t('val.publicUrl');
+  if(/Frigate username & password must be specified/i.test(msg)) return t('val.frigateAuth');
+  if(/No MQTT server address/i.test(msg)) return t('val.mqttServer');
+  if(/MQTT user provided, but no password/i.test(msg)) return t('val.mqttPassword');
+  if(/only one polling method/i.test(msg)) return t('val.onePolling');
+  if(/MQTT mode must be/i.test(msg)) return t('val.mqttMode');
+  if(/Frigate must be version 0\.14/i.test(msg)) return t('val.reviewsVersion');
+  if(/Invalid API port/i.test(msg)) return t('val.invalidPort');
+  if(/Cannot reach Frigate server/i.test(msg)) return t('val.cannotReach');
+  if((m = msg.match(/must be (?:"([^"]+)" or "([^"]+)"|'([^']+)' or '([^']+)'|(stats, list or none)|'daily' or 'weekly')/i))){
+    const opts = m[5] || ((m[1]||m[3]||'daily') + ' / ' + (m[2]||m[4]||'weekly'));
+    return H(t('val.choice').replace('{opts}', opts));
+  }
+  if(LANG === 'en') return H(msg.replace(/^[A-Za-z0-9_.]+:\s*/, ''));
+  return H(t('val.invalid'));
 }
 function errText(e){
   const raw = String(e && e.message || e || '');
@@ -9379,6 +9525,8 @@ function errText(e){
     else if(j && Array.isArray(j.errors) && j.errors.length) msg = String((j.errors[0] && j.errors[0].message) || '');
     else msg = '';
   }catch(_){}
+  if(/config save failed|unable to save config|no space left|read-only file system|permission denied/i.test(raw)) return t('err.saveWriteFailed');
+  if(Number(status) === 422 && msg) return valMsg(msg);
   if(/failed to fetch|networkerror|load failed|network request failed/i.test(raw)) return t('err.network');
   if(/dial tcp|connection refused|i\/o timeout|no such host|connection reset/i.test(msg)) return t('err.refused');
   const st = Number(status) || 0;
@@ -9475,7 +9623,8 @@ function markFieldError(host, err){
   host.classList.add('field-error-host');
   const div = document.createElement('div');
   div.className = 'field-error';
-  div.textContent = err;
+  div.textContent = valMsg(err);
+  div.title = err; // raw backend sentence, folded into the tooltip
   host.appendChild(div);
   // Expand a collapsed provider card so the error is visible.
   const card = host.closest ? host.closest('.profile-card') : null;
@@ -9594,6 +9743,16 @@ async function pollTestResult(provider, index, base, gen, tries){
   }
   return {result:'timeout'};
 }
+// Land the user on the first field they would fix after a failed test
+// (secret / target id first, then any field of the card).
+function focusChannelField(provider, index){
+  const card = document.querySelector('#configBox .profile-card[data-provider="'+provider+'"][data-index="'+index+'"]');
+  if(!card){ openChannelCard(provider, index); return; }
+  if(!card.classList.contains('expanded')){ card.classList.add('expanded'); expandedProf = provider+'#'+index; }
+  card.scrollIntoView({behavior:scrollBehavior(), block:'center'});
+  const inp = card.querySelector('[data-path$=".token"], [data-path$=".device_key"], [data-path$=".chatid"], [data-path$=".server"], [data-path$=".url"], [data-path] input, input[data-path]');
+  if(inp) setTimeout(()=>{ try{ inp.focus({preventScroll:true}); }catch(_){} }, 80);
+}
 async function testProfile(provider, index, btn){
   // F2 guard: notif_test reads the SAVED config. Testing an unsaved,
   // edited, disabled or half-filled profile used to report a success
@@ -9652,9 +9811,16 @@ async function testProfile(provider, index, btn){
     const r = await pollTestResult(provider, index, {sent:b0.sent||0, failed:b0.failed||0}, testGen);
     if(r.result==='stale'){ setStatus('', ''); return; }
     if(r.result==='sent'){ setStatus(t('test.progressOk'), 'ok'); toast(t('test.okPrefix')+provider+' #'+index+t('test.sentSuffix'), {kind:'ok'}); }
-    else if(r.result==='failed'){ setStatus(t('test.progressFail').replace('{error}', plainErrMsg(r.error)), 'bad'); toast(t('test.failPrefix')+plainErrMsg(r.error), {kind:'err'}); }
+    else if(r.result==='failed'){
+      const info = providerErrInfo(r.error);
+      setStatus(t('test.progressFail').replace('{error}', info.text) + ' ' + info.next, 'bad');
+      if(status) status.title = info.raw;
+      toast(t('test.failPrefix') + info.text + ' ' + info.next,
+        {kind:'err', hotkey:false, actionLabel:t('err.goFix'), onAction:()=>focusChannelField(provider, index)});
+    }
     else { setStatus(t('test.progressTimeout'), ''); toast(t('test.noDelivery'), {kind:'warn'}); }
-  }catch(e){ setStatus(t('test.progressFail').replace('{error}', errText(e)), 'bad'); toast(t('test.failPrefix') + errText(e), {kind:'err'}); }
+  }catch(e){ setStatus(t('test.progressFail').replace('{error}', errText(e)) + ' ' + errHint(e), 'bad');
+    toastErr(t('test.failPrefix'), e, {fix:()=>focusChannelField(provider, index)}); }
   finally{ if(btn){ btn.disabled = false; btn.removeAttribute('aria-busy'); btn.innerHTML = oldHtml; } }
 }
 // v0.1.8 (S7): the YAML card is a second editor of the same config —
@@ -9662,6 +9828,7 @@ async function testProfile(provider, index, btn){
 // guard), and the card must never hold pre-save text: loadConfig clears
 // it whenever it holds no unsaved edits, so the next open reloads fresh.
 let yamlOrig = null; // last loaded/saved YAML text; null = never loaded
+let yamlVersion = ''; // version token of the loaded YAML (X-Config-Version)
 function yamlDirty(){
   const ta = document.getElementById('yamlText');
   return yamlOrig !== null && !!ta && ta.value !== yamlOrig;
@@ -9670,7 +9837,13 @@ async function showYaml(){
   const card = document.getElementById('yamlCard');
   card.style.display = card.style.display==='none' ? 'block' : 'none';
   if(card.style.display==='block' && !document.getElementById('yamlText').value){
-    try{ document.getElementById('yamlText').value = await api('/api/v1/config/yaml'); }
+    try{
+      const r = await fetch('/api/v1/config/yaml');
+      if(r.status===401) showLogin();
+      if(!r.ok) throw new Error(r.status + ' ' + (await r.text().catch(()=>'')));
+      yamlVersion = r.headers.get('x-config-version') || '';
+      document.getElementById('yamlText').value = await r.text();
+    }
     catch(e){ document.getElementById('yamlText').value = t('yaml.loadFailedPrefix') + errText(e); }
     yamlOrig = document.getElementById('yamlText').value;
   }
@@ -9858,7 +10031,7 @@ async function toggleNotif(btn){
       sideNotifOn = prev;
       renderSideStatus();
       refreshNotifState();
-      toast(t('notif.toggleFailedPrefix') + errText(e), {kind:'err'});
+      toastErr(t('notif.toggleFailedPrefix'), e, {});
     }
   });
 }
@@ -9970,7 +10143,7 @@ async function sendTestInner(){
     if(r.result==='sent') toast(t('test.topbarOk'));
     else if(r.result==='failed') toast(t('test.failPrefix')+(r.error||t('common.unknownError')));
     else toast(t('test.noDelivery'));
-  }catch(e){ toast(t('test.notifFailedPrefix') + errText(e)); }
+  }catch(e){ toastErr(t('test.notifFailedPrefix'), e, {}); }
   finally{ if(btn){ btn.disabled = false;
     if(hadFocus && document.activeElement === document.body){ try{ btn.focus({preventScroll:true}); }catch(_){} } } }
 }
@@ -10266,7 +10439,7 @@ async function wizSaveContinueInner(){
     const v = String(wiz.fields[k]===undefined ? '' : wiz.fields[k]).trim();
     if(v===''){
       toast(t('wiz.guidanceField'), {kind:'warn'});
-      return invalidFocus(document.getElementById('wizf_'+k), t('msg.fillInPrefix') + k);
+      return invalidFocus(document.getElementById('wizf_'+k), t('msg.fillInPrefix') + fieldLabel(k));
     }
   }
   if(wiz.provider==='apprise_api'){
@@ -10338,16 +10511,19 @@ async function wizSaveContinueInner(){
     next.alerts[key][idx] = prof;
   }
   try{
-    await api('/api/v1/config', {method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify({config: next})});
+    await putConfig(next);
     toast(t('common.saved'));
-    await loadConfig();
+    await loadConfig(true);
     wiz.savedProvider = key; wiz.savedIndex = idx;
     // Re-entering step 3 now edits the just-saved profile instead of
     // pushing a second one (audit A P1-B).
     wiz.profileSel = String(idx);
     wiz.fieldsFor = key + '|' + idx;
     wiz.step = 4; wiz.tested = false; wiz.testResult = null; renderSetup();
-  }catch(e){ toast(t('save.failedPrefix') + errText(e)); }
+  }catch(e){
+    if(e && e.status === 409) toast(t('save.failedPrefix') + errText(e) + ' ' + t('err.hintConflict'), {kind:'err'});
+    else toastErr(t('save.failedPrefix'), e, {ctx:'save'});
+  }
 }
 async function wizTest(btn){ return withBusy('wiz-test', null, ()=>wizTestInner(btn)); }
 async function wizTestInner(btn){
@@ -10362,14 +10538,16 @@ async function wizTestInner(btn){
     const r = await pollTestResult(wiz.savedProvider, wiz.savedIndex, {sent:b0.sent||0, failed:b0.failed||0}, testGen, 10);
     if(r.result==='stale'){ wiz.testing = false; return; }
     if(r.result==='sent'){ wiz.tested = true; wiz.testResult = {kind:'sent'}; toast(t('wiz.testOk')); }
-    else if(r.result==='failed'){ wiz.tested = false; wiz.testResult = {kind:'failed', error:r.error||t('common.unknownError')};
-      toast(t('wiz.testFailPill').replace(/<[^>]*>/g,'') + wiz.testResult.error, {kind:'err'}); }
+    else if(r.result==='failed'){ wiz.tested = false;
+      const info = providerErrInfo(r.error || t('common.unknownError'));
+      wiz.testResult = {kind:'failed', error:info.text + ' ' + info.next};
+      toast(t('test.failPrefix') + info.text + ' ' + info.next, {kind:'err'}); }
     else { wiz.tested = false; wiz.testResult = {kind:'timeout'};
       toast(t('wiz.testTimeoutPill').replace(/<[^>]*>/g,''), {kind:'warn'}); }
   }catch(e){
     wiz.tested = false;
-    wiz.testResult = {kind:'failed', error:errText(e)};
-    toast(t('test.failPrefix') + errText(e), {kind:'err'});
+    wiz.testResult = {kind:'failed', error:errText(e) + ' ' + errHint(e)};
+    toastErr(t('test.failPrefix'), e, {});
   }finally{
     wiz.testing = false;
     renderSetup();
@@ -10400,10 +10578,10 @@ async function wizPace(pace, btn){
     if(!next.alerts.general) next.alerts.general = {};
     next.alerts.general.cooldown = pace==='quiet' ? 300 : 60;
     if(pace==='quiet') next.alerts.general.max_notifications_per_hour = 30;
-    await api('/api/v1/config', {method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify({config: next})});
-    await loadConfig();
+    await putConfig(next);
+    await loadConfig(true);
     toast(t('wiz.paceApplied'));
-  }catch(e){ toast(t('save.failedPrefix') + errText(e), {kind:'err'}); }
+  }catch(e){ toastErr(t('save.failedPrefix'), e, {ctx:'save'}); }
 }
 function wizSecurityHtml(){
   if(wizAuthEnabled===null){
@@ -10438,7 +10616,7 @@ async function downloadYaml(){
     a.download = 'config.yml';
     a.click();
     setTimeout(()=>URL.revokeObjectURL(a.href), 1000);
-  }catch(e){ toast(t('yaml.downloadFailedPrefix') + errText(e)); }
+  }catch(e){ toastErr(t('yaml.downloadFailedPrefix'), e, {}); }
 }
 async function importYamlFile(input){
   const f = input.files && input.files[0];
@@ -10448,13 +10626,13 @@ async function importYamlFile(input){
     const text = await f.text();
     await api('/api/v1/config/yaml', {method:'PUT', headers:{'Content-Type':'text/yaml'}, body: text});
     toast(t('import.done'));
-    loadConfig();
+    loadConfig(true);
     // v0.1.8 (S7): the imported file is now the server config — drop any
     // stale YAML text so the card reloads fresh next time it opens.
     const impTa = document.getElementById('yamlText');
     if(impTa) impTa.value = '';
     yamlOrig = null;
-  }catch(e){ toast(t('import.failedPrefix') + errText(e)); }
+  }catch(e){ toastErr(t('import.failedPrefix'), e, {}); }
   input.value = '';
 }
 // Phase 9 (Direction A): build the sidebar's config section items from
@@ -10725,8 +10903,13 @@ async function doLoginInner(){
     await api('/api/v1/auth/login', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({password:pw.value})});
     pw.value = ''; if(err) err.textContent = '';
     hideLogin();
+    // loadConfig keeps unsaved edits (session-expiry re-login) and says so.
     loadConfig(); refreshNotifState(); applyInitialRoute();
-  }catch(e){ if(err) err.textContent = t('sys.loginFailed'); }
+  }catch(e){
+    if(err) err.textContent = (e && e.status === 401) ? t('sys.loginFailed')
+      : (/failed to fetch|networkerror|load failed/i.test(String(e && e.message || e)) ? t('sys.loginNetwork')
+         : t('sys.loginFailed') + ' ' + errHint(e));
+  }
 }
 async function checkAuth(){
   try{
@@ -10793,7 +10976,7 @@ async function renderAuthBox(){
 async function createBackup(btn){
   await withBusy('backup-create', btn, async ()=>{
     try{ await api('/api/v1/backups', {method:'POST'}); toast(t('sys.createdToast'), {kind:'ok'}); loadSystem(); }
-    catch(e){ toast(errText(e), {kind:'err'}); }
+    catch(e){ toastErr('', e, {}); }
   });
 }
 // v0.3.0 WS-D: restore rehearsal. Preview first (integrity, offline
@@ -10860,7 +11043,7 @@ async function rehearseBackupInner(name){
   try{
     const data = await api('/api/v1/backups/' + encodeURIComponent(name) + '/rehearse', {method:'POST'});
     renderRehearse(data.report, {kind:'stored', name:name, label:name});
-  }catch(e){ toast(errText(e), {kind:'err'}); }
+  }catch(e){ toastErr('', e, {}); }
 }
 async function confirmRestore(){ return withBusy('backup-restore', null, ()=>confirmRestoreInner()); }
 async function confirmRestoreInner(){
@@ -10878,14 +11061,14 @@ async function confirmRestoreInner(){
     }
     cancelRehearse();
     toast(t('sys.restoredToast'));
-    loadConfig(); loadSystem();
-  }catch(e){ toast(errText(e), {kind:'err'}); }
+    loadConfig(true); loadSystem();
+  }catch(e){ toastErr('', e, {}); }
 }
 async function deleteBackup(name, btn){
   if(!await confirmDialog({message:t('sys.deleteConfirm').replace('{name}', name), danger:true})) return;
   await withBusy('backup-delete:' + name, btn, async ()=>{
     try{ await api('/api/v1/backups/' + encodeURIComponent(name), {method:'DELETE'}); toast(t('sys.deletedToast'), {kind:'ok'}); loadSystem(); }
-    catch(e){ toast(errText(e), {kind:'err'}); }
+    catch(e){ toastErr('', e, {}); }
   });
 }
 async function importBackup(input){ return withBusy('backup-import', null, ()=>importBackupInner(input)); }
@@ -10901,7 +11084,7 @@ async function importBackupInner(input){
     if(!r.ok) throw new Error(r.status + ' ' + await r.text());
     const data = await r.json();
     renderRehearse(data.report, {kind:'upload', file:file, label:file.name});
-  }catch(e){ toast(errText(e), {kind:'err'}); }
+  }catch(e){ toastErr('', e, {}); }
 }
 async function setConsolePassword(){ return withBusy('pw-set', null, ()=>setConsolePasswordInner()); }
 async function setConsolePasswordInner(){
@@ -10914,7 +11097,7 @@ async function setConsolePasswordInner(){
       body:JSON.stringify({current:cur ? cur.value : '', next:next.value})});
     toast(t('sys.pwSetToast'));
     renderAuthBox();
-  }catch(e){ toast(errText(e), {kind:'err'}); }
+  }catch(e){ toastErr('', e, {}); }
 }
 async function disableConsolePassword(){ return withBusy('pw-off', null, ()=>disableConsolePasswordInner()); }
 async function disableConsolePasswordInner(){
@@ -10925,7 +11108,7 @@ async function disableConsolePasswordInner(){
       body:JSON.stringify({current:cur ? cur.value : ''})});
     toast(t('sys.pwOffToast'));
     renderAuthBox();
-  }catch(e){ toast(errText(e), {kind:'err'}); }
+  }catch(e){ toastErr('', e, {}); }
 }
 async function doLogout(){
   try{ await api('/api/v1/auth/logout', {method:'POST'}); }catch(_){}
@@ -10988,12 +11171,11 @@ async function saveVersionSwitchesInner(){
     c.alerts.general = c.alerts.general || {};
     c.alerts.general.update_check_enabled = !!(upd && upd.checked);
     c.alerts.general.metrics_enabled = !!(met && met.checked);
-    await api('/api/v1/config', {method:'PUT', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({config: c})});
+    await putConfig(c, {base: d.version || ''});
     toast(t('sys.versionSavedToast'));
-    loadConfig();
+    loadConfig(true);
     checkUpdateBanner();
-  }catch(e){ toast(errText(e), {kind:'err'}); renderVersionBox(); }
+  }catch(e){ toastErr('', e, {}); renderVersionBox(); }
 }
 
 try{ const nhRaw = sessionStorage.getItem('fn-needs-h'); const nh = nhRaw === null ? -1 : Number(nhRaw);

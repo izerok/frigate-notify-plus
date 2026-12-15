@@ -37,7 +37,7 @@ func PostReload(ctx context.Context, input *struct{}) (*ReloadOutput, error) {
 			return
 		}
 		newconfig := config.ConfigData
-		go reloadCfg(newconfig, true, true)
+		_ = reloadCfg(newconfig, true, true)
 	}()
 
 	log.Trace().

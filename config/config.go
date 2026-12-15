@@ -1,6 +1,9 @@
 package config
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	stdjson "encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -132,42 +135,83 @@ func ApplyProxyRuntime() {
 	proxyx.Configure(ConfigData.Alerts.General.Proxy.URL, ConfigData.Alerts.General.Proxy.NoProxy, ConfigData.Frigate.Server)
 }
 
-func Save(skipBackup bool) {
+// VersionOf returns an opaque version token for a config value: the
+// SHA-256 of its canonical JSON. It is a runtime token only — nothing
+// is stored in the config file (zero migration) — and it lets a save
+// prove which config it was edited from, so a stale editor gets a 409
+// instead of silently overwriting a newer save.
+func VersionOf(cfg Config) string {
+	data, err := stdjson.Marshal(cfg)
+	if err != nil {
+		return ""
+	}
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
+// CurrentVersion is the version token of the running config.
+func CurrentVersion() string { return VersionOf(ConfigData) }
+
+// Save writes the running config to ConfigFile. A write failure is
+// returned to the caller: a save that did not reach disk must never be
+// reported as saved (the old code only logged it, and the UI toasted
+// success while a restart would lose the change).
+func Save(skipBackup bool) error {
+	return SaveConfig(ConfigData, skipBackup)
+}
+
+// SaveConfig writes cfg to ConfigFile, optionally keeping a timestamped
+// backup of the previous file first. It does not touch ConfigData, so
+// callers can persist a candidate config before making it live and
+// keep the old config running when the write fails.
+func SaveConfig(cfg Config, skipBackup bool) error {
 	log.Debug().Msg("Writing new config file")
 
-	data, err := yml.Marshal(&ConfigData)
+	data, err := yml.Marshal(&cfg)
 	if err != nil {
 		log.Error().Err(err).Msg("Unable to save config")
-		return
+		return fmt.Errorf("unable to save config: %w", err)
 	}
 
-	// Store backup of original config, if requested
+	// Store backup of original config, if requested. A missing original
+	// (first save) is fine; any other backup failure aborts the save
+	// rather than overwriting the only copy unprotected.
 	if !skipBackup {
 		original, err := os.Open(ConfigFile)
-		if err != nil {
+		switch {
+		case err == nil:
+			newFile := fmt.Sprintf("%s-%s.bak", ConfigFile, time.Now().Format("20060102150405"))
+			backupFile, cerr := os.Create(newFile)
+			if cerr != nil {
+				original.Close()
+				log.Error().Err(cerr).Msg("Unable to create config backup")
+				return fmt.Errorf("unable to create config backup: %w", cerr)
+			}
+			_, copyErr := io.Copy(backupFile, original)
+			closeErr := backupFile.Close()
+			original.Close()
+			if copyErr != nil {
+				return fmt.Errorf("unable to create config backup: %w", copyErr)
+			}
+			if closeErr != nil {
+				return fmt.Errorf("unable to create config backup: %w", closeErr)
+			}
+			log.Info().Msgf("Created config file backup: %v", newFile)
+		case os.IsNotExist(err):
+			// First save: nothing to back up yet.
+		default:
 			log.Error().Err(err).Msg("Unable to create config backup")
+			return fmt.Errorf("unable to create config backup: %w", err)
 		}
-		defer original.Close()
-
-		newFile := fmt.Sprintf("%s-%s.bak", ConfigFile, time.Now().Format("20060102150405"))
-		copy, err := os.Create(newFile)
-		if err != nil {
-			log.Error().Err(err).Msg("Unable to create config backup")
-		}
-		defer copy.Close()
-
-		io.Copy(copy, original)
-		log.Info().Msgf("Created config file backup: %v", newFile)
-
 	}
 
-	err = os.WriteFile(ConfigFile, data, 0644)
-	if err != nil {
+	if err := os.WriteFile(ConfigFile, data, 0644); err != nil {
 		log.Error().Err(err).Msg("Unable to save config")
-		return
+		return fmt.Errorf("unable to save config: %w", err)
 	}
 
 	log.Info().Msg("Config file saved")
+	return nil
 }
 
 func processENV(s, v string) (string, interface{}) {
