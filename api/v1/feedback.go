@@ -203,9 +203,9 @@ var (
 
 // verifyProposalApplied checks, after reload, that the patch is live
 // in the running config and that the config file on disk parses and
-// validates offline carrying the same patch. config.Save only logs
-// write failures, so this read-back is what makes a failed save a
-// rollback instead of a silent divergence.
+// validates offline carrying the same patch. reloadCfg now returns
+// write failures, and this read-back additionally proves the file on
+// disk carries the patch, so any divergence is a rollback.
 func verifyProposalApplied(p notifier.Proposal) error {
 	if !notifier.ProposalPatchPresent(config.ConfigData, p) {
 		return fmt.Errorf("patch is not present in the running config after reload")
@@ -309,8 +309,7 @@ func PostProposalApprove(ctx context.Context, input *ProposalIDInput) (*Proposal
 				err = fmt.Errorf("config reload panicked: %v", r)
 			}
 		}()
-		feedbackReloadCfg(newConfig, false, false)
-		return nil
+		return feedbackReloadCfg(newConfig, false, false)
 	}()
 	if applyErr != nil {
 		return nil, rollback(applyErr)

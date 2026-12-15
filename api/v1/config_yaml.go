@@ -2,6 +2,7 @@ package apiv1
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 
@@ -24,6 +25,10 @@ func GetConfigYAML(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "text/yaml; charset=utf-8")
+	// The version token travels in a header (the body is the YAML
+	// itself); the editor sends it back on PUT for the same stale-save
+	// protection as the form.
+	w.Header().Set("X-Config-Version", config.CurrentVersion())
 	w.Write(data)
 }
 
@@ -48,14 +53,26 @@ func PutConfigYAML(w http.ResponseWriter, r *http.Request) {
 		writeYAMLResult(w, http.StatusUnprocessableEntity, "validation error", errs)
 		return
 	}
-	go reloadCfg(newConfig, false, false)
+	// Synchronous like PUT /config: a 202 here means written and live,
+	// a write failure is a 500 the editor can show, and a stale
+	// X-Config-Version is a 409 instead of a silent overwrite.
+	baseVersion := r.Header.Get("X-Config-Version")
+	if err := reloadCfgChecked(newConfig, false, false, baseVersion, false); err != nil {
+		if errors.Is(err, errConfigConflict) {
+			writeYAMLResult(w, http.StatusConflict, "conflict", []string{err.Error()})
+			return
+		}
+		writeYAMLResult(w, http.StatusInternalServerError, "save failed", []string{err.Error()})
+		return
+	}
 	writeYAMLResult(w, http.StatusAccepted, "ok", nil)
 }
 
 func writeYAMLResult(w http.ResponseWriter, status int, result string, errs []string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	resp := map[string]interface{}{"status": result}
+	resp := map[string]interface{}{"status": result, "version": config.CurrentVersion()}
+	w.Header().Set("X-Config-Version", config.CurrentVersion())
 	if len(errs) > 0 {
 		resp["errors"] = errs
 	}

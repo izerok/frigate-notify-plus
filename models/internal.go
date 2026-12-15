@@ -78,6 +78,10 @@ func (n *NotifierStatus) NotifSuccess() {
 	n.LastSuccess = time.Now()
 	n.Sent += 1
 	n.Status = "ok"
+	// A success clears the last error: the channel has recovered, and
+	// a stale LastError must not keep it flagged as failing until the
+	// next restart. Failed/LastFailure stay as the cumulative record.
+	n.LastError = ""
 }
 
 func (n *NotifierStatus) NotifFailure(message string) {

@@ -116,7 +116,8 @@ func restoreArchive(data []byte) ([]string, error) {
 	}
 	if restoredConfig != nil {
 		// skipSave: the restored config.yml is already on disk verbatim.
-		go reloadCfg(*restoredConfig, true, true)
+		// Synchronous so the restore response means the config is live.
+		_ = reloadCfg(*restoredConfig, true, true)
 	}
 	files := make([]string, 0, len(manifest.Files))
 	for _, f := range manifest.Files {
