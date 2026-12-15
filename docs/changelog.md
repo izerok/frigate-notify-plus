@@ -1,5 +1,11 @@
 # Changelog
 
+## [v0.15.0](https://github.com/izerok/frigate-notify-plus/releases/tag/v0.15.0) - Dec 16 2026
+
+「诚实」第十轮：两份审计（四旅程、敢长期开着）排名项落地。保存链此前已诚实，这一轮补默认与总览：版本号单一事实源+发版门禁（修 v0.14.0 自报 v0.13.0）、非向导新装防刷屏起步值（存量零迁移）、总览今日失败计入要你处理且口径统一去重、诊断包 2.0 与错误面直达、能力矩阵三路可达、移动策略首屏去芯片墙、问通知折叠、测试按 test_id 报逐渠道真值。零新配置键。好用仍待真机确认，不宣称完成。
+
+"Honesty" round 10: ranked items from two audits (four journeys; safe to leave running). The save chain was already truthful; this round fixes defaults and the overview: version single source of truth with a release gate (v0.14.0 reported v0.13.0), anti-spam starter values for non-wizard first channels (zero migration), today's failures in Needs attention with one time window and no duplicated facts, diagnostic bundle 2.0 reachable from every error surface, capability matrix reachable three ways, mobile policy first screen without the chip wall, Ask filters folded, and test outcomes reported per dispatch by test id. Zero new config keys. Good-to-use still awaits real-device confirmation; not claimed complete.
+
 ## [v0.14.0](https://github.com/izerok/frigate-notify-plus/releases/tag/v0.14.0) - Dec 16 2026
 
 「社区学习落地」第九轮：对照同类通知产品与设计实践的语义审计，落地排名项。总览首屏先答四问、近 24 小时打扰量与最吵相机一眼可见；12 渠道能力矩阵显形、信任说明贴在填密钥的动作旁；测试失败三段式（发生了什么/什么还安全/下一步点哪）。零新配置键、零迁移（账本 summary 新增只读字段 by_camera_sent）。好用仍待真机确认，不宣称完成。
