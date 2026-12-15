@@ -880,6 +880,10 @@ input[type=text], input[type=number], input[type=password], input[type=time], in
 textarea { padding:8px 12px; min-height: 90px; line-height:1.6; font-family: var(--fn-mono); font-size:var(--t-sub); resize: vertical; }
 input:hover, select:hover, textarea:hover { border-color: var(--fn-border-strong); }
 input:focus, select:focus, textarea:focus { outline: none; border-color: var(--fn-accent); box-shadow:var(--e-card); }
+input:focus-visible, select:focus-visible, textarea:focus-visible,
+.sb-search input:focus, .search-wrap input:focus {
+  outline: 2px solid var(--fn-focus, var(--fn-accent)); outline-offset: 1px; border-color: var(--fn-accent);
+}
 input::placeholder, textarea::placeholder { color: var(--fn-text-faint); }
 input[type=checkbox] { accent-color: var(--fn-accent-fill); width: 16px; height: 16px; vertical-align: -3px; }
 .field { display: flex; flex-direction: column; gap:4px; min-width: 0; margin:0; }
@@ -1176,7 +1180,7 @@ input[type=checkbox] { accent-color: var(--fn-accent-fill); width: 16px; height:
 .prof-menu > summary { cursor: pointer; list-style: none; width: 26px; min-height: 26px; display: grid; place-items: center; border-radius:var(--r-ctl); color: var(--fn-text-muted); font-size:var(--t-card); line-height: 1; }
 .prof-menu > summary::-webkit-details-marker { display: none; }
 .prof-menu > summary:hover { background: var(--fn-surface-3); color: var(--fn-text); }
-.prof-menu-items, .menu-items { position: absolute; right: 0; top: calc(100% + 5px); z-index: 35; display: flex; flex-direction: column; gap:2px; min-width: 150px; padding:4px; border: 1px solid var(--fn-border); border-radius:var(--r-ctl); background: var(--fn-surface); box-shadow:var(--e-card); }
+.prof-menu-items, .menu-items { position: absolute; right: 0; top: calc(100% + 5px); z-index: 35; display: flex; flex-direction: column; gap:8px; min-width: 150px; padding:4px; border: 1px solid var(--fn-border); border-radius:var(--r-ctl); background: var(--fn-surface); box-shadow:var(--e-card); }
 .prof-menu-items .btn, .menu-items .btn { border: 0; justify-content: flex-start; width: 100%; text-align: left; }
 .menu { position: relative; display: inline-block; }
 .menu > summary { list-style: none; cursor: pointer; }
@@ -1293,6 +1297,8 @@ pre.tpl-prev { margin:0; padding:0; background: transparent; border: 0; white-sp
 .toast-item .toast-close { flex: none; border: 0; background: none; padding:8px; min-width:36px; min-height:36px; color: var(--fn-text-faint); cursor: pointer; border-radius:var(--r-ctl); line-height: 0; }
 .toast-item .toast-close:hover { color: var(--fn-text); background: var(--fn-surface-3); }
 @media (max-width: 720px) { #toast { bottom: calc(74px + env(safe-area-inset-bottom)); } }
+body.has-dirty-dock #toast { bottom: 104px; }
+@media (max-width: 720px) { body.has-dirty-dock #toast { bottom: calc(196px + env(safe-area-inset-bottom)); } }
 .is-busy { position: relative; pointer-events: none; opacity: .72; }
 button.is-busy::after, .btn.is-busy::after { content: ""; display: inline-block; width: 12px; height: 12px; margin-left:8px; vertical-align: -2px; border: 2px solid currentColor; border-top-color: transparent; border-radius: 50%; animation: fn-spin .7s linear infinite; }
 .qswitch.is-busy::after, .quick-scene.is-busy::after, .notif-pill.is-busy::after { content: none; }
@@ -1831,6 +1837,9 @@ button.ledger-chip.active{background:var(--fn-accent-soft);border-color:var(--fn
 button.fb-hour{border:0;background:none;font:inherit;color:inherit;cursor:pointer;padding:0;border-radius:var(--r-ctl)}
 button.fb-hour:hover .fb-hour-bar{filter:brightness(1.12)}
 .hist-mobile-toggles{display:none}
+#page-history:not(.more-filters-open) .hist-adv{display:none}
+#page-history.more-filters-open .hist-adv{display:inline-flex}
+#page-history.more-filters-open .hist-dates.hist-adv,#page-history.more-filters-open .hist-export.hist-adv{display:inline-flex}
 .hist-clear-filters{white-space:nowrap}
 .recent-fb{opacity:.68;max-height:none;margin-top:4px;overflow:visible}
 .recent-wrap:hover .recent-fb,.recent-wrap:focus-within .recent-fb{opacity:1;max-height:none;margin-top:4px}
@@ -1890,6 +1899,43 @@ button.fb-hour:hover .fb-hour-bar{filter:brightness(1.12)}
   .hist-more,.fb-mark-row .btn{min-height:44px}
   .chip-add,.dir-chip,.tpl-chips .chip,.choice{min-height:44px}
   .prof-enable{display:inline-flex;align-items:center;min-height:44px;min-width:44px;justify-content:center}
+  /* v0.8.0 F4: silence right under scenes, inside the first screen */
+  #dashQuickBody{display:flex;flex-direction:column}
+  #dashQuickBody .dash-sync{order:0}
+  #dashQuickBody .quick-scenes{order:1;margin-bottom:8px}
+  #dashQuickBody .quick-mute{order:2;margin:0 0 4px;min-height:44px}
+  #dashQuickBody .quick-row{order:3;padding:6px 0}
+  .quick-scene{min-height:44px}
+  .dash-stats{gap:8px;margin-bottom:8px}
+  .dash-stat{padding:8px 12px}
+  .need-row{padding:8px 10px;gap:6px}
+  .qswitch{width:52px;height:40px}
+  .qswitch::after{top:5px;left:5px;width:28px;height:28px}
+  .qswitch.on::after{left:19px}
+  .ctrl-row .qswitch{width:52px;height:40px}
+  .help-btn{width:28px;height:28px}
+  .help-btn::after{content:"";position:absolute;inset:-8px}
+  .scene-member{min-height:44px}
+  .scene-member input[type=checkbox]{width:24px;height:24px}
+  select{min-height:44px}
+  #sysBackupList td:last-child .btn{min-width:44px}
+  .topbar-lab{display:block;font-size:10px;line-height:1.1;font-weight:600}
+  .icon-btn.has-lab{width:auto;min-width:44px;height:48px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:2px 4px}
+  .theme-menu summary.has-lab{width:auto;min-width:44px;height:48px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:2px 4px}
+  .bottombar button{font-size:11px;white-space:nowrap}
+}
+.topbar-lab{display:none}
+@media (max-width:720px){
+  .topbar-lab{display:block}
+  .help-btn{width:36px;height:36px}
+  summary{min-height:44px}
+  select{height:44px;min-height:44px}
+  input[type=checkbox]{width:24px;height:24px}
+  .rule-target{width:24px;height:24px}
+  #page-dashboard .page-sub{display:none}
+  #page-dashboard .page-head{margin-bottom:8px}
+  .dash-needs .card-head{margin-bottom:4px}
+  .quick-row{min-height:48px}
 }
 @media (prefers-reduced-motion:reduce){.skel-line,.skel-block,.wiz-attention{animation:none}}
 
@@ -2177,6 +2223,13 @@ label:has(>input[type=checkbox])>input[type=checkbox]{ flex:none; }
 }
 @media (max-width:420px){ .grid{ grid-template-columns:1fr; } }
 
+/* v0.8.0 final mobile target overrides (must stay last) */
+@media (max-width:720px){
+  .help-btn{width:36px;height:36px}
+  .sub-fold>summary,.note-fold>summary{min-height:44px}
+  .field select,.inline-field select{height:44px;min-height:44px}
+  input.rule-target{width:24px;height:24px}
+}
 </style>
 </head>
 <body>
@@ -2253,11 +2306,11 @@ label:has(>input[type=checkbox])>input[type=checkbox]{ flex:none; }
     </div>
     <div class="topbar-actions">
       <button type="button" class="notif-pill unknown" data-notif-btn onclick="toggleNotif(this)" title="开启 / 暂停全部通知" aria-label="切换通知状态" data-i18n-title="shell.notifToggleTitle" data-i18n-aria="shell.notifToggleAria"><span class="dot"></span><span class="notif-text" data-i18n="shell.notifStateLoading">通知状态…</span></button>
-      <button type="button" class="icon-btn mobile-only" id="mobileSearchBtn" onclick="toggleMobileSearch()" title="搜索功能或设置" aria-label="搜索功能或设置" aria-expanded="false" data-i18n-title="nav.searchOpen" data-i18n-aria="nav.searchOpen"><svg class="icon" aria-hidden="true"><use href="#i-search"></use></svg></button>
-      <button type="button" class="icon-btn" onclick="sendTest()" title="发送测试通知" aria-label="发送测试通知" data-i18n-title="shell.sendTest" data-i18n-aria="shell.sendTest"><svg class="icon" aria-hidden="true"><use href="#i-send"></use></svg></button>
-      <button type="button" class="icon-btn" id="modeToggleBtn" onclick="toggleMode()" title="切换到深色" aria-label="切换到深色"><svg class="icon" aria-hidden="true"><use href="#i-moon" id="modeToggleIcon"></use></svg></button>
+      <button type="button" class="icon-btn has-lab mobile-only" id="mobileSearchBtn" onclick="toggleMobileSearch()" title="搜索功能或设置" aria-label="搜索功能或设置" aria-expanded="false" data-i18n-title="nav.searchOpen" data-i18n-aria="nav.searchOpen"><svg class="icon" aria-hidden="true"><use href="#i-search"></use></svg><span class="topbar-lab" data-i18n="shell.searchShort">搜索</span></button>
+      <button type="button" class="icon-btn has-lab" onclick="sendTest()" title="发送测试通知" aria-label="发送测试通知" data-i18n-title="shell.sendTest" data-i18n-aria="shell.sendTest"><svg class="icon" aria-hidden="true"><use href="#i-send"></use></svg><span class="topbar-lab" data-i18n="shell.sendTestShort">测试</span></button>
+      <button type="button" class="icon-btn has-lab" id="modeToggleBtn" onclick="toggleMode()" title="切换到深色" aria-label="切换到深色"><svg class="icon" aria-hidden="true"><use href="#i-moon" id="modeToggleIcon"></use></svg><span class="topbar-lab" data-i18n="shell.modeShort">深浅</span></button>
       <details class="theme-menu">
-        <summary class="icon-btn" title="切换主题" aria-label="切换主题" data-i18n-title="shell.switchTheme" data-i18n-aria="shell.switchTheme"><svg class="icon" aria-hidden="true"><use href="#i-palette"></use></svg></summary>
+        <summary class="icon-btn has-lab" title="切换主题" aria-label="切换主题" data-i18n-title="shell.switchTheme" data-i18n-aria="shell.switchTheme"><svg class="icon" aria-hidden="true"><use href="#i-palette"></use></svg><span class="topbar-lab" data-i18n="shell.themeShort">主题</span></summary>
         <div class="theme-pop">
           <div class="pop-label" data-i18n="shell.themeGroup">主题</div>
           <div class="theme-switch" role="group" aria-label="主题" data-i18n-aria="shell.themeGroup">
@@ -2395,16 +2448,16 @@ label:has(>input[type=checkbox])>input[type=checkbox]{ flex:none; }
           </div>
           <div class="hist-toolbar" id="histToolbar">
             <div class="search-wrap"><svg class="icon" aria-hidden="true"><use href="#i-search"></use></svg><input type="search" id="histSearch" placeholder="搜索相机、对象或通知文案…" aria-label="搜索通知" data-i18n-ph="hist.searchPh" data-i18n-aria="hist.searchAria" oninput="histFilterChanged()"></div>
-            <label class="inline-field"><span data-i18n="hist.filterResult">结果</span> <select id="histFilterResult" onchange="loadHistoryPage(true)"><option value="" data-i18n="common.all">全部</option><option value="sent" data-i18n="hist.sent">已发送</option><option value="partial" data-i18n="hist.partial">部分失败</option><option value="failed" data-i18n="hist.failed">失败</option><option value="muted" data-i18n="hist.filterMuted">已静默 / 冷却</option><option value="filtered" data-i18n="hist.filtered">已过滤</option><option value="suppressed" data-i18n="hist.suppressed">被抑制</option><option value="held" data-i18n="hist.held">等待 GenAI</option></select></label>
-            <label class="inline-field"><span data-i18n="hist.filterChannel">渠道</span> <select id="histFilterProvider" onchange="loadHistoryPage(true)"><option value="" data-i18n="common.all">全部</option></select></label>
-            <label class="inline-field"><span data-i18n="hist.filterCamera">相机</span> <select id="histFilterCamera" onchange="loadHistoryPage(true)"><option value="" data-i18n="common.all">全部</option></select></label>
-            <label class="inline-field"><span data-i18n="hist.filterReason">原因</span> <select id="histFilterReason" onchange="loadHistoryPage(true)"><option value="" data-i18n="common.all">全部</option></select></label>
-            <label class="inline-field"><span data-i18n="hist.filterFrom">从</span> <input type="date" id="histFrom" onchange="loadHistoryPage(true)"></label>
-            <label class="inline-field"><span data-i18n="hist.filterTo">到</span> <input type="date" id="histTo" onchange="loadHistoryPage(true)"></label>
-            <span class="hist-dates"><button type="button" class="btn btn-sm ghost" onclick="histDateRange(0)" data-i18n="ui.dateToday">今天</button><button type="button" class="btn btn-sm ghost" onclick="histDateRange(7)" data-i18n="ui.date7d">7 天</button><button type="button" class="btn btn-sm ghost" onclick="histDateRange(-1)" data-i18n="ui.dateAll">全部时间</button></span>
+            <button type="button" class="btn btn-sm ghost" id="histMoreFiltersBtn" aria-expanded="false" onclick="toggleHistMoreFilters()"><span data-i18n="hist.moreFilters">更多筛选</span> <span class="count" id="histMoreFilterCount" hidden></span></button>
+            <label class="inline-field hist-adv"><span data-i18n="hist.filterChannel">渠道</span> <select id="histFilterProvider" onchange="loadHistoryPage(true)"><option value="" data-i18n="common.all">全部</option></select></label>
+            <label class="inline-field hist-adv"><span data-i18n="hist.filterCamera">相机</span> <select id="histFilterCamera" onchange="loadHistoryPage(true)"><option value="" data-i18n="common.all">全部</option></select></label>
+            <label class="inline-field hist-adv"><span data-i18n="hist.filterReason">原因</span> <select id="histFilterReason" onchange="loadHistoryPage(true)"><option value="" data-i18n="common.all">全部</option></select></label>
+            <label class="inline-field hist-adv"><span data-i18n="hist.filterFrom">从</span> <input type="date" id="histFrom" onchange="loadHistoryPage(true)"></label>
+            <label class="inline-field hist-adv"><span data-i18n="hist.filterTo">到</span> <input type="date" id="histTo" onchange="loadHistoryPage(true)"></label>
+            <span class="hist-dates hist-adv"><button type="button" class="btn btn-sm ghost" onclick="histDateRange(0)" data-i18n="ui.dateToday">今天</button><button type="button" class="btn btn-sm ghost" onclick="histDateRange(7)" data-i18n="ui.date7d">7 天</button><button type="button" class="btn btn-sm ghost" onclick="histDateRange(-1)" data-i18n="ui.dateAll">全部时间</button></span>
             <button type="button" class="btn btn-sm hist-clear-filters" id="histClearFilters" onclick="clearHistFilters()" hidden data-i18n="hist.clearFilters">清除筛选</button>
             <span class="hist-summary" id="histSummary"></span>
-            <span class="hist-export"><button type="button" class="btn btn-sm" onclick="exportHistory('json')" data-i18n="hist.exportJson">导出 JSON</button> <button type="button" class="btn btn-sm" onclick="exportHistory('csv')" data-i18n="hist.exportCsv">导出 CSV</button></span>
+            <span class="hist-export hist-adv"><button type="button" class="btn btn-sm" onclick="exportHistory('json')" data-i18n="hist.exportJson">导出 JSON</button> <button type="button" class="btn btn-sm" onclick="exportHistory('csv')" data-i18n="hist.exportCsv">导出 CSV</button></span>
           </div>
           <div id="historyBox" class="muted" aria-busy="true"><span class="visually-hidden" data-i18n="common.loadingAria">正在加载</span><span class="skel" aria-hidden="true"><span class="skel-line w80"></span><span class="skel-line"></span><span class="skel-line w60"></span></span></div>
           <div class="hist-more" id="histMore" hidden><button type="button" class="btn" id="histMoreBtn" onclick="loadHistoryPage(false)" data-i18n="hist.loadMore">加载更多</button></div>
@@ -2503,8 +2556,8 @@ label:has(>input[type=checkbox])>input[type=checkbox]{ flex:none; }
             <button type="button" class="btn" onclick="ctrlScenePreset('night')" data-i18n="ctrl.scenePresetNight">夜间</button>
           </div>
           <div class="row" style="flex-wrap:wrap;margin-top:8px">
-            <label class="inline-field"><span data-i18n="ctrl.sceneName">名字</span> <input type="text" id="ctrlSceneName" placeholder="例如：离家" data-i18n-ph="ctrl.sceneNamePh"></label>
-            <label class="inline-field"><span data-i18n="ctrl.sceneSlug">标识（slug）</span> <input type="text" id="ctrlSceneSlug" placeholder="小写字母、数字、下划线" data-i18n-ph="ctrl.newSlugPh"></label>
+            <label class="inline-field"><span data-i18n="ctrl.sceneName">名字</span> <input type="text" id="ctrlSceneName" data-validate="name" placeholder="例如：离家" data-i18n-ph="ctrl.sceneNamePh"></label>
+            <label class="inline-field"><span data-i18n="ctrl.sceneSlug">标识（slug）</span> <input type="text" id="ctrlSceneSlug" data-validate="slug" placeholder="小写字母、数字、下划线" data-i18n-ph="ctrl.newSlugPh"></label>
             <label class="inline-field"><span data-i18n="prof.sceneBind">绑定 Frigate profile</span> <input type="text" id="ctrlSceneProfile" list="ctrlProfileList" placeholder="留空不动 · none 停用" data-i18n-ph="prof.sceneBindPh"><datalist id="ctrlProfileList"></datalist></label>
           </div>
           <p class="muted" style="margin:6px 0 0" data-i18n="prof.sceneBindNote">激活场景时一并切换到该 profile（留空不动，none 停用）。切换会清除 Frigate 的运行时临时开关覆盖。</p>
@@ -2554,8 +2607,8 @@ label:has(>input[type=checkbox])>input[type=checkbox]{ flex:none; }
           <details class="ctrl-fold" id="ctrlNewFold">
             <summary data-i18n="ctrl.newTitle">新建开关</summary>
           <div class="row" style="flex-wrap:wrap">
-            <label class="inline-field"><span data-i18n="ctrl.newName">名字</span> <input type="text" id="ctrlNewName" placeholder="例如：即时通知" data-i18n-ph="ctrl.newNamePh"></label>
-            <label class="inline-field"><span data-i18n="ctrl.newSlug">标识（slug）</span> <input type="text" id="ctrlNewSlug" placeholder="小写字母、数字、下划线" data-i18n-ph="ctrl.newSlugPh"></label>
+            <label class="inline-field"><span data-i18n="ctrl.newName">名字</span> <input type="text" id="ctrlNewName" data-validate="name" placeholder="例如：即时通知" data-i18n-ph="ctrl.newNamePh"></label>
+            <label class="inline-field"><span data-i18n="ctrl.newSlug">标识（slug）</span> <input type="text" id="ctrlNewSlug" data-validate="slug" placeholder="小写字母、数字、下划线" data-i18n-ph="ctrl.newSlugPh"></label>
             <label class="inline-field"><span data-i18n="ctrl.newTargetKind">控制对象</span> <select id="ctrlNewKind" onchange="ctrlNewKindChanged()"><option value="all" data-i18n="ctrl.targetAll">不控制通知（独立开关）</option><option value="camera" data-i18n="ctrl.targetCamera">指定相机</option><option value="channel" data-i18n="ctrl.targetChannel">指定渠道</option><option value="instant" data-i18n="ctrl.targetInstant">即时通知</option><option value="scheduled" data-i18n="ctrl.targetScheduled">定时通知</option></select></label>
             <label class="inline-field" id="ctrlNewTargetWrap" style="display:none"><span data-i18n="ctrl.newTargetId">目标</span> <input type="text" id="ctrlNewTarget" placeholder="相机名，如 front_door" data-i18n-ph="ctrl.newTargetIdPh" list="ctrlCameraList"><datalist id="ctrlCameraList"></datalist></label>
             <button type="button" class="btn primary" onclick="ctrlCreate()" data-i18n="ctrl.createBtn">创建开关</button>
@@ -2806,6 +2859,14 @@ Object.assign(I18N.zh, {"ui.pullDown": "下拉刷新", "ui.refreshFailed": "刷�
   "test.unsavedTitle": "先保存再测试", "test.unsavedBody": "测试发送用的是已保存的配置，这个渠道还有未保存的更改（或尚未保存）。保存后会自动发送测试。",
   "test.saveAndTest": "保存并测试", "test.disabledFirst": "这个渠道还没启用：先打开卡头开关，再保存并测试。",
   "test.emptyField": "先填写{field}，再发送测试。", "test.unsavedStatus": "有未保存更改，尚未发送测试"});
+Object.assign(I18N.zh, {"diff.enabledOn": "已启用", "diff.enabledOff": "未启用", "diff.filled": "已填",
+  "diff.itemsN": "{n} 项", "diff.ruleName": "规则「{name}」", "save.savedUndo": "已保存",
+  "hist.moreFilters": "更多筛选", "sys.filesN": "{n} 项", "nav.subAnomaly": "{n} 个异常",
+  "shell.sendTestShort": "测试", "shell.modeShort": "深浅", "shell.themeShort": "主题", "shell.searchShort": "搜索"});
+Object.assign(I18N.en, {"diff.enabledOn": "enabled", "diff.enabledOff": "disabled", "diff.filled": "filled",
+  "diff.itemsN": "{n} items", "diff.ruleName": "rule “{name}”", "save.savedUndo": "Saved",
+  "hist.moreFilters": "More filters", "sys.filesN": "{n} items", "nav.subAnomaly": "{n} failing",
+  "shell.sendTestShort": "Test", "shell.modeShort": "Mode", "shell.themeShort": "Theme", "shell.searchShort": "Search"});
 Object.assign(I18N.en, {"ui.pullDown": "Pull to refresh", "ui.refreshFailed": "Refresh failed; you may be seeing stale data",
   "test.unsavedTitle": "Save before testing", "test.unsavedBody": "Test sends use the saved configuration, and this channel has unsaved changes (or is not saved yet). The test will send automatically after saving.",
   "test.saveAndTest": "Save & test", "test.disabledFirst": "This channel is not enabled yet: turn on the switch in the card header, then save and test.",
@@ -2891,6 +2952,8 @@ const FIELD_LABELS = {
   ignoressl:'不验证服务器证书', tls:'用加密连接（TLS）', msguuid:'消息带唯一编号',
   disable_embed:'不用卡片样式发', snap_bbox:'截图上画出检测框',
   snap_timestamp:'截图上显示时间', snap_crop:'截图只裁出检测到的东西',
+  cooldown:'冷却时间（秒）', camera_cooldown:'单相机冷却', enabled:'启用', title:'通知标题',
+  max_notifications_per_hour:'每小时上限', name:'名称', cameras:'相机', labels:'对象', zones:'区域',
   snap_hires:'发高清截图', testmode:'测试模式', proxy:'出站代理',
 };
 const FIELD_HELP_LEAF = {
@@ -3011,6 +3074,8 @@ const ENUM_LABELS = {
 // fieldHelpHtml / fieldHtml pick the twin when LANG==='en' and fall back to
 // the zh map per key, so an untranslated key can never render blank.
 const FIELD_LABELS_EN = {
+  cooldown:'Cooldown (seconds)', camera_cooldown:'Per-camera cooldown', enabled:'Enabled', title:'Alert title',
+  max_notifications_per_hour:'Hourly cap', name:'Name', cameras:'Cameras', labels:'Labels', zones:'Zones',
  "server": "Server address",
  "webhook": "Webhook URL",
  "token": "Secret / token",
@@ -3636,9 +3701,15 @@ document.addEventListener('keydown', (e)=>{
 // true/false, or the input string / null when opts.input is given.
 // Danger actions get a red primary; focus starts on Cancel (safe).
 let confirmResolve = null, confirmHasInput = false;
+const confirmQueue = [];
 function confirmDialog(opts){
   if(typeof opts === 'string') opts = {message:opts};
   return new Promise(resolve=>{
+    if(confirmResolve){ confirmQueue.push({opts:opts, resolve:resolve}); return; }
+    showConfirm(opts, resolve);
+  });
+}
+function showConfirm(opts, resolve){
     confirmResolve = resolve;
     confirmHasInput = opts.input !== undefined;
     document.getElementById('confirmTitle').textContent = opts.title || t('confirm.title');
@@ -3652,7 +3723,6 @@ function confirmDialog(opts){
     ok.className = 'btn ' + (opts.danger ? 'danger-solid' : 'primary');
     document.getElementById('confirmCancelBtn').textContent = t('common.cancel');
     openModal('confirmModal', confirmHasInput ? '#confirmInput' : '#confirmCancelBtn');
-  });
 }
 function confirmDialogDone(ok){
   const resolve = confirmResolve;
@@ -3662,6 +3732,8 @@ function confirmDialogDone(ok){
     : !!ok;
   closeModal('confirmModal');
   if(resolve) resolve(value);
+  const next = confirmQueue.shift();
+  if(next) setTimeout(()=>showConfirm(next.opts, next.resolve), 30);
 }
 document.addEventListener('keydown', (e)=>{
   if(!modalIsOpen('confirmModal')) return;
@@ -3733,6 +3805,10 @@ function setBusyBox(el, rows, rowH){
 }
 function clearBusyBox(el){ if(el) el.removeAttribute('aria-busy'); }
 // Skip link: move focus to main without polluting the hash route.
+function scrollBehavior(){
+  try{ return window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'; }
+  catch(_){ return 'smooth'; }
+}
 function skipToMain(ev){
   if(ev) ev.preventDefault();
   const main = document.getElementById('mainContent');
@@ -3788,8 +3864,19 @@ async function connRetry(btn){
     if(!connDown){ loadControls(); refreshNotifState(); }
   });
 }
+const inflightMutations = new Map();
 async function api(path, opts){
   const method = ((opts && opts.method) || 'GET').toUpperCase();
+  if(method !== 'GET'){
+    const key = method + ' ' + path + ' ' + (opts && typeof opts.body === 'string' ? opts.body : '');
+    if(inflightMutations.has(key)) return inflightMutations.get(key);
+    const p = apiRaw(path, opts, method).finally(()=>inflightMutations.delete(key));
+    inflightMutations.set(key, p);
+    return p;
+  }
+  return apiRaw(path, opts, method);
+}
+async function apiRaw(path, opts, method){
   try{
     const r = await fetch(path, opts);
     if(r.status===401) showLogin();
@@ -4023,6 +4110,8 @@ function dirStatusFor(key){
         (al[k] || []).forEach(p=>{ total++; if(p && p.enabled) enabled++; });
       });
       if(!total) return t('dir.noChannels');
+      const bad = Object.keys(window.__chanBad || {}).length;
+      if(bad) return total + ' ' + t('dir.channelsUnit') + ' · ' + t('nav.subAnomaly').replace('{n}', bad);
       return total + ' ' + t('dir.channelsUnit') + ' · ' + (enabled === total ? t('dir.allEnabled') : enabled + ' ' + t('dir.enabledSuffix'));
     }
     case 'routing': {
@@ -4216,7 +4305,7 @@ function cfgHomeSearchInput(input){
   const empty = document.getElementById('cfgHomeEmpty');
   if(empty) empty.style.display = visible ? 'none' : '';
   if(q && !visible){
-    const hits = searchIndex().filter(h=>h.hay.indexOf(q)!==-1).slice(0,6);
+    const hits = searchIndex().filter(h=>(h.label+' '+h.kw).toLowerCase().indexOf(q)!==-1).slice(0,6);
     if(hits.length && empty){
       empty.style.display = '';
       empty.innerHTML = hits.map(h=>'<button type="button" class="sb-search-item" onclick="'+h.go+'">'+esc(h.label)+'<small>'+esc(h.sub)+'</small></button>').join('');
@@ -4224,31 +4313,32 @@ function cfgHomeSearchInput(input){
   } else if(empty) empty.textContent = t('nav.searchNoMatch');
 }
 // Global search index: nav pages + config sections + deep-link leaves.
-const SEARCH_ALIASES = {'摄像头':'相机 camera','误报':'反馈 feedback','静音':'静默 mute','通用提醒':'冷却 cooldown','通知渠道':'渠道 channel','推送':'渠道 channel','密码':'备份 安全 password','主题':'外观 theme'};
-const SEARCH_KEYWORDS = {controls:'相机 摄像头 camera 场景 开关 静默 传感器 定时 scenes switches mute sensors schedule', system:'备份 密码 配对 homekit mqtt 主题 演示 小贴士 backup password pairing topics demo tips', app:'端口 主题 语言 深色 浅色 port theme language dark light appearance', frigate:'相机 摄像头 camera 连接 服务器 mqtt webapi profile connection server', providers:'渠道 密钥 token 推送 channel secret', routing:'路由 规则 升级 routing rules escalation', general:'冷却 标题 上限 代理 提醒规则 cooldown proxy hourly', genai:'摘要 解说 定时 summary narration schedule', threat:'威胁 优先级 紧急 threat priority urgent', quiet:'静默 安静 过滤 安静与过滤 quiet hours filter mute', rules:'发送规则 sending rules'};
+const SEARCH_ALIASES = {'摄像头':'相机 camera','误报':'反馈 feedback','静音':'静默 mute','通用提醒':'冷却 cooldown','通知渠道':'渠道 channel','推送':'渠道 channel','密码':'password','主题':'外观 theme'};
+const SEARCH_KEYWORDS = {controls:'相机 摄像头 camera 场景 开关 静默 传感器 定时 scenes switches mute sensors schedule', system:'备份 密码 配对 homekit mqtt 演示 小贴士 backup password pairing demo tips', app:'端口 主题 外观 语言 深色 浅色 port theme language dark light appearance', frigate:'相机 摄像头 camera 连接 服务器 mqtt webapi profile connection server', providers:'渠道 密钥 token 推送 channel secret', routing:'路由 规则 升级 routing rules escalation', general:'冷却 标题 上限 代理 提醒规则 cooldown proxy hourly', genai:'摘要 解说 定时 summary narration schedule', threat:'威胁 优先级 紧急 threat priority urgent', quiet:'静默 安静 过滤 安静与过滤 quiet hours filter mute', rules:'发送规则 冷却 cooldown sending rules'};
 function searchIndex(){
   const out = [];
-  NAV_ITEMS.forEach(it=>out.push({label:t(it.labelKey), sub:t('nav.group'+it.group[0].toUpperCase()+it.group.slice(1)), go:navGo(it), hay:(t(it.labelKey)+' '+it.key+' '+(SEARCH_KEYWORDS[it.key]||'')).toLowerCase()}));
+  const add = (label, sub, go, kw)=>out.push({label:label, sub:sub, go:go, kw:(kw || '').toLowerCase()});
+  NAV_ITEMS.forEach(it=>add(t(it.labelKey), t('nav.group'+it.group[0].toUpperCase()+it.group.slice(1)), navGo(it),
+    it.key + ' ' + (SEARCH_KEYWORDS[it.key] || '')));
   POLICY_TABS.forEach(tab=>{
-    out.push({label:t(tab.labelKey), sub:t('page.policy'), go:"if(policyGo('"+tab.key+"')!==false) showPage('config')", hay:(t(tab.labelKey)+' '+tab.key+' '+(SEARCH_KEYWORDS[tab.key]||'')).toLowerCase()});
+    add(t(tab.labelKey), t('page.policy'), "if(policyGo('"+tab.key+"')!==false) showPage('config')",
+      tab.key + ' ' + (SEARCH_KEYWORDS[tab.key] || ''));
   });
   CFG_SECTIONS.forEach(sec=>{
     const ptab = policyTabOf(policyTabForSec(sec.key));
-    out.push({label:t(sec.labelKey), sub:ptab ? t('page.policy')+' / '+t(ptab.labelKey) : t('page.'+navKeyForCfgSec(sec.key)), go:"if(cfgGo('"+sec.key+"')!==false) showPage('config')", hay:(t(sec.labelKey)+' '+sec.key+' '+t('cfg.'+sec.key+'Intro')+' '+(SEARCH_KEYWORDS[sec.key]||'')).toLowerCase()});
+    add(t(sec.labelKey), ptab ? t('page.policy')+' / '+t(ptab.labelKey) : t('page.'+navKeyForCfgSec(sec.key)),
+      "if(cfgGo('"+sec.key+"')!==false) showPage('config')", sec.key + ' ' + (SEARCH_KEYWORDS[sec.key] || ''));
     dirLeavesFor(sec.key).forEach(l=>{
-      const name = dirLeafLabel(l);
-      out.push({label:name, sub:t(sec.labelKey), go:"dirGoLeaf('"+sec.key+"','"+l.id+"')", hay:(name+' '+t(sec.labelKey)+' '+l.id+' '+t('cfg.'+sec.key+'Intro')+' '+(SEARCH_KEYWORDS[sec.key]||'')).toLowerCase()});
+      add(dirLeafLabel(l), t(sec.labelKey), "dirGoLeaf('"+sec.key+"','"+l.id+"')", l.id);
     });
   });
   (DIR_LEAVES.controls||[]).forEach(l=>{
-    const name = dirLeafLabel(l);
-    out.push({label:name, sub:t('page.controls'), go:"dirGoLeaf('controls','"+l.id+"')", hay:(name+' '+l.id+' '+SEARCH_KEYWORDS.controls).toLowerCase()});
+    add(dirLeafLabel(l), t('page.controls'), "dirGoLeaf('controls','"+l.id+"')", l.id);
   });
   (DIR_LEAVES.system||[]).forEach(l=>{
-    const name = dirLeafLabel(l);
-    out.push({label:name, sub:t('page.system'), go:"dirGoLeaf('system','"+l.id+"')", hay:(name+' '+l.id+' '+SEARCH_KEYWORDS.system).toLowerCase()});
+    add(dirLeafLabel(l), t('page.system'), "dirGoLeaf('system','"+l.id+"')", l.id);
   });
-  out.push({label:t('page.setup'), sub:t('nav.groupSystem'), go:"showPage('setup')", hay:(t('page.setup')+' setup').toLowerCase()});
+  add(t('page.setup'), t('nav.groupSystem'), "showPage('setup')", 'setup wizard');
   return out;
 }
 function navKeyForCfgSec(sec){
@@ -4270,14 +4360,27 @@ function globalSearchInput(input, boxId){
   if(!q){ box.hidden = true; box.innerHTML=''; input.setAttribute('aria-expanded','false'); input.removeAttribute('aria-activedescendant'); return; }
   const alias = SEARCH_ALIASES[q] || '';
   const terms = [q].concat(alias ? alias.split(' ') : []);
+  // Rank by where the term hits: exact label > label prefix > label
+  // contains > keyword word > keyword contains. One row per target.
+  const rank = h=>{
+    const label = h.label.toLowerCase();
+    if(label === q) return 0;
+    if(label.indexOf(q) === 0) return 1;
+    if(label.indexOf(q) !== -1) return 2;
+    if(terms.some(term=>label.indexOf(term) !== -1)) return 3;
+    const words = h.kw.split(/\s+/);
+    if(terms.some(term=>words.indexOf(term) !== -1)) return 4;
+    if(terms.some(term=>h.kw.indexOf(term) !== -1)) return 5;
+    return 99;
+  };
   const seen = new Set();
   const hits = searchIndex()
-    .filter(h=>terms.some(term=>h.hay.indexOf(term)!==-1))
-    .filter(h=>{ const k = h.label+'|'+h.sub; if(seen.has(k)) return false; seen.add(k); return true; })
-    .sort((a,b)=>{
-      const rank = h => h.label.toLowerCase()===q ? 0 : h.label.toLowerCase().indexOf(q)===0 ? 1 : h.label.toLowerCase().indexOf(q)!==-1 ? 2 : 3;
-      return rank(a)-rank(b);
-    }).slice(0,8);
+    .map(h=>({h:h, r:rank(h)}))
+    .filter(x=>x.r < 99)
+    .sort((a,b)=>a.r - b.r)
+    .filter(x=>{ if(seen.has(x.h.go)) return false; seen.add(x.h.go); return true; })
+    .map(x=>x.h)
+    .slice(0,8);
   searchSel = 0;
   box.innerHTML = hits.length
     ? hits.map((h,i)=>'<button type="button" role="option" id="'+box.id+'-opt-'+i+'" aria-selected="'+(i===0)+'" class="sb-search-item'+(i===0?' sel':'')+'" data-search-go="'+esc(h.go)+'" onclick="globalSearchGo(this)">'+esc(h.label)+'<small>'+esc(h.sub)+'</small></button>').join('')
@@ -4836,7 +4939,8 @@ function renderProfileCard(){
   }
   box.__fnHtml = null; box.innerHTML = h;
 }
-async function ctrlProfileSwitch(name){
+async function ctrlProfileSwitch(name){ return withBusy('profile-switch', null, ()=>ctrlProfileSwitchInner(name)); }
+async function ctrlProfileSwitchInner(name){
   if(!await confirmDialog(t('prof.switchConfirm').replace('{name}', name))) return;
   try{
     await api('/api/v1/frigate/profile', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({name:name})});
@@ -4849,7 +4953,8 @@ function ctrlProfileSwitchManual(){
   const name = inp ? inp.value.trim() : '';
   if(name) ctrlProfileSwitch(name);
 }
-async function ctrlHkHideToggle(slug){
+async function ctrlHkHideToggle(slug){ return withBusy('hk-hide:' + arguments[0], null, ()=>ctrlHkHideToggleInner(slug)); }
+async function ctrlHkHideToggleInner(slug){
   const sw = (controlsCache||[]).find(s=>s.slug===slug);
   if(!sw) return;
   const hide = !sw.homekit_hidden;
@@ -4896,18 +5001,25 @@ async function ctrlCreate(){
   const slug = (slugEl||{}).value ? slugEl.value.trim() : '';
   const kind = (document.getElementById('ctrlNewKind')||{}).value || 'all';
   const targetId = (targetEl||{}).value ? targetEl.value.trim() : '';
-  if(!name) return invalidFocus(nameEl, t('form.nameRequired'));
-  if(!slug) return invalidFocus(slugEl, t('form.slugRequired'));
-  if(!SLUG_RE.test(slug)) return invalidFocus(slugEl, t('form.slugInvalid'));
-  if((kind==='camera' || kind==='channel') && !targetId) return invalidFocus(targetEl, t('form.targetRequired'));
-  try{
-    await api('/api/v1/controls', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({name:name, slug:slug, target:{kind:kind, id: targetId}})});
-    nameEl.value = ''; slugEl.value = ''; targetEl.value = '';
-    toast(t('form.switchCreated'), {kind:'ok'});
-    loadControls();
-  }catch(e){ toast(t('ctrl.createFailedPrefix') + errText(e), {kind:'err'}); }
+  // Mark every problem at once; focus only the first.
+  let firstBad = null;
+  const bad = (el, msg)=>{ markInvalid(el, msg); if(!firstBad) firstBad = [el, msg]; };
+  if(!name) bad(nameEl, t('form.nameRequired'));
+  if(!slug) bad(slugEl, t('form.slugRequired'));
+  else if(!SLUG_RE.test(slug)) bad(slugEl, t('form.slugInvalid'));
+  if((kind==='camera' || kind==='channel') && !targetId) bad(targetEl, t('form.targetRequired'));
+  if(firstBad) return invalidFocus(firstBad[0], firstBad[1]);
+  await withBusy('ctrl-create', null, async ()=>{
+    try{
+      await api('/api/v1/controls', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({name:name, slug:slug, target:{kind:kind, id: targetId}})});
+      nameEl.value = ''; slugEl.value = ''; targetEl.value = '';
+      toast(t('form.switchCreated'), {kind:'ok'});
+      loadControls();
+    }catch(e){ toast(t('ctrl.createFailedPrefix') + errText(e), {kind:'err'}); }
+  });
 }
-async function ctrlDelete(slug){
+async function ctrlDelete(slug){ return withBusy('ctrl-delete:' + arguments[0], null, ()=>ctrlDeleteInner(slug)); }
+async function ctrlDeleteInner(slug){
   const sw = (controlsCache||[]).find(s=>s.slug===slug);
   // A camera switch comes back on its next event if Frigate still
   // reports the camera, so its confirm says so; a deleted custom switch
@@ -4917,7 +5029,8 @@ async function ctrlDelete(slug){
   try{ await api('/api/v1/controls/'+encodeURIComponent(slug), {method:'DELETE'}); loadControls(); }
   catch(e){ toast(t('ctrl.createFailedPrefix') + errText(e)); }
 }
-async function ctrlRename(slug){
+async function ctrlRename(slug){ return withBusy('ctrl-rename:' + arguments[0], null, ()=>ctrlRenameInner(slug)); }
+async function ctrlRenameInner(slug){
   const sw = (controlsCache||[]).find(s=>s.slug===slug);
   if(!sw) return;
   const name = await confirmDialog({message:t('ctrl.renamePrompt'), input:sw.name, confirmLabel:t('ctrl.renameBtn')});
@@ -4925,7 +5038,8 @@ async function ctrlRename(slug){
   try{ await api('/api/v1/controls/'+encodeURIComponent(slug)+'/rename', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({name:name})}); loadControls(); }
   catch(e){ toast(t('ctrl.createFailedPrefix') + errText(e)); }
 }
-async function ctrlDemo(enabled){
+async function ctrlDemo(enabled){ return withBusy('ctrl-demo', null, ()=>ctrlDemoInner(enabled)); }
+async function ctrlDemoInner(enabled){
   const res = document.getElementById('ctrlDemoResult');
   const sel = document.getElementById('ctrlDemoSlug');
   const slug = sel ? sel.value : '';
@@ -4954,27 +5068,32 @@ async function ctrlDemo(enabled){
     loadControls();
   }catch(e){ if(res) res.textContent = t('ctrl.demoFailedPrefix') + errText(e); }
 }
-async function ctrlForgetPairings(){
+async function ctrlForgetPairings(){ return withBusy('hk-forget', null, ()=>ctrlForgetPairingsInner()); }
+async function ctrlForgetPairingsInner(){
   if(!await confirmDialog({message:t('ctrl.hkForgetConfirm'), danger:true})) return;
   try{ await api('/api/v1/controls/homekit/forget-pairings', {method:'POST'}); loadControls(); }
   catch(e){ toast(t('ctrl.createFailedPrefix') + errText(e)); }
 }
-async function ctrlResetIdentity(){
+async function ctrlResetIdentity(){ return withBusy('hk-reset', null, ()=>ctrlResetIdentityInner()); }
+async function ctrlResetIdentityInner(){
   if(!await confirmDialog({message:t('ctrl.hkResetConfirm'), danger:true})) return;
   try{ await api('/api/v1/controls/homekit/reset-identity', {method:'POST'}); loadControls(); }
   catch(e){ toast(t('ctrl.createFailedPrefix') + errText(e)); }
 }
-async function ctrlResyncHomeKit(){
+async function ctrlResyncHomeKit(){ return withBusy('hk-resync', null, ()=>ctrlResyncHomeKitInner()); }
+async function ctrlResyncHomeKitInner(){
   if(!await confirmDialog(t('ctrl.hkResyncConfirm'))) return;
   try{ await api('/api/v1/controls/homekit/resync', {method:'POST'}); loadControls(); }
   catch(e){ toast(t('ctrl.createFailedPrefix') + errText(e)); }
 }
-async function ctrlRestartHomeKit(){
+async function ctrlRestartHomeKit(){ return withBusy('hk-restart', null, ()=>ctrlRestartHomeKitInner()); }
+async function ctrlRestartHomeKitInner(){
   if(!await confirmDialog(t('ctrl.hkRestartConfirm'))) return;
   try{ await api('/api/v1/controls/homekit/restart', {method:'POST'}); loadControls(); }
   catch(e){ toast(t('ctrl.createFailedPrefix') + errText(e)); }
 }
-async function ctrlRetrySync(slug){
+async function ctrlRetrySync(slug){ return withBusy('hk-resync', null, ()=>ctrlRetrySyncInner(slug)); }
+async function ctrlRetrySyncInner(slug){
   // Per-row retry re-runs the bridge reconcile; the failed row is the one
   // Resync picks up (it adds any missing accessory and re-pushes state).
   try{ await api('/api/v1/controls/homekit/resync', {method:'POST'}); loadControls(); }
@@ -5041,7 +5160,8 @@ function ctrlSchedOn(i, v){ schedDraft.rules[i].on = (v==='on'); }
 function ctrlSchedAddRule(){ schedDraft.rules.push({days:[1,2,3,4,5], time:'18:00', on:true}); renderSwitchList(); }
 function ctrlSchedRemoveRule(i){ schedDraft.rules.splice(i,1); renderSwitchList(); }
 function ctrlSchedCancel(){ schedDraft = null; renderSwitchList(); }
-async function ctrlSchedSave(){
+async function ctrlSchedSave(){ return withBusy('sched-save', null, ()=>ctrlSchedSaveInner()); }
+async function ctrlSchedSaveInner(){
   const slug = schedDraft.slug, rules = schedDraft.rules;
   try{
     await api('/api/v1/controls/schedule/'+encodeURIComponent(slug), {method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify({rules:rules})});
@@ -5050,7 +5170,8 @@ async function ctrlSchedSave(){
     await loadControls();
   }catch(e){ toast(t('ctrl.schedSaveFailedPrefix') + errText(e)); }
 }
-async function ctrlSchedClear(){
+async function ctrlSchedClear(){ return withBusy('sched-clear', null, ()=>ctrlSchedClearInner()); }
+async function ctrlSchedClearInner(){
   schedDraft.rules = [];
   await ctrlSchedSave();
 }
@@ -5140,7 +5261,8 @@ function ctrlSceneCancelEdit(){
   document.getElementById('ctrlSceneCancelBtn').style.display = 'none';
   document.querySelectorAll('.scene-member-on').forEach(cb=>{ cb.checked = false; });
 }
-async function ctrlSceneSave(){
+async function ctrlSceneSave(){ return withBusy('scene-save', null, ()=>ctrlSceneSaveInner()); }
+async function ctrlSceneSaveInner(){
   const nameEl = document.getElementById('ctrlSceneName');
   const slugEl = document.getElementById('ctrlSceneSlug');
   const name = nameEl ? nameEl.value.trim() : '';
@@ -5187,7 +5309,8 @@ async function ctrlSceneActivate(slug, btn){
     }
   });
 }
-async function ctrlSceneDelete(slug){
+async function ctrlSceneDelete(slug){ return withBusy('scene-delete:' + arguments[0], null, ()=>ctrlSceneDeleteInner(slug)); }
+async function ctrlSceneDeleteInner(slug){
   const sc = (scenesCache||[]).find(s=>s.slug===slug);
   if(!await confirmDialog({message:t('ctrl.sceneDeleteConfirm').replace('{name}', sc ? sc.name : slug), danger:true})) return;
   try{
@@ -5196,7 +5319,8 @@ async function ctrlSceneDelete(slug){
     await loadControls();
   }catch(e){ toast(t('ctrl.sceneSaveFailedPrefix') + errText(e)); }
 }
-async function ctrlSceneHkHideToggle(slug){
+async function ctrlSceneHkHideToggle(slug){ return withBusy('scene-hk-hide:' + arguments[0], null, ()=>ctrlSceneHkHideToggleInner(slug)); }
+async function ctrlSceneHkHideToggleInner(slug){
   const sc = (scenesCache||[]).find(s=>s.slug===slug);
   if(!sc) return;
   const hide = !sc.homekit_hidden;
@@ -5230,14 +5354,16 @@ function renderSensors(){
   const inp = document.getElementById('ctrlSensorReset');
   if(inp && sensorResetCache!=null && document.activeElement!==inp) inp.value = sensorResetCache;
 }
-async function ctrlSensorToggle(camera, enabled){
+async function ctrlSensorToggle(camera, enabled){ return withBusy('sensor:' + arguments[0], null, ()=>ctrlSensorToggleInner(camera, enabled)); }
+async function ctrlSensorToggleInner(camera, enabled){
   try{
     await api('/api/v1/controls/sensors/'+encodeURIComponent(camera)+'/enabled', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({enabled:enabled})});
     toast(enabled ? t('ctrl.sensorEnabledToast') : t('ctrl.sensorDisabledToast'));
     await loadControls();
   }catch(e){ toast(t('ctrl.sensorFailedPrefix') + errText(e)); }
 }
-async function ctrlSensorHkHideToggle(camera){
+async function ctrlSensorHkHideToggle(camera){ return withBusy('sensor-hk-hide:' + arguments[0], null, ()=>ctrlSensorHkHideToggleInner(camera)); }
+async function ctrlSensorHkHideToggleInner(camera){
   const sn = (sensorsCache||[]).find(x=>x.camera===camera);
   if(!sn) return;
   const hide = !sn.homekit_hidden;
@@ -5247,7 +5373,8 @@ async function ctrlSensorHkHideToggle(camera){
     await loadControls();
   }catch(e){ toast(t('ctrl.hkHideFailedPrefix') + errText(e)); }
 }
-async function ctrlSensorResetSave(){
+async function ctrlSensorResetSave(){ return withBusy('sensor-reset', null, ()=>ctrlSensorResetSaveInner()); }
+async function ctrlSensorResetSaveInner(){
   const inp = document.getElementById('ctrlSensorReset');
   const seconds = inp ? Number(inp.value) : NaN;
   try{
@@ -5597,7 +5724,8 @@ async function unmuteGlobal(btn){
     }
   });
 }
-async function unmuteCamera(camera){
+async function unmuteCamera(camera){ return withBusy('unmute:' + arguments[0], null, ()=>unmuteCameraInner(camera)); }
+async function unmuteCameraInner(camera){
   try{
     await api('/api/v1/mute?camera='+encodeURIComponent(camera), {method:'DELETE'});
     toast(t('mute.unmutedToast') + camera + t('mute.unmutedSuffix'));
@@ -5761,21 +5889,41 @@ async function dismissProposal(id, btn){
 async function markFeedback(src, i, verdict){
   const h = (src === 'page' ? histEntries : lastHistory)[i];
   if(!h || !h.review_id) return;
-  const next = h.feedback === verdict ? '' : verdict;
-  try{
-    await api('/api/v1/feedback', {method:'POST', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({review_id: h.review_id, verdict: next})});
-    h.feedback = next || undefined;
+  await withBusy('feedback:' + h.review_id, null, async ()=>{
+    const prev = h.feedback;
+    const next = prev === verdict ? '' : verdict;
+    h.feedback = next || undefined; // optimistic: paint now, roll back on error
     renderHistoryList();
-    refreshFeedbackBadge();
-  }catch(e){ toast(t('fb.markFailed') + errText(e)); }
+    try{
+      await api('/api/v1/feedback', {method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({review_id: h.review_id, verdict: next})});
+      refreshFeedbackBadge();
+    }catch(e){
+      h.feedback = prev;
+      renderHistoryList();
+      toast(t('fb.markFailed') + errText(e), {kind:'err'});
+    }
+    // Re-render replaced the button; put focus back on its successor.
+    const row = document.querySelector('[data-hist-key="' + CSS.escape(h.review_id) + '"]');
+    const btn = row && row.querySelector('.fb-mark-row button[aria-pressed="' + (h.feedback === verdict) + '"]');
+    if(btn && document.activeElement === document.body) btn.focus({preventScroll:true});
+  });
 }
 // Deep-link into the ledger with filters preset (stat cards, summary
 // chips, feedback hour chart). Sets the real filter controls so the
 // user sees exactly what is filtering and can clear it.
+let histResultFilter = '';
+function toggleHistMoreFilters(force){
+  const page = document.getElementById('page-history');
+  if(!page) return;
+  const open = force !== undefined ? !!force : !page.classList.contains('more-filters-open');
+  page.classList.toggle('more-filters-open', open);
+  const btn = document.getElementById('histMoreFiltersBtn');
+  if(btn) btn.setAttribute('aria-expanded', String(open));
+}
 function ledgerFilterValues(){
   const v = id=>((document.getElementById(id)||{}).value || '');
-  return {q:v('histSearch'), result:v('histFilterResult'), provider:v('histFilterProvider'),
+  return {q:v('histSearch'), result:histResultFilter, provider:v('histFilterProvider'),
     camera:v('histFilterCamera'), reason:v('histFilterReason'), from:v('histFrom'), to:v('histTo')};
 }
 function syncHistClearBtn(){
@@ -5785,6 +5933,10 @@ function syncHistClearBtn(){
   if(btn) btn.hidden = n===0;
   const badge = document.getElementById('histFilterCount');
   if(badge){ badge.hidden = n===0; badge.textContent = n ? String(n) : ''; }
+  const advN = [f.provider, f.camera, f.reason, f.from, f.to].filter(x=>String(x).trim()).length;
+  const advBadge = document.getElementById('histMoreFilterCount');
+  if(advBadge){ advBadge.hidden = advN===0; advBadge.textContent = advN ? String(advN) : ''; }
+  if(advN) toggleHistMoreFilters(true);
   const tog = document.getElementById('histFilterToggle');
   if(tog) tog.setAttribute('aria-label', n ? t('hist.activeFilters').replace('{n}', n) : t('hist.filtersToggle'));
   document.querySelectorAll('#ledgerChips .ledger-chip[data-result]').forEach(ch=>{
@@ -5823,7 +5975,8 @@ function goLedgerFilter(opts){
     el.value=v;
   };
   set('histSearch', opts.q||'');
-  set('histFilterResult', opts.result||'');
+  // Chips toggle: clicking the active result chip clears it.
+  histResultFilter = (opts.result && opts.result === histResultFilter && opts.toggle) ? '' : (opts.result||'');
   set('histFilterProvider', opts.provider||'');
   set('histFilterCamera', opts.camera||'');
   set('histFilterReason', opts.reason||'');
@@ -5866,7 +6019,7 @@ async function loadHistory(){
 function histQueryParams(){
   const p = new URLSearchParams();
   const q = ((document.getElementById('histSearch')||{}).value || '').trim();
-  const fr = (document.getElementById('histFilterResult')||{}).value || '';
+  const fr = histResultFilter;
   const fp = (document.getElementById('histFilterProvider')||{}).value || '';
   const fc = (document.getElementById('histFilterCamera')||{}).value || '';
   const freason = (document.getElementById('histFilterReason')||{}).value || '';
@@ -5969,7 +6122,7 @@ async function loadLedgerSummary(){
     const res = await api('/api/v1/ledger/summary?window=24h');
     const d = res.by_decision || {};
     const chips = [];
-    const chip = (result, cls, label, n)=>'<button type="button" class="ledger-chip '+cls+'" data-result="'+result+'" aria-pressed="false" title="'+esc(t('hist.filterBy'))+'" onclick="goLedgerFilter({result:\''+result+'\'})">'+label+' <b>'+n+'</b></button>';
+    const chip = (result, cls, label, n)=>'<button type="button" class="ledger-chip '+cls+'" data-result="'+result+'" aria-pressed="false" title="'+esc(t('hist.filterBy'))+'" onclick="goLedgerFilter({result:\''+result+'\',toggle:true})">'+label+' <b>'+n+'</b></button>';
     chips.push(chip('sent','',t('hist.chipSent'), d.sent||0));
     if(d.partial) chips.push(chip('partial','warn',t('hist.chipPartial'), d.partial));
     if(d.failed) chips.push(chip('failed','bad',t('hist.chipFailed'), d.failed));
@@ -6021,7 +6174,8 @@ function askWindowRange(){
   const span = v === '7d' ? 7*day : (v === '30d' ? 30*day : day);
   return {from:new Date(now.getTime()-span).toISOString()};
 }
-async function runAsk(useGenAI){
+async function runAsk(useGenAI){ return withBusy('ask', null, ()=>runAskInner(useGenAI)); }
+async function runAskInner(useGenAI){
   if(useGenAI){
     let acked = false;
     try{ acked = localStorage.getItem('frigate-notify-ask-genai-ack') === '1'; }catch(_){}
@@ -6236,7 +6390,8 @@ function copyHistoryText(src, i){
   else toast(t('common.copyUnsupported'));
 }
 function clearHistFilters(){
-  ['histSearch','histFilterResult','histFilterProvider','histFilterCamera','histFilterReason','histFrom','histTo'].forEach(id=>{
+  histResultFilter = '';
+  ['histSearch','histFilterProvider','histFilterCamera','histFilterReason','histFrom','histTo'].forEach(id=>{
     const el = document.getElementById(id);
     if(el) el.value = '';
   });
@@ -6270,7 +6425,7 @@ function historyGroupsHtml(picked, src){
         const rowCls = decision==='partial' ? 'partial' : (decision==='held' ? 'held' : r.cls);
         const provLine = (h.deliveries||[]).filter(dl=>dl.status==='failed').map(dl=>esc(dl.provider)+' ✗').join(' · ');
         const decisionParts = [];
-        if(h.reason_code) decisionParts.push(esc(reasonLabel(h.reason_code)));
+        if(h.reason_code && reasonLabel(h.reason_code) !== decisionLabel) decisionParts.push(esc(reasonLabel(h.reason_code)));
         if(provLine) decisionParts.push(provLine);
         let decisionLine = decisionParts.join(' · ');
         if(h.coalesced) decisionLine += (decisionLine?' · ':'') + t('hist.coalescedPrefix') + h.coalesced + t('hist.coalescedSuffix');
@@ -6370,7 +6525,8 @@ function focusLedgerEntry(){
   setTimeout(()=>row.classList.remove('sub-flash'), 1600);
 }
 
-async function retestHistory(btn, src, idx){
+async function retestHistory(btn, src, idx){ return withBusy('retest', null, ()=>retestHistoryInner(btn, src, idx)); }
+async function retestHistoryInner(btn, src, idx){
   const h = (src==='page' ? histEntries : lastHistory)[idx];
   if(!h) return;
   const providers = Array.isArray(h.providers) ? h.providers : [];
@@ -7126,7 +7282,8 @@ function scheduleCardHtml(s, i){
     + '<div id="digestPreview'+i+'" hidden style="margin-top:12px;padding:12px 14px;border:1px dashed var(--fn-border);border-radius:var(--r-ctl);background:var(--fn-surface-2)"></div>'
     + '</div>';
 }
-async function previewDigest(idx, btn){
+async function previewDigest(idx, btn){ return withBusy('digest-preview:' + arguments[0], null, ()=>previewDigestInner(idx, btn)); }
+async function previewDigestInner(idx, btn){
   if(isDirty()){ toast(t('sched.saveFirst')); return; }
   btn.disabled = true;
   const oldLabel = btn.textContent;
@@ -7188,7 +7345,8 @@ function schedWindowHoursChanged(inp, i){
   hidden.value = 'last_' + n + 'h';
   hidden.dispatchEvent(new Event('input', {bubbles:true}));
 }
-async function runScheduleNow(idx, btn){
+async function runScheduleNow(idx, btn){ return withBusy('schedule-run:' + arguments[0], null, ()=>runScheduleNowInner(idx, btn)); }
+async function runScheduleNowInner(idx, btn){
   if(isDirty()){ toast(t('sched.saveFirst')); return; }
   btn.disabled = true;
   const oldLabel = btn.textContent;
@@ -7226,7 +7384,8 @@ function statsDigestHtml(gen){
     + '<pre id="digestPreview" class="muted" style="white-space:pre-wrap;margin:10px 0 0" hidden></pre>'
     + '</div>';
 }
-async function previewStatsDigest(btn){
+async function previewStatsDigest(btn){ return withBusy('stats-preview', null, ()=>previewStatsDigestInner(btn)); }
+async function previewStatsDigestInner(btn){
   btn.disabled = true;
   try{
     const res = await api('/api/v1/stats_digest/preview', {method:'POST'});
@@ -7235,7 +7394,8 @@ async function previewStatsDigest(btn){
   }catch(e){ toast(t('digest.previewFailed') + errText(e)); }
   finally{ btn.disabled = false; }
 }
-async function runStatsDigest(btn){
+async function runStatsDigest(btn){ return withBusy('stats-run', null, ()=>runStatsDigestInner(btn)); }
+async function runStatsDigestInner(btn){
   if(isDirty()){ toast(t('sched.saveFirst')); return; }
   btn.disabled = true;
   try{
@@ -7329,6 +7489,11 @@ function newProfileFields(key){
       if(v!==null && typeof v==='object') continue;
       prof[fk] = Array.isArray(v) ? [] : (typeof v==='number' ? 0 : (typeof v==='boolean' ? false : ''));
     }
+    // Official defaults survive cloning (Bark server = api.day.app),
+    // matching the setup wizard instead of an empty box.
+    const defaults = NEW_PROFILE_FIELDS[key] || {};
+    for(const fk of Object.keys(defaults))
+      if(prof[fk] === '' && typeof defaults[fk] === 'string' && defaults[fk]) prof[fk] = defaults[fk];
     return prof;
   }
   for(const fk of Object.keys(NEW_PROFILE_FIELDS[key]||{})) prof[fk] = NEW_PROFILE_FIELDS[key][fk];
@@ -7923,9 +8088,12 @@ function prettyDiffPath(p){
     const rest = m[3] ? m[3].split('.').map(k=>/^\d+$/.test(k) ? '#'+k : fieldLabel(k)).join(' › ') : '';
     return providerLabel(m[1]) + ' #' + m[2] + (rest ? ' › ' + rest : '');
   }
+  const SEC_SEG = {app:t('sec.app'), frigate:t('sec.frigate'), alerts:t('sec.alerts'),
+    general:t('sec.general'), routing:t('sec.routing'), genai:t('sec.genai'),
+    threat:t('sec.threat'), quiet:t('sec.quiet'), providers:t('sec.providers')};
   return p.split('.').map((k,i)=>{
     if(/^\d+$/.test(k)) return '#'+k;
-    if(i===0) return ({app:t('sec.app'), frigate:t('sec.frigate'), alerts:t('sec.alerts')})[k] || fieldLabel(k);
+    if(SEC_SEG[k] && i<=2) return SEC_SEG[k];
     return fieldLabel(k);
   }).join(' › ');
 }
@@ -7955,15 +8123,47 @@ function flattenDiff(a, b, base){
 }
 function isProxyPath(p){ return p==='alerts.general.proxy' || p==='alerts.general.proxy.url' || /(^|\.)proxy$/.test(p); }
 function redactProxyStr(s){ return String(s).replace(/([a-zA-Z][a-zA-Z0-9+.-]*:\/\/)[^"\s,]*@/g, '$1***@'); }
+// One-line human summary of a whole added/removed object (a channel
+// profile, a routing rule): enabled state + the identifying fields,
+// secrets named as filled/empty, never raw JSON.
+function diffObjectSummary(v){
+  if(v === undefined) return '—';
+  if(Array.isArray(v)) return t('diff.itemsN').replace('{n}', v.length);
+  if(!isPlainObj(v)) return diffValStr(v);
+  const parts = [];
+  if(v.name) parts.push(t('diff.ruleName').replace('{name}', String(v.name)));
+  if('enabled' in v) parts.push(t(v.enabled ? 'diff.enabledOn' : 'diff.enabledOff'));
+  for(const k of ['server','topic','chatid','webhook','account','roomid','recipient','channel','group']){
+    if(v[k] !== undefined && v[k] !== '' && v[k] !== 0)
+      parts.push(fieldLabel(k) + ' ' + redactProxyStr(String(v[k])).slice(0, 48));
+  }
+  for(const k of Object.keys(v)){
+    if(SECRET_HINT.test(k) && v[k]) parts.push(fieldLabel(k) + t('diff.filled'));
+  }
+  if(!parts.length){
+    const filled = Object.keys(v).filter(k=>v[k] !== '' && v[k] !== 0 && v[k] !== false &&
+      !(Array.isArray(v[k]) && !v[k].length) && !isPlainObj(v[k]));
+    parts.push(filled.slice(0, 3).map(k=>fieldLabel(k)).join('、') || t('diff.itemsN').replace('{n}', Object.keys(v).length));
+  }
+  return parts.join(' · ');
+}
+function diffScalarStr(path, v){
+  if(typeof v === 'boolean') return t(v ? 'common.on' : 'common.off') === 'common.on' ? String(v) : t(v ? 'common.on' : 'common.off');
+  return diffValStr(v);
+}
 function renderSaveDiff(diff){
   const rows = diff.map(d=>{
     const label = prettyDiffPath(d.path) + (d.added ? t('diff.added') : d.removed ? t('diff.removed') : '');
-    if(SECRET_HINT.test(d.path)) return '<tr><td class="mono">'+pathHtml(label)+t('diff.secretChanged');
+    if(SECRET_HINT.test(d.path) && !isPlainObj(d.new) && !isPlainObj(d.old))
+      return '<tr><td class="mono">'+pathHtml(label)+t('diff.secretChanged');
+    if(isPlainObj(d.old) || isPlainObj(d.new) || Array.isArray(d.old) || Array.isArray(d.new)){
+      return '<tr><td>'+esc(label)+'</td><td>'+esc(diffObjectSummary(d.old))+' → '+esc(diffObjectSummary(d.new))+'</td></tr>';
+    }
     if(isProxyPath(d.path)){
       const fmt = v => { let s = v===undefined ? '—' : (typeof v==='string' ? v : JSON.stringify(v)); if(s===undefined) s = String(v); s = redactProxyStr(s); return s.length>60 ? s.slice(0,60)+'…' : s; };
       return '<tr><td class="mono">'+pathHtml(label)+'</td><td>'+esc(fmt(d.old))+' → '+esc(fmt(d.new))+'</td></tr>';
     }
-    return '<tr><td class="mono">'+pathHtml(label)+'</td><td>'+esc(diffValStr(d.old))+' → '+esc(diffValStr(d.new))+'</td></tr>';
+    return '<tr><td>'+esc(label)+'</td><td>'+esc(diffScalarStr(d.path, d.old))+' → '+esc(diffScalarStr(d.path, d.new))+'</td></tr>';
   }).join('');
   document.getElementById('saveDiffBox').innerHTML = t('diff.tableHead')+rows+'</table>';
 }
@@ -8041,11 +8241,23 @@ async function saveConfig(){
   const next = collectConfig();
   const diff = flattenDiff(cfgOrig, next);
   if(!diff.length){ toast(t('save.nothingToSave')); return; }
+  // One low-risk scalar change saves immediately with an undo toast;
+  // the confirm modal is for multi-field / structural / secret edits.
+  const d0 = diff[0];
+  const lowRisk = diff.length === 1 && !d0.added && !d0.removed &&
+    !isPlainObj(d0.new) && !Array.isArray(d0.new) &&
+    !SECRET_HINT.test(d0.path) && !isProxyPath(d0.path) &&
+    !/(^|\.)enabled$/.test(d0.path);
+  if(lowRisk && !pendingTestAfterSave){
+    pendingSave = next;
+    await confirmSave(JSON.parse(JSON.stringify(cfgOrig)));
+    return;
+  }
   pendingSave = next;
   renderSaveDiff(diff);
   openModal('saveModal'); // focus lands on 取消 (safe default)
 }
-async function confirmSave(){
+async function confirmSave(undoPrev){
   // v0.1.8 (S7): closeSaveModal() clears afterSaveNav, so capture the
   // pending navigation first — before this fix, guard "保存并离开" saved
   // but never actually left the page.
@@ -8082,7 +8294,16 @@ async function confirmSave(){
   closeSaveModal();
   try{
     await api('/api/v1/config', {method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify({config: next})});
-    toast(t('save.savedToast')); await loadConfig();
+    if(undoPrev){
+      toast(t('save.savedUndo'), {kind:'ok', actionLabel:t('common.undo'), onAction:async ()=>{
+        try{
+          await api('/api/v1/config', {method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify({config: undoPrev})});
+          await loadConfig();
+          toast(t('dirty.undone'), {kind:'ok'});
+        }catch(e){ toast(t('save.failedPrefix') + errText(e), {kind:'err'}); }
+      }});
+    }else toast(t('save.savedToast'));
+    await loadConfig();
     if(nav){
       // The form just saved, but the YAML card still holds unsaved edits:
       // stay and say so instead of silently abandoning them.
@@ -8184,6 +8405,7 @@ function updateDirty(){
   // save semantics) even while config edits are unsaved.
   const onConfig = document.getElementById('page-config').classList.contains('active');
   if(dock) dock.style.display = (dirty && onConfig) ? 'flex' : 'none';
+  document.body.classList.toggle('has-dirty-dock', !!(dirty && onConfig));
   const cnt = document.getElementById('dirtyCount');
   if(cnt) cnt.textContent = dirty ? ('· ' + diff.length + t('dirty.changesSuffix')) : '';
   const saveBtn = document.getElementById('saveBtn');
@@ -8333,10 +8555,12 @@ function clearFieldErrors(){
 }
 // Client-side validation: mark the field, say what's wrong under it,
 // focus the first problem. Never submit an obviously-invalid form.
+let fieldMsgSeq = 0;
 function clearInvalid(el){
   if(!el) return;
   el.classList.remove('field-invalid');
   el.removeAttribute('aria-invalid');
+  el.removeAttribute('aria-describedby');
   const host = el.closest('.field, .inline-field, label') || el.parentElement;
   if(host){ host.classList.remove('field-invalid'); const m=host.querySelector(':scope > .field-msg'); if(m) m.remove(); }
 }
@@ -8349,17 +8573,40 @@ function markInvalid(el, msg){
   if(host){
     host.classList.add('field-invalid');
     const d=document.createElement('div'); d.className='field-msg'; d.setAttribute('role','alert'); d.textContent=msg;
+    d.id = 'field-msg-' + (++fieldMsgSeq);
     host.appendChild(d);
+    el.setAttribute('aria-describedby', d.id);
   }
   return false;
 }
+// Declarative blur validation: data-validate="slug|name|password".
+// Typing re-validates instead of blindly clearing the error.
+function validateField(el){
+  if(!el || !el.dataset || !el.dataset.validate) return true;
+  const v = (el.value || '').trim();
+  const kind = el.dataset.validate;
+  let msg = '';
+  if(kind === 'slug'){ if(!v) msg = t('form.slugRequired'); else if(!SLUG_RE.test(v)) msg = t('form.slugInvalid'); }
+  else if(kind === 'name'){ if(!v) msg = t('form.nameRequired'); }
+  else if(kind === 'password'){ if(!v) msg = t('form.passwordRequired'); else if(v.length < 8) msg = t('form.passwordShort'); }
+  if(msg){ markInvalid(el, msg); return false; }
+  clearInvalid(el);
+  return true;
+}
+document.addEventListener('focusout', e=>{
+  if(e.target && e.target.dataset && e.target.dataset.validate) validateField(e.target);
+});
 function invalidFocus(el, msg){
   markInvalid(el, msg);
-  if(el){ el.scrollIntoView({behavior:'smooth', block:'center'}); setTimeout(()=>{ try{el.focus();}catch(_){} }, 60); }
+  if(el){ el.scrollIntoView({behavior:scrollBehavior(), block:'center'}); setTimeout(()=>{ try{el.focus({preventScroll:true});}catch(_){} }, 60); }
   return false;
 }
 document.addEventListener('input', e=>{
-  if(e.target && e.target.classList && e.target.classList.contains('field-invalid')) clearInvalid(e.target);
+  const el = e.target;
+  if(el && el.classList && el.classList.contains('field-invalid')){
+    if(el.dataset && el.dataset.validate) validateField(el);
+    else clearInvalid(el);
+  }
 });
 const SLUG_RE = /^[a-z][a-z0-9_]*$/;
 function markFieldError(host, err){
@@ -8822,7 +9069,8 @@ window.addEventListener('resize', ()=>{
   clearTimeout(notifResizeTimer);
   notifResizeTimer = setTimeout(()=>{ if(sideNotifOn!==null) syncNotifPillText(sideNotifOn); }, 150);
 });
-async function sendTest(){
+async function sendTest(){ return withBusy('send-test', null, ()=>sendTestInner()); }
+async function sendTestInner(){
   // v0.1.7 (F4): the topbar test used to toast "sent" as soon as the POST
   // landed. Now it polls the delivery counters like the channel-card
   // tests and reports sent / failed / no delivery.
@@ -8966,7 +9214,8 @@ function wizGuideTo(el, msg){
   setTimeout(()=>{ try{ el.focus(); }catch(_){} }, 80);
   setTimeout(()=>el.classList.remove('wiz-attention'), 3200);
 }
-async function wizCheck(){
+async function wizCheck(){ return withBusy('wiz-check', null, ()=>wizCheckInner()); }
+async function wizCheckInner(){
   const server = (wiz.server||'').trim();
   if(!server){ wizGuideTo(document.querySelector('#setupBox input'), t('wiz.needServer')); return; }
   const msg = document.getElementById('wizCheckMsg');
@@ -9014,7 +9263,8 @@ const WIZ_REQUIRED_FIELDS = {
   apprise_api: ['server'],
   bark: ['device_key'],
 };
-async function wizSaveContinue(){
+async function wizSaveContinue(){ return withBusy('wiz-save', null, ()=>wizSaveContinueInner()); }
+async function wizSaveContinueInner(){
   if(!cfgOrig){ toast(t('cfg.notLoaded')); renderSetup(); return; }
   const names = wizFieldNames();
   const required = WIZ_REQUIRED_FIELDS[wiz.provider] || names;
@@ -9079,7 +9329,8 @@ async function wizSaveContinue(){
     wiz.step = 4; wiz.tested = false; renderSetup();
   }catch(e){ toast(t('save.failedPrefix') + errText(e)); }
 }
-async function wizTest(btn){
+async function wizTest(btn){ return withBusy('wiz-test', null, ()=>wizTestInner(btn)); }
+async function wizTestInner(btn){
   if(!wiz.savedProvider || wiz.savedIndex===null || wiz.savedIndex===undefined){ toast(t('wiz.needStep3Toast')); return; }
   btn.disabled = true;
   const oldLabel = btn.textContent;
@@ -9373,7 +9624,8 @@ function showLogin(){
   if(ov && ov.style.display !== 'block') openModal('loginOverlay', '#loginPw');
 }
 function hideLogin(){ closeModal('loginOverlay'); }
-async function doLogin(){
+async function doLogin(){ return withBusy('login', null, ()=>doLoginInner()); }
+async function doLoginInner(){
   const pw = document.getElementById('loginPw');
   const err = document.getElementById('loginError');
   try{
@@ -9409,14 +9661,15 @@ async function loadSystem(){
       '</th><th>' + esc(t('sys.colTrigger')) + '</th><th>' + esc(t('sys.colSize')) + '</th><th>' + esc(t('sys.colFiles')) +
       '</th><th></th></tr></thead><tbody>' + rows.map(b=>{
         const trig = t('sys.trigger.' + b.trigger);
-        return '<tr><td>' + esc(new Date(b.created_at).toLocaleString()) + '</td><td>' +
-          esc(trig.indexOf('sys.trigger.')===0 ? b.trigger : trig) + '</td><td>' + fmtBytes(b.size) + '</td><td class="muted">' +
-          esc((b.files||[]).join(', ')) + (b.redacted ? ' <span class="pill warn">' + esc(t('sys.redactedBadge')) + '</span>' : '') + '</td><td><span class="row" style="gap:6px;flex-wrap:nowrap">' +
+        return '<tr><td>' + esc(fmtDateTime(b.created_at)) + '</td><td style="white-space:nowrap">' +
+          esc(trig.indexOf('sys.trigger.')===0 ? b.trigger : trig) + '</td><td>' + fmtBytes(b.size) + '</td><td class="muted" title="' + esc((b.files||[]).join(', ')) + '">' +
+          esc(t('sys.filesN').replace('{n}', (b.files||[]).length)) + (b.redacted ? ' <span class="pill warn">' + esc(t('sys.redactedBadge')) + '</span>' : '') + '</td><td><span class="row" style="gap:6px;flex-wrap:nowrap;align-items:center">' +
           '<button type="button" class="btn small" onclick="rehearseBackup(\'' + esc(b.name) + '\')">' + esc(t('sys.rehearseBtn')) + '</button>' +
+          '<details class="prof-menu"><summary class="btn small" aria-label="' + esc(t('ui.moreActions')) + '" title="' + esc(t('ui.moreActions')) + '">⋯</summary><div class="prof-menu-items">' +
           '<a class="btn small" href="/api/v1/backups/download?name=' + encodeURIComponent(b.name) + '">' + esc(t('sys.downloadBtn')) + '</a>' +
           '<a class="btn small" href="/api/v1/backups/download?name=' + encodeURIComponent(b.name) + '&redacted=1">' + esc(t('sys.redactedDownloadBtn')) + '</a>' +
           '<button type="button" class="btn small danger" onclick="deleteBackup(\'' + esc(b.name) + '\', this)">' + esc(t('sys.deleteBtn')) + '</button>' +
-          '</span></td></tr>';
+          '</div></details></span></td></tr>';
       }).join('') + '</tbody></table></div>';
   }catch(e){ list.removeAttribute('aria-busy'); list.style.minHeight = ''; list.innerHTML = errorHtml(e, 'loadSystem()'); }
   renderAuthBox();
@@ -9437,7 +9690,7 @@ async function renderAuthBox(){
     (on ? '<div class="field"><label for="sysCurPw">' + esc(t('sys.currentPw')) + '</label>' +
           '<input type="password" id="sysCurPw" autocomplete="current-password"></div>' : '') +
     '<div class="field"><label for="sysNewPw">' + esc(t('sys.newPw')) + '</label>' +
-    '<input type="password" id="sysNewPw" autocomplete="new-password"></div>' +
+    '<input type="password" id="sysNewPw" autocomplete="new-password" data-validate="password"></div>' +
     '<div class="row" style="gap:8px;margin-top:10px">' +
     '<button type="button" class="btn primary" onclick="setConsolePassword()">' + esc(t(on ? 'sys.changePwBtn' : 'sys.setPwBtn')) + '</button>' +
     (on ? '<button type="button" class="btn danger" onclick="disableConsolePassword()">' + esc(t('sys.disablePwBtn')) + '</button>' +
@@ -9509,13 +9762,15 @@ function cancelRehearse(){
   const box = document.getElementById('sysRehearseBox');
   if(box) box.innerHTML = '';
 }
-async function rehearseBackup(name){
+async function rehearseBackup(name){ return withBusy('backup-rehearse:' + arguments[0], null, ()=>rehearseBackupInner(name)); }
+async function rehearseBackupInner(name){
   try{
     const data = await api('/api/v1/backups/' + encodeURIComponent(name) + '/rehearse', {method:'POST'});
     renderRehearse(data.report, {kind:'stored', name:name, label:name});
   }catch(e){ toast(errText(e), {kind:'err'}); }
 }
-async function confirmRestore(){
+async function confirmRestore(){ return withBusy('backup-restore', null, ()=>confirmRestoreInner()); }
+async function confirmRestoreInner(){
   if(!pendingRestore) return;
   const pending = pendingRestore;
   try{
@@ -9540,7 +9795,8 @@ async function deleteBackup(name, btn){
     catch(e){ toast(errText(e), {kind:'err'}); }
   });
 }
-async function importBackup(input){
+async function importBackup(input){ return withBusy('backup-import', null, ()=>importBackupInner(input)); }
+async function importBackupInner(input){
   const file = input.files && input.files[0];
   input.value = '';
   if(!file) return;
@@ -9554,7 +9810,8 @@ async function importBackup(input){
     renderRehearse(data.report, {kind:'upload', file:file, label:file.name});
   }catch(e){ toast(errText(e), {kind:'err'}); }
 }
-async function setConsolePassword(){
+async function setConsolePassword(){ return withBusy('pw-set', null, ()=>setConsolePasswordInner()); }
+async function setConsolePasswordInner(){
   const cur = document.getElementById('sysCurPw');
   const next = document.getElementById('sysNewPw');
   if(!next || !next.value) return invalidFocus(next, t('form.passwordRequired'));
@@ -9566,7 +9823,8 @@ async function setConsolePassword(){
     renderAuthBox();
   }catch(e){ toast(errText(e), {kind:'err'}); }
 }
-async function disableConsolePassword(){
+async function disableConsolePassword(){ return withBusy('pw-off', null, ()=>disableConsolePasswordInner()); }
+async function disableConsolePasswordInner(){
   if(!await confirmDialog({message:t('sys.disableConfirm'), danger:true})) return;
   const cur = document.getElementById('sysCurPw');
   try{
@@ -9629,7 +9887,8 @@ async function renderVersionBox(){
       ' onchange="saveVersionSwitches()"> ' + esc(t('sys.metricsEnabled')) + '</label></div>';
   }catch(e){ box.innerHTML = errorHtml(e, 'renderVersionBox()'); }
 }
-async function saveVersionSwitches(){
+async function saveVersionSwitches(){ return withBusy('version-switches', null, ()=>saveVersionSwitchesInner()); }
+async function saveVersionSwitchesInner(){
   const upd = document.getElementById('sysUpdateCheck');
   const met = document.getElementById('sysMetricsEnabled');
   try{
