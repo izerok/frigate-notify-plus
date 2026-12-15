@@ -66,7 +66,11 @@ OpenAPI spec available at `:8000/openapi.json` or `:8000/openapi.yaml`.
      - Returns `ok` if app is ready
 
  - (GET) `/api/v1/version/check`
-     - Current vs latest released version (server-cached, checked at most every 6 hours; `enabled: false` when `alerts.general.update_check_enabled` is off)
+     - Current vs latest released version (server-cached, checked at most every 6 hours; `enabled: false` when `alerts.general.update_check_enabled` is off). `?force=1` checks now (rate-limited to once per 30s); the response carries `checked_at` and `check_error` so a failed check is distinguishable from up-to-date
+ - (GET) `/api/v1/diagnostics`
+     - Logs & diagnostics for bug reports: version, health, data/log paths and the last 100 log lines with secrets and credential-bearing URLs masked
+ - (GET) `/api/v1/diagnostics/download`
+     - The diagnostic bundle as a text file: version/health/paths, the redacted config and the redacted log tail. Behind the console password when one is set, like every `/api/v1/` route
 
 ### Delivery ledger & actions (v0.3.0)
 
