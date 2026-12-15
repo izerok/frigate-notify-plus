@@ -89,6 +89,11 @@ alerts:
     # with reasons; 100-20000, Default: 2000). Legacy history_retention
     # is still accepted as its initial value.
     # ledger_retention: 2000
+    # Language of backend-generated notification text (disconnect
+    # alerts, statistics, scheduled summaries): zh or en. Unset means
+    # zh (the historical behaviour); the console UI language is a
+    # separate browser setting. (Default: zh)
+    # language: zh
     # Check GitHub releases for a newer version and show a console banner
     # (Default: true; never self-updates, no user data sent)
     # update_check_enabled: true
