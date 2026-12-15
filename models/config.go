@@ -295,6 +295,7 @@ type RoutingTarget struct {
 type General struct {
 	Cooldown                int            `koanf:"cooldown" json:"cooldown,omitempty" yaml:"cooldown" minimum:"0" default:"0" doc:"Seconds to wait between notifications from any camera; 0 disables the global cooldown"`
 	MaxNotificationsPerHour int            `koanf:"max_notifications_per_hour" yaml:"max_notifications_per_hour,omitempty" json:"max_notifications_per_hour,omitempty" doc:"Maximum dispatched alerts per rolling hour across all providers (0 = unlimited); filtered, muted and cooled-down alerts do not count, test alerts are exempt, GenAI updates and escalations do count" default:"0"`
+	VisitMerge              string         `koanf:"visit_merge" json:"visit_merge,omitempty" yaml:"visit_merge,omitempty" enum:"quiet,balanced,sensitive,off" default:"balanced" doc:"One alert per visit: repeat alerts for the same camera and label inside a quiet window are merged and summarised once (quiet=10m, balanced=5m, sensitive=2m, off=never merge). Unset means balanced, unless a cooldown is already configured, in which case the existing cooldown keeps governing alone until a level is chosen explicitly"`
 	CameraCooldown          map[string]int `koanf:"camera_cooldown" json:"camera_cooldown,omitempty" yaml:"camera_cooldown,omitempty" doc:"Per-camera notification cooldowns in seconds; omitted cameras have no camera-specific cooldown"`
 	Title                   string         `koanf:"title" yaml:"title,omitempty" json:"title,omitempty" doc:"Notification title" default:"Frigate Alert"`
 	// Language is the language of backend-generated notification text
@@ -356,6 +357,43 @@ func (g General) AskGenAIOn() bool { return DerefBool(g.AskGenAIEnabled, true) }
 
 // MetricsOn reports whether /metrics is exposed.
 func (g General) MetricsOn() bool { return DerefBool(g.MetricsEnabled, false) }
+
+// EffectiveVisitMerge reports the visit-merge level actually in force.
+// An explicit level always wins. Unset defaults to balanced for new
+// installs, but a config that already carries a cooldown (global or
+// per-camera) keeps its existing semantics untouched: merging stays
+// off ("legacy") until the user picks a level explicitly, so upgrading
+// never silently changes how often an existing setup notifies.
+func (g General) EffectiveVisitMerge() string {
+	switch g.VisitMerge {
+	case "quiet", "balanced", "sensitive", "off":
+		return g.VisitMerge
+	}
+	if g.Cooldown > 0 {
+		return "legacy"
+	}
+	for _, secs := range g.CameraCooldown {
+		if secs > 0 {
+			return "legacy"
+		}
+	}
+	return "balanced"
+}
+
+// VisitMergeWindowSeconds is the quiet window for a level: repeats of
+// the same camera+label arriving before this much silence has passed
+// fold into the visit instead of notifying again. 0 disables merging.
+func VisitMergeWindowSeconds(level string) int {
+	switch level {
+	case "quiet":
+		return 600
+	case "balanced":
+		return 300
+	case "sensitive":
+		return 120
+	}
+	return 0
+}
 
 // Proxy configures the outbound proxy used when delivering notifications.
 // It applies to notification traffic (and the monitor check-in) only;
