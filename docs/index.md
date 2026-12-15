@@ -38,13 +38,19 @@ It includes GenAI review descriptions in notifications, a built-in Web UI consol
 
 **Since v0.3.0**
 
-- Delivery ledger with suppression reasons and gate chain; ack/snooze/mute buttons on Telegram, ntfy and Gotify; Bark updates in place
+- Delivery ledger with held-back reasons and gate chain; ack/mute buttons on Telegram, ntfy and Gotify; Bark updates in place
 - Threat-band and semantic-trigger routing; backup restore rehearsal and redacted export; update banner; optional Prometheus `/metrics`
-- Digest 2.0 with ledger narrative and preview; useful/false-alarm feedback, noise report and human-approved rule proposals; Ask the notifications
-- Frigate profile switching from the console and scene schedules; state-classification/audio signals
+- Scheduled summaries with ledger narrative and preview; useful/false-alarm feedback, noise report and human-approved rule proposals; Ask the notifications
+- Frigate config-set (Profile) switching from the console and scene schedules; state-classification/audio signals
 - Four-group console (Monitor / Control / Configure / System) with old-route aliases, toast Undo, optimistic controls, Ctrl/Cmd+K search
 
-Task docs: [Console map](console.md) · [Delivery ledger](ledger.md) · [Action buttons](actions.md) · [Digest & feedback](digest-feedback.md) · [Ask](ask.md) · [Profiles & signals](profiles.md). Chinese task docs live on the [documentation site](https://izerok.github.io/frigate-notify-plus/docs/zh/).
+**Since v0.8.0 / v0.9.0 / v0.10.0**
+
+- v0.8.0 interaction round: content-sized skeletons (CLS < 0.1), pull-to-refresh that matches its threshold, keyboard focus never dropped, human save diffs
+- v0.9.0 learning-cost round: visible wizard test failures with back-to-fix, search that understands pinyin/typos/colloquial words, empty states with next-step buttons, lazy page init + gzip/ETag console
+- v0.10.0 learning-cost round 2: product definition on the wizard first screen, setup-state pill, anti-flood pace for new installs (existing configs untouched), completion security card, channel picker hints, seeded scheduled-summary/Ask/config-set entries, common-items policy directory, plain-language terminology across UI and docs
+
+Task docs: [Console map](console.md) · [Delivery ledger](ledger.md) · [Action buttons](actions.md) · [Scheduled summaries & feedback](digest-feedback.md) · [Ask](ask.md) · [Config sets & signals](profiles.md). Chinese task docs live on the [documentation site](https://izerok.github.io/frigate-notify-plus/docs/zh/).
 
 **Other**
 

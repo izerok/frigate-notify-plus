@@ -22,18 +22,19 @@ English | [简体中文](README.zh-CN.md)
 | A camera died silently | Disconnect alerts for Frigate/MQTT/cameras, debounced, with recovery notices |
 | Broke the config, no way back | Automatic backups (newest 20), one-click restore, rollback on failure |
 | Leaving home means flipping five switches | One-tap scenes + per-switch schedules; scenes trigger HomeKit automations |
-| No idea if alerts went out | Delivery state, filterable/exportable history, daily/weekly statistics digests |
+| No idea if alerts went out | Delivery state, filterable/exportable ledger, daily/weekly scheduled summaries (statistics version) |
 | “Why didn't it notify me?” | Delivery ledger: every suppression (quiet, zone/label/score, cooldown, mute, switch off, no channel) is recorded with its reason and the gate chain; partial channel failures show per channel |
-| Buttons only on Telegram | One ack/snooze/mute model on Telegram, ntfy and Gotify — honestly: ntfy/Gotify taps call the console from the phone, so they need the same LAN, a VPN, or a public HTTPS reverse proxy, and Gotify buttons show only in its web UI ≥ 3.2.0, not the Android app |
+| Buttons only on Telegram | One ack/mute model on Telegram, ntfy and Gotify — honestly: ntfy/Gotify taps call the console from the phone, so they need the same LAN, a VPN, or a public HTTPS reverse proxy, and Gotify buttons show only in its web UI ≥ 3.2.0, not the Android app |
 | Bark stacks a second push for GenAI | Bark updates in place by default (stable id; needs Bark app ≥ 1.5.2, bark-server ≥ 2.2.5), and an ack elsewhere syncs the Bark copy |
 | Routing can't say “low threat, quiet channel only” | Threat bands (`min_threat`/`max_threat`, unknown threat never matches a capped rule), rule on/off, strict `no_match: none`, and Frigate semantic triggers routed by name/score |
 | Restoring a backup is a leap of faith | Restore rehearsal first (integrity, offline config validation, diff, blockers — nothing touched), plus a redacted export for sharing that cannot be restored |
 | No idea a new version exists | Console update banner (checks GitHub releases every 6h, never self-updates, can be turned off) and optional Prometheus `/metrics` (off by default) |
-| The daily summary only retells events | Digest 2.0: scheduled GenAI summaries merge the delivery-ledger narrative (sent/suppressed and why, acks, channel failures), fall back chat → summarize → stats → event list with the source labelled, and can be previewed before they send |
+| The daily summary only retells events | Scheduled summaries merge the delivery-ledger narrative (sent/held back and why, acks, channel failures), fall back chat → summarize → stats → event list with the source labelled, and can be previewed before they send |
 | Noisy camera, no evidence to tune with | Mark alerts useful/false-alarm (Telegram/ntfy/Gotify buttons or the console), get a noise report with marking coverage, and deterministic rule proposals — **never applied silently**: you approve each one, with backup and rollback |
 | “Why so many alerts last night?” | Ask the notifications: structured ledger queries with facts and evidence entries, plus an optional manually triggered GenAI answer grounded in those entries and labelled as such |
 | Settings sprawled over three maps, rules in five pages | v0.5.0 console IA: four groups (Monitor / Control / Configure / System), one-screen Overview with Needs attention on top, Notification policy merges routing/general/GenAI/threat/quiet into four tabs with one save bar, Switches & scenes is the daily operation surface while one-time pairing/MQTT setup lives in Backup & security — old bookmarks keep working via route aliases, backend and config format unchanged |
 | Clicked, but did it happen? | v0.6.0 usability polish: toast queue with Undo, optimistic controls with rollback, plain-language errors + stale-data banner when the backend dies, Ctrl/Cmd+K search with full keyboard flow, dead clicks wired to ledger filters, ≥44px mobile touch targets, compact density that is really compact — and the Yexun light sidebar finally flips with the rest of the shell |
+| First screen never says what this is, advanced features hide, one concept has three names | v0.10.0 learning-cost round 2: one-line product definition on the wizard first screen, setup-state pill instead of "System issue" with quiet sidebar subtitles before setup, anti-flood defaults for new installs only (wizard writes a 60s cooldown, or pick timely/quieter on the completion step; existing configs untouched), no-password security card with a set-password shortcut, channel settings vs Frigate config sets (Profile) disambiguated, picker hints for all 12 channels, seeded entries for scheduled summaries / Ask / config sets plus one-time post-wizard tips, common items (cooldown / hourly cap / quiet hours / scheduled summaries) first in the policy directory, plain-language dashboard stat cards, in-page directory on Backup & security with the password card second, terminology settled (mute/quiet hours, ledger, scheduled summary, held back) across UI, README and docs |
 | First use fails silently, search only speaks the product's words, the console is heavy | v0.9.0 learning-cost round: wizard test failures are visible with the provider error and a back-to-fix path that edits the same channel (no duplicates), MQTT prefilled from the Frigate host, search understands pinyin/typos/phrases/colloquial words (387-query battery 30% → 100%), empty states carry the next step as a button, touch targets all ≥44px, contrast fixed in all 14 theme/mode combos, template preview honestly labelled as body-only with length caps, lazy page init + chunked lists + gzip/ETag console delivery, nav as real links, Alt+M mute, save conflicts offer reload/overwrite without losing edits |
 | Pages jump while loading, taps feel unanswered, saving takes an extra step | v0.8.0 interaction polish: skeletons sized to content (CLS < 0.1 everywhere), pull-to-refresh label matches its threshold and waits for data, keyboard focus never drops (Alt+Z undo), unsaved channels no longer fake a successful test, human save diff with single-field direct save + undo, mobile silence in the first screen, de-noised search ranking |
 | The console feels like a wall of text | v0.7.0 thorough optimization: 7-level type tokens, help folded behind "?" (policy page 4000px → ~1900px), Needs-attention direct-fix actions, channel test-send in the header, search aliases, mobile switch labels no longer crushed, tablet icon rail, pull-to-refresh, 12px font floor |
@@ -47,8 +48,8 @@ You need Frigate 0.18.x reachable on your LAN and Docker. GenAI features need a 
 docker run -d --name frigate-notify-plus --network host \
   -v /srv/frigate-notify-plus:/data \
   -e TZ=Asia/Shanghai \
-  ghcr.io/izerok/frigate-notify-plus:v0.9.0
-# Docker Hub: zerozzcc/frigate-notify-plus:v0.9.0
+  ghcr.io/izerok/frigate-notify-plus:v0.10.0
+# Docker Hub: zerozzcc/frigate-notify-plus:v0.10.0
 ```
 
 Open `http://<host>:8000` and follow the three-step first-run guide. All state lives in the mounted `/data`; upgrading is an image-tag swap. Compose and offline tarball: see the [install docs](docs/install.md).
@@ -56,11 +57,11 @@ Open `http://<host>:8000` and follow the three-step first-run guide. All state l
 > [!WARNING]
 > The console has no password by default and is LAN-only (an optional password can be enabled). Do not expose port 8000 to the internet.
 
-## Console map (v0.9.0)
+## Console map (v0.10.0)
 
 - **Monitor** — Overview (stat strip, Needs attention, recent alerts, quick controls) · Delivery ledger · Feedback & noise
 - **Control** — Switches & scenes (scenes, switch list, timed mute, motion sensors)
-- **Configure** — Channels · Notification policy (Sending rules / GenAI / Threat priority / Quiet & filters, one unified save) · Frigate connection (incl. the profile card) · Message templates
+- **Configure** — Channels · Notification policy (Sending rules / GenAI / Threat priority / Quiet hours & filters, one unified save) · Frigate connection (incl. the config-set (Profile) card) · Message templates
 - **System** — Backup & security (incl. HomeKit pairing, MQTT topic docs and the MQTT demo) · App & appearance
 
 The old settings directory page is gone; status summaries moved into nav subtitles, settings search is global, and every old hash route (`#/config/general`, `#/config/controls/homekit`, …) redirects to its new home. Mobile bottom bar: Overview / Ledger / Feedback / Switches & scenes / Configure.
