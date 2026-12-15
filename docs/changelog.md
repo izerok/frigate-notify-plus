@@ -1,5 +1,48 @@
 # Changelog
 
+## [v0.9.0](https://github.com/izerok/frigate-notify-plus/releases/tag/v0.9.0) - Dec 15 2026
+
+「学习成本与好用深度」第四轮：三份审计（首次使用/触控/PTR、性能/无障碍、搜索/预览/空状态/文档）的排名项逐项修复。控制台为主、后端两处小改（模板保存执行校验与运行时降级、控制台 gzip/ETag）；配置格式零迁移，旧 hash 路由别名保留，七主题×深浅与中英双语对等保留。好用仍待真机确认，不宣称完成。
+
+"Learning cost & usability depth" round 4: every ranked item from three audits (first use / touch / PTR, performance / accessibility, search / preview / empty states / docs), fixed one by one. Mostly console, two small backend changes (template save execute-validation with runtime fallback, console gzip/ETag); zero config migration, old hash-route aliases kept, seven themes × light/dark and zh/en parity kept. Good-to-use still awaits real-device confirmation; not claimed complete.
+
+### 首次使用与错误恢复 First use & error recovery
+
+ - 向导测试失败/超时不再沉默：失败 pill 带渠道报错 +「回去修改」，超时 15s→10s 带查看账本；回去改凭据改的是同一个渠道，不再重复建一个。向导状态存 sessionStorage，刷新/切走回来不丢步数与已填字段。
+ - 向导变短：MQTT 地址按 Frigate 主机预填（手填 4→3），检查并入「下一步」（点击 8→7），第 3 步只显必填（Bark 1 项），chatid 空值+示例+来源说明，切换渠道保留已填字段。
+ - 保存冲突（409）不再说「请刷新」：弹窗三选——查看最新配置（放弃我的修改）/ 仍然保存（覆盖）/ 继续编辑，修改不丢。API 恢复后停在错误态的页面自动重载，不用手动点重试。
+ - Wizard test failure/timeout is no longer silent: failure pill carries the provider error plus Back-to-fix, timeout 15s→10s with a ledger link; fixing credentials edits the same channel instead of duplicating it. Wizard state persists in sessionStorage across reloads.
+ - Shorter wizard: MQTT prefilled from the Frigate host (typed fields 4→3), connection check merged into Next (clicks 8→7), step 3 shows required fields only (Bark: 1), chatid starts empty with example and sourcing help, switching provider keeps typed fields.
+ - Save conflict (409) no longer says "refresh": a three-way choice — view latest (discard my edits) / save anyway (overwrite) / keep editing — with no edit loss. Pages stuck in a load-error state auto-reload when the API returns.
+
+### 搜索、空状态与预览 Search, empty states & preview
+
+ - 搜索懂人话：拼音全拼+首字母、错字近似、多词短语、口语意图词（历史/免打扰/太吵/快照/微信…）、未配置渠道与相机/场景/开关实体入索引，无结果给建议 chip。审计电池 387 条命中 30%→100%。
+ - 空状态下一步按钮化：账本筛选空与真空分开（共 N 条被筛掉+清除筛选），渠道/反馈/场景/开关/路由空状态都带 1 击动作。
+ - 模板预览诚实化：改名「正文模板样例（不含标题/图片/按钮）」，样例随界面语言，变量 chips 补齐并插入当前 tab，标注每套模板的去向与 Telegram/Pushover 长度上限；预览报错显示后端字段/行号，保存前用样例事件执行校验，坏模板运行时降级为回退文本、不再杀进程。
+ - Search speaks human: pinyin (full + initials), typo tolerance, multi-word phrases, colloquial intent words, unconfigured channels and camera/scene/switch entities in the index, suggestion chips on no match. Audit battery: 387 queries, 30% → 100% hits.
+ - Empty states carry the next step: ledger filtered-empty vs true-empty split (N hidden + clear filters); channels/feedback/scenes/switches/routing empties all have a one-click action.
+ - Honest template preview: renamed "Body template sample (title/image/buttons not shown)", sample follows UI language, complete variable chips inserting into the active tab, used-by line and Telegram/Pushover length caps; preview errors name the field/line, save validates by executing against the sample event, and a bad template degrades to fallback text at runtime instead of killing the process.
+
+### 触控、对比度与无障碍 Touch, contrast & accessibility
+
+ - 移动触控普查 82 个有效 <44px 目标清零（help「?」44 命中区、复选行 44、快捷开关 44、反馈小时条改峰值按钮等）；PTR 内容跟随、72px 触发、退回取消不滚页、斜拉不误触。
+ - 对比度：深色侧栏角标 2.05–2.77→6.53，classic/green/argon 浅色 faint 文本 3.28–4.28→≥5.32，关态开关描边、禁用主按钮全部达标（14 组实测）。
+ - 5 秒轮询不再摧毁键盘焦点；静默/测试后焦点落到结果控件；侧栏变 nav 地标+真链接（可新开标签页），账本结果数 live region 播报，策略页无标签输入补齐，账本日期组 H3→H2，分段控件 roving tabindex，静默从第 51 个 Tab 变成 Alt+M 快捷键+跳到快捷控制链接（按钮上写明）。
+ - Mobile touch census: 82 effective sub-44px targets → 0 (help "?" 44px hit area, checkbox rows 44, quick switches 44, feedback hour bars become one peak button); PTR content follows, 72px arm, retreat-cancel does not scroll, diagonals do not arm.
+ - Contrast: dark sidebar badge 2.05–2.77 → 6.53, classic/green/argon light faint text 3.28–4.28 → ≥5.32, switch-off outline and disabled primary fixed (14 combos measured).
+ - The 5s poll no longer destroys keyboard focus; silence/test land focus on the resulting control; sidebar is a nav landmark with real links, ledger result count is announced, policy inputs are labelled, ledger date groups are H2, segmented controls use roving tabindex, and mute goes from tab stop 51 to an Alt+M shortcut plus a skip-to-quick-controls link (documented on the button).
+
+### 性能 Performance
+
+ - 页面懒初始化：启动不再构建全部页面（配置表单/开关页/配置目录/总览镜像按需构建）；账本与开关列表分块渲染（首屏 15/12 行，其余滚动/空闲补齐）；离屏行 content-visibility；账本骨架按行几何；控制台 HTML 预压缩 gzip（约 850KB→210KB）+ ETag 304 重验证。
+ - Lazy page init: boot no longer builds every page (config form / controls / config home / dashboard mirrors build on first visit); ledger and switch lists render in chunks (first 15/12 rows, rest on scroll/idle); offscreen rows use content-visibility; ledger skeleton matches row geometry; console HTML is precompressed gzip (~850KB → ~210KB) with ETag 304 revalidation.
+
+### 升级注意 Upgrade notes
+
+ - 配置与数据零迁移；旧书签 hash 路由别名继续有效。模板保存现在会执行校验：以前能存下、发送时才崩的坏模板会被 422 拒绝并指出字段——这是有意的，存量坏模板运行时降级为回退文本并记账本。
+ - Zero config/data migration; old hash-route bookmarks keep working. Template save now execute-validates: a bad template that used to save and crash at send time is rejected with 422 naming the field — intentional; an already-stored bad template degrades to fallback text and is recorded in the ledger.
+
 ## [v0.8.0](https://github.com/izerok/frigate-notify-plus/releases/tag/v0.8.0) - Dec 15 2026
 
 「交互体验」第三轮：旅程走查（8 条）与交互质量审计的全部排名项逐项修复。纯控制台改动：后端 API 与配置格式零迁移，旧 hash 路由别名保留，七主题×深浅与中英双语对等保留。
