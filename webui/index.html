@@ -1724,7 +1724,7 @@ input[type=search] { padding-left:12px; }
 .sb-item-sub{font-size:var(--t-cap);color:var(--fn-text-faint);font-weight:400;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .sb-item.active .sb-item-sub{color:inherit;opacity:.75}
 @media (min-width:721px){html.sb-collapsed .sb-search,html.sb-collapsed .sb-group-label,html.sb-collapsed .sb-item-sub{display:none}}
-.cap-p{color:var(--fn-muted);margin:8px 0}.cap-wrap{overflow-x:auto}.cap-table{border-collapse:collapse;width:100%;font-size:var(--t-body)}.cap-table th,.cap-table td{padding:8px 10px;border-bottom:1px solid var(--fn-border);text-align:left;white-space:nowrap}.cap-table .cap-note-cell{white-space:normal;color:var(--fn-muted);font-size:var(--t-small,12px)}.dash-four{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-bottom:12px}.dash-four button{background:var(--fn-surface);border:1px solid var(--fn-border);border-radius:var(--r-card);padding:10px 14px;text-align:left;font:inherit;color:var(--fn-text);cursor:pointer;min-height:44px}.dash-four .lab{display:block;font-size:var(--t-small,12px);color:var(--fn-muted)}.dash-four .val{display:block;font-weight:600;margin-top:2px}.dash-four .warn .val{color:var(--fn-danger,#d93036)}.dash-disturb{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;background:var(--fn-surface);border:1px solid var(--fn-border);border-radius:var(--r-card);padding:10px 14px;margin-bottom:12px}.dash-disturb .dt{font-weight:600}@media (max-width:720px){.dash-four{grid-template-columns:repeat(2,minmax(0,1fr))}.cap-table th,.cap-table td{padding:6px 6px;white-space:normal;font-size:var(--t-row)}}.dash-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:12px}
+.cap-p{color:var(--fn-muted);margin:8px 0}.cap-wrap{overflow-x:auto}.cap-table{border-collapse:collapse;width:100%;font-size:var(--t-body)}.cap-table th,.cap-table td{padding:8px 10px;border-bottom:1px solid var(--fn-border);text-align:left;white-space:nowrap}.cap-table .cap-note-cell{white-space:normal;color:var(--fn-muted);font-size:var(--t-small,12px)}.dash-disturb{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;background:var(--fn-surface);border:1px solid var(--fn-border);border-radius:var(--r-card);padding:10px 14px;margin-bottom:12px}.dash-disturb .dt{font-weight:600}@media (max-width:720px){.cap-table th,.cap-table td{padding:6px 6px;white-space:normal;font-size:var(--t-row)}}.dash-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:12px}
 .dash-stat{background:var(--fn-surface);border:1px solid var(--fn-border);border-radius:var(--r-card);padding:12px 16px}
 .dash-stat .lab{font-size:var(--t-cap);color:var(--fn-text-faint)}
 .dash-stat .val{font-size:var(--t-page);font-weight:600;line-height:1.25;font-variant-numeric:tabular-nums}
@@ -2412,11 +2412,11 @@ a.sb-item{box-sizing:border-box}
   /* r10: four-question + disturbance after quick controls so the
      silence buttons stay in the first mobile screen even with a
      today-failures needs row; reserve their heights for CLS. */
-  #dashFour{order:4;min-height:186px}
-  #dashDisturb{order:5;min-height:176px}
-  #dashStats{order:6}
-  #page-dashboard .dash-recent-card{order:7}
-  #dashTips{order:8}
+  #dashConnError{order:1}
+  #dashDisturb{order:4;min-height:176px}
+  #dashStats{order:5}
+  #page-dashboard .dash-recent-card{order:6}
+  #dashTips{order:7}
   #dashQuickBody .mute-disambig{order:2}
 }
 .dash-tips{margin-bottom:14px}.dash-tips ul{margin:8px 0;padding-left:20px;line-height:1.7}
@@ -2480,7 +2480,24 @@ body.modal-open #toast{z-index:90}
   .modal-backdrop.open{align-items:flex-end;padding:0}
   .modal-backdrop.open .modal-card{margin:0;max-height:92dvh}
   .modal-foot{flex-direction:column-reverse}
+  /* r11: confirm sheet keeps DOM order top-to-bottom on mobile —
+     Cancel above the (possibly danger) confirm, never danger first. */
+  #confirmModal .modal-foot{flex-direction:column}
+  #confirmModal .modal-foot .btn{width:100%;min-height:48px}
 }
+/* r11 B4: unknown is not green; stale dashboard data is visibly stale. */
+.notif-pill.unknown{background:var(--fn-surface-2);color:var(--fn-text-muted);
+  border-color:var(--fn-border);opacity:1}
+body.conn-down .dash-stats,body.conn-down .dash-disturb,body.conn-down .dash-needs{
+  opacity:.72;filter:saturate(.55)}
+#dashConnError{margin-bottom:12px}
+body.dash-first-error #dashNeeds,body.dash-first-error #dashDisturb,
+body.dash-first-error #dashStats,body.dash-first-error #dashMainGrid,
+body.dash-first-error #dashFirstReal,body.dash-first-error #dashTips{display:none}
+body.dash-first-error #connBanner{display:none}
+/* r11 B3: the toggle already names the panel; don't repeat the title. */
+#page-history.ask-open .ask-head{display:none}
+.title-preset-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:-2px 0 10px}
 </style>
 </head>
 <body>
@@ -2610,6 +2627,7 @@ body.modal-open #toast{z-index:90}
             <button type="button" class="btn" onclick="loadStatus(false, this)"><svg class="icon" aria-hidden="true"><use href="#i-refresh"></use></svg><span data-i18n="common.refresh">刷新</span></button>
           </div>
         </div>
+        <div id="dashConnError" hidden></div>
         <div class="card dash-needs needs-pending" id="dashNeeds" aria-busy="true">
           <div class="card-head"><h2 data-i18n="dash.needsTitle">需要处理</h2></div>
           <div id="updateBanner"></div>
@@ -2617,8 +2635,8 @@ body.modal-open #toast{z-index:90}
         </div>
         <div id="dashFirstReal"></div>
         <div id="dashTips"></div>
-        <div class="dash-four" id="dashFour" aria-label="status summary"></div><div class="dash-disturb" id="dashDisturb" hidden></div><div class="dash-stats" id="dashStats" aria-busy="true"><div class="skel-card skel" aria-hidden="true"><div class="skel-line w40"></div><div class="skel-line w60"></div><div class="skel-line w80"></div></div><div class="skel-card skel" aria-hidden="true"><div class="skel-line w40"></div><div class="skel-line w60"></div><div class="skel-line w80"></div></div><div class="skel-card skel" aria-hidden="true"><div class="skel-line w40"></div><div class="skel-line w60"></div><div class="skel-line w80"></div></div><div class="skel-card skel" aria-hidden="true"><div class="skel-line w40"></div><div class="skel-line w60"></div><div class="skel-line w80"></div></div></div>
-        <div class="dash-main-grid">
+        <div class="dash-disturb" id="dashDisturb" hidden></div><div class="dash-stats" id="dashStats" aria-busy="true"><div class="skel-card skel" aria-hidden="true"><div class="skel-line w40"></div><div class="skel-line w60"></div><div class="skel-line w80"></div></div><div class="skel-card skel" aria-hidden="true"><div class="skel-line w40"></div><div class="skel-line w60"></div><div class="skel-line w80"></div></div><div class="skel-card skel" aria-hidden="true"><div class="skel-line w40"></div><div class="skel-line w60"></div><div class="skel-line w80"></div></div><div class="skel-card skel" aria-hidden="true"><div class="skel-line w40"></div><div class="skel-line w60"></div><div class="skel-line w80"></div></div></div>
+        <div class="dash-main-grid" id="dashMainGrid">
           <div class="card dash-recent-card">
             <div class="card-head"><h2 data-i18n="dash.historyTitle">最近通知</h2><span class="row" style="gap:10px;align-items:center"><button type="button" class="btn btn-sm" onclick="goAsk()" data-i18n="dash.askEntry">问通知</button><a class="muted" href="#/history" data-i18n="dash.viewLedger">全部账本 →</a></span></div>
             <div id="dashHistoryBox" class="muted" aria-busy="true"><span class="visually-hidden" data-i18n="common.loadingAria">正在加载</span><span class="skel" aria-hidden="true"><span class="skel-line w80"></span><span class="skel-line"></span><span class="skel-line w60"></span></span></div>
@@ -2669,7 +2687,7 @@ body.modal-open #toast{z-index:90}
             <button type="button" class="btn" id="histAskToggle" aria-expanded="false" onclick="toggleHistPanel('ask')" data-i18n="hist.askToggle">问通知</button>
             <button type="button" class="btn" id="histFilterToggle" aria-expanded="false" onclick="toggleHistPanel('filters')"><span data-i18n="hist.filtersToggle">筛选</span> <span class="count" id="histFilterCount" hidden></span></button>
           </div>
-          <div class="ask-panel" id="askPanel">
+          <div class="ask-panel" id="askPanel" role="region" aria-label="问通知" data-i18n-aria="ask.title">
             <div class="ask-head" data-i18n="ask.title">问通知</div>
             <div class="ask-presets">
               <button type="button" class="chip" onclick="askPreset('night')" data-i18n="ask.presetNight">昨晚为什么没发</button>
@@ -3125,6 +3143,21 @@ const I18N = {"en": {"page.system": "Backup & security", "sys.pageSub": "State b
 Object.assign(I18N.zh, {"dash.needTodayFailed": "今日有 {n} 条投递失败——看原因，或下载诊断包发给维护者", "dash.viewFailedToday": "看今日失败", "dash.sysDegradedToday": "运行中 · 今日 {n} 失败", "sb.failBadgeAria": "投递账本，今日 {n} 次投递失败", "nav.subFailures": "今日 {n} 次投递失败", "dash.statLastDelivery": "最近投递", "dash.statTopHeld": "今日被拦主因", "dash.statNoHeld": "今日没有被拦下的", "dash.lastOk": "已发送", "dash.lastFailed": "失败", "dash.lastPartial": "部分失败", "dash.lastSuppressed": "被拦下", "dash.lastHeld": "等待 GenAI", "dash.lastNone": "还没有投递记录", "cap.anchorChip": "先看能力对比", "cap.wizHint": "能力：快照图 {img} · 按钮 {btn} · 静默/优先级 {pri} · 原地更新 {upd}", "search.capLabel": "渠道能力对比", "search.capSub": "通知渠道 · 配置前先看清", "ask.adjustRange": "调整范围", "ask.privacySummary": "隐私说明", "test.partialPrefix": "部分渠道失败：{list}。其余渠道已发送。", "test.suppressedPrefix": "测试被拦下（{reason}），没有发到任何渠道。", "test.progressTimeout": "还没看到回执，结果未知；稍后看账本确认", "test.noDelivery": "还没看到回执，结果未知（可能还在发送，或被过滤器拦下）；看账本确认", "wiz.paceTimelySub": "所有相机合计至少隔 60 秒、每小时最多 30 条，防刷屏但不迟到", "wiz.paceQuietSub": "所有相机合计至少隔 5 分钟，每小时最多 30 条", "wiz.genaiSingleBtn": "GenAI 只响一次", "wiz.genaiSingleSub": "等 GenAI 解说生成后只发一条带解说的，不再先发一条、更新再发一条（等太久会先发无解说版）", "wiz.genaiSingleDone": "已开启：这个渠道等 GenAI 解说后只发一条", "err.diagDownload": "下载诊断包"});
 Object.assign(I18N.en, {"dash.needTodayFailed": "{n} deliveries failed today — see why, or download the diagnostic bundle for the maintainer", "dash.viewFailedToday": "View today's failures", "dash.sysDegradedToday": "Running · {n} failed today", "sb.failBadgeAria": "Delivery ledger, {n} failed deliveries today", "nav.subFailures": "Failed today: {n}", "dash.statLastDelivery": "Last delivery", "dash.statTopHeld": "Top hold-back reason today", "dash.statNoHeld": "Nothing held back today", "dash.lastOk": "sent", "dash.lastFailed": "failed", "dash.lastPartial": "partially failed", "dash.lastSuppressed": "held back", "dash.lastHeld": "waiting for GenAI", "dash.lastNone": "No deliveries yet", "cap.anchorChip": "Compare capabilities first", "cap.wizHint": "Capabilities: snapshot {img} · buttons {btn} · silent/priority {pri} · update in place {upd}", "search.capLabel": "Channel capability comparison", "search.capSub": "Channels · check before configuring", "ask.adjustRange": "Adjust scope", "ask.privacySummary": "Privacy", "test.partialPrefix": "Some channels failed: {list}. The rest were sent.", "test.suppressedPrefix": "The test was held back ({reason}) — nothing was sent to any channel.", "test.progressTimeout": "No receipt yet — result unknown; check the ledger shortly", "test.noDelivery": "No receipt yet — result unknown (still sending, or held back by a filter); check the ledger", "wiz.paceTimelySub": "At least 60s between alerts across all cameras, at most 30 per hour — no flooding, still prompt", "wiz.paceQuietSub": "At least 5 minutes between alerts across all cameras, at most 30 per hour", "wiz.genaiSingleBtn": "One GenAI alert only", "wiz.genaiSingleSub": "Hold until the GenAI summary is ready, then send one alert carrying it — no immediate alert plus a later update (sends plain if GenAI takes too long)", "wiz.genaiSingleDone": "On: this channel sends one alert after the GenAI summary", "err.diagDownload": "Download diagnostic bundle"});
 
+/* r11 i18n additions (zh/en parity) */
+Object.assign(I18N.zh, {"dash.statConnNow":"连接与现在","dash.connUnknownVal":"状态未知",
+  "dash.connStaleSub":"数据可能已过期，先恢复连接","dash.rateWindowToday":"今日投递",
+  "dash.rateWindowRun":"本次运行投递","ui.moreNotes":"展开说明",
+  "cfg.wordingTitle":"文案与语言","cfg.titlePresetBtn":"位置在前：相机 · 对象",
+  "cfg.titlePresetHint":"锁屏先看到在哪、是什么；点一下填入，保存后生效",
+  "cfg.termModeHint":"「重要事件」是 Frigate 的 Review 分桶（上游叫 Alert），不是检测器坏了；「每次检测」连还没确认的也报，更吵",
+  "dash.connOkVal":"已连接","dash.connBadVal":"连接有问题","dash.channelsStaleSub":"{total} 个渠道 · 可能已过期","dash.pageSub":"异常在最上面，其余一眼扫完。","dash.firstErrorTitle":"连不上后端","dash.firstErrorBody":"数据还没加载出来，所以先不显示状态卡——免得把未知说成正常。恢复后会自动刷新。"});
+Object.assign(I18N.en, {"dash.statConnNow":"Connection & right now","dash.connUnknownVal":"State unknown",
+  "dash.connStaleSub":"Data may be stale — reconnect first","dash.rateWindowToday":"Deliveries today",
+  "dash.rateWindowRun":"Deliveries this run","ui.moreNotes":"More detail",
+  "cfg.wordingTitle":"Wording & language","cfg.titlePresetBtn":"Place first: camera · object",
+  "cfg.titlePresetHint":"Lock screen shows where and what first; tap to fill in, applies on save",
+  "cfg.termModeHint":"“Important events” is Frigate's Review bucket (upstream calls it Alert), not a broken detector; “every detection” also reports unconfirmed sightings and is noisier",
+  "dash.connOkVal":"Connected","dash.connBadVal":"Connection problem","dash.channelsStaleSub":"{total} channels · may be stale","dash.pageSub":"Problems first, the rest at a glance.","dash.firstErrorTitle":"Cannot reach the backend","dash.firstErrorBody":"No data has loaded yet, so status cards stay hidden rather than calling unknown “normal”. They refresh automatically once the backend is back."});
 /* v0.7.0 i18n additions (zh/en parity) */
 Object.assign(I18N.zh, {"ui.helpToggle": "说明", "ui.helpShowAll": "显示全部说明", "ui.helpHideAll": "隐藏说明", "ui.howItWorks": "这页怎么工作", "ui.tocRules": "规则", "ui.tocEscalation": "升级", "ui.tocGeneral": "提醒", "ui.tocProxy": "代理", "ui.tocActions": "按钮回调", "ui.tocFeedback": "反馈", "ui.tocSignals": "信号", "ui.tocAsk": "问通知设置", "ui.moreFilters": "更多筛选", "ui.dateToday": "今天", "ui.date7d": "7 天", "ui.dateAll": "全部时间"});
 Object.assign(I18N.en, {"ui.helpToggle": "About this field", "ui.helpShowAll": "Show all help", "ui.helpHideAll": "Hide help", "ui.howItWorks": "How this page works", "ui.tocRules": "Rules", "ui.tocEscalation": "Escalation", "ui.tocGeneral": "Alerts", "ui.tocProxy": "Proxy", "ui.tocActions": "Button callbacks", "ui.tocFeedback": "Feedback", "ui.tocSignals": "Signals", "ui.tocAsk": "Ask settings", "ui.moreFilters": "More filters", "ui.dateToday": "Today", "ui.date7d": "7 days", "ui.dateAll": "All time"});
@@ -3264,6 +3297,11 @@ function syncLangUI(){
 }
 function setLang(l){
   LANG = (l === 'en') ? 'en' : 'zh';
+  // r11: picking a language closes the appearance menu and focus
+  // returns to its summary instead of dropping to BODY.
+  const themeMenu = document.querySelector('details.theme-menu');
+  const themeWasOpen = !!(themeMenu && themeMenu.open);
+  if(themeMenu) themeMenu.removeAttribute('open');
   try{ localStorage.setItem('frigate-notify-lang', LANG); }catch(_){}
   applyStaticI18n();
   syncLangUI();
@@ -3328,6 +3366,10 @@ function setLang(l){
     const input = box.closest('.sb-search') && box.closest('.sb-search').querySelector('input[type="search"]');
     if(input && input.value.trim()) globalSearchInput(input, box.id);
   });
+  if(themeWasOpen && themeMenu){
+    const sum = themeMenu.querySelector('summary');
+    if(sum) setTimeout(()=>{ try{ sum.focus({preventScroll:true}); }catch(_){} }, 30);
+  }
   updateNavSubtitles();
 }
 // Template editor labels follow the language without touching the
@@ -3725,7 +3767,7 @@ function toggleHelpAll(){
   applyHelpAll();
 }
 function foldHtml(html){
-  return '<details class="note-fold"><summary>'+esc(t('ui.howItWorks'))+'</summary>'+html+'</details>';
+  return '<details class="note-fold"><summary>'+esc(t('ui.moreNotes'))+'</summary>'+html+'</details>';
 }
 function foldLongNotes(root){
   if(!root) return;
@@ -3736,7 +3778,7 @@ function foldLongNotes(root){
     const d = document.createElement('details');
     d.className = 'note-fold';
     const sum = document.createElement('summary');
-    sum.textContent = t('ui.howItWorks');
+    sum.textContent = t('ui.moreNotes');
     el.parentNode.insertBefore(d, el);
     d.appendChild(sum); d.appendChild(el);
   });
@@ -4454,7 +4496,9 @@ function noteApiOk(){
   if(!connDown) return;
   connDown = false;
   renderConnBanner();
+  renderDashConnError();
   renderSideStatus();
+  renderDashStats();
   toast(t('conn.recovered'), {kind:'ok'});
   refreshNotifState();
   loadControls();
@@ -4479,12 +4523,32 @@ function noteApiFail(){
   if(connFails >= 2 && !connDown){
     connDown = true;
     renderConnBanner();
+    renderDashConnError();
     renderSideStatus();
+    renderDashStats();
     const pill = document.querySelector('.notif-pill');
     if(pill){ pill.classList.add('unknown'); const txt = pill.querySelector('.notif-text'); if(txt) txt.textContent = t('notif.unknownPill'); }
     const upd = document.getElementById('statusUpdated');
     if(upd && statusUpdatedAt) upd.textContent = t('status.updatedAt') + statusUpdatedAt + t('conn.staleSuffix');
   }
+}
+// r11 B4: first load with the backend down is ONE error state — the
+// empty needs card, skeleton KPIs and per-card error boxes all stay
+// hidden until real data exists. Once data has loaded, connDown only
+// marks it stale (body.conn-down) instead of blanking the page.
+function renderDashConnError(){
+  document.body.classList.toggle('conn-down', connDown);
+  const box = document.getElementById('dashConnError');
+  if(!box) return;
+  const firstError = connDown && !connLastOk && !window.__dashStatusLoaded;
+  document.body.classList.toggle('dash-first-error', firstError);
+  box.hidden = !firstError;
+  if(firstError){
+    box.innerHTML = '<div class="fn-error" role="alert"><svg class="icon" aria-hidden="true"><use href="#i-alert"></use></svg>'
+      + '<div class="fn-error-main"><div class="fn-error-title">' + esc(t('dash.firstErrorTitle')) + '</div>'
+      + '<div class="fn-error-hint">' + esc(t('dash.firstErrorBody')) + '</div></div>'
+      + '<button type="button" class="btn btn-sm" onclick="connRetry(this)">' + esc(t('common.retry')) + '</button></div>';
+  }else box.innerHTML = '';
 }
 function renderConnBanner(){
   const banner = document.getElementById('connBanner');
@@ -5922,20 +5986,6 @@ function dashTrendSvg(){
 // now / last delivery / needs you), each cell drills to its fix surface.
 let dashDisturb = null;
 let dashTodayFailed = null; // today's failed count, one window everywhere (r10)
-function renderDashFour(){
-  const box = document.getElementById('dashFour');
-  if(!box || activePageName()!=='dashboard') return;
-  const d = dashStats || {};
-  const connBad = (sideStatus.frigateApi && sideStatus.frigateApi!=='ok') || (sideStatus.mqtt && sideStatus.mqtt!=='ok');
-  const connKnown = sideStatus.frigateApi || sideStatus.mqtt;
-  const needsN = (dashNeeds||[]).length + (window.__updateBanner?1:0) + (sideNotifOn===false?1:0);
-  const cell = (lab,val,cls,go)=>'<button type="button" class="'+(cls||'')+'" onclick="'+go+'"><span class="lab">'+esc(lab)+'</span><span class="val">'+esc(val)+'</span></button>';
-  box.innerHTML =
-    cell(t('dash.fourConn'), !connKnown ? t('dash.fourConnUnknown') : (connBad ? t('dash.fourConnBad') : t('dash.fourConnOk')), connBad?'warn':'', "if(cfgGo('frigate')!==false) showPage('config')")
-    + cell(t('dash.fourQuiet'), sideNotifOn===false ? t('dash.fourQuietPaused') : (dashGlobalMuteUntil ? t('dash.fourQuietMuted').replace('{time}', fmtTime(dashGlobalMuteUntil,'').slice(0,5)) : t('dash.fourQuietOn')), sideNotifOn===false?'warn':'', "showPage('controls')")
-    + lastDeliveryCell(cell)
-    + cell(t('dash.fourTodo'), needsN ? t('dash.fourTodoN').replace('{n}', needsN) : t('dash.fourTodoNone'), needsN?'warn':'', "document.getElementById('dashNeeds').scrollIntoView({behavior:scrollBehavior(),block:'start'})");
-}
 // R9: last-24h disturbance from the real ledger summary (no estimates):
 // sent / held back / failed plus the noisiest camera by sent count.
 function renderDashDisturb(){
@@ -5968,14 +6018,6 @@ function lastDeliveryInfo(){
   return {time:h.time, dec:dec, label:t(key), camera:h.camera || '',
     bad:dec==='failed' || dec==='partial'};
 }
-function lastDeliveryCell(cell){
-  const li = lastDeliveryInfo();
-  if(!li) return cell(t('dash.fourLast'), t('dash.fourLastNone'), '', "showPage('history')");
-  return cell(t('dash.fourLast'),
-    fmtTime(li.time,'').slice(0,5) + ' ' + li.label + (dashTodayFailed ? ' · ' + t('dash.fourLastFailed').replace('{n}', dashTodayFailed) : ''),
-    li.bad || dashTodayFailed ? 'warn' : '',
-    "goLedgerFilter({result:'" + (li.bad ? 'failed' : 'sent') + "',today:true})");
-}
 function renderDashStats(){
   if(activePageName()!=='dashboard') return;
   const box = document.getElementById('dashStats');
@@ -5987,21 +6029,29 @@ function renderDashStats(){
   // card (and today's failures in Needs attention); the KPI row keeps
   // rate / channels / true last delivery / top hold-back reason, so
   // the same fact is never told twice on one screen.
-  const li = lastDeliveryInfo();
+  const connBad = (sideStatus.frigateApi && sideStatus.frigateApi!=='ok') || (sideStatus.mqtt && sideStatus.mqtt!=='ok');
+  const connKnown = sideStatus.frigateApi || sideStatus.mqtt;
+  const connVal = connDown ? t('dash.connUnknownVal')
+    : (!connKnown ? t('dash.fourConnUnknown') : (connBad ? t('dash.connBadVal') : t('dash.connOkVal')));
+  const nowSub = connDown ? t('dash.connStaleSub')
+    : (sideNotifOn===false ? t('dash.fourQuietPaused')
+      : (dashGlobalMuteUntil ? t('dash.fourQuietMuted').replace('{time}', fmtTime(dashGlobalMuteUntil,'').slice(0,5)) : t('dash.fourQuietOn')));
   box.innerHTML =
     stat(t(d.rateWindow==='run' ? 'dash.statRateRun' : 'dash.statRate'), (d.rate===null||d.rate===undefined)?'—':d.rate+'%',
-      (d.sent||d.failed) ? t(d.rateWindow==='run' ? 'dash.statFailedRun' : 'dash.statFailedN').replace('{n}', d.failed||0) : t('dash.statNoDelivery'),
+      (d.sent||d.failed) ? t(d.rateWindow==='run' ? 'dash.rateWindowRun' : 'dash.rateWindowToday') : t('dash.statNoDelivery'),
       d.failed ? 'warn' : '', "goLedgerFilter({result:'failed',today:true})", t('dash.statGoFailed'))
     + stat(t('dash.statChannels'), d.channels===undefined?'—':((d.channels-(d.channelsBad||0))+' / '+d.channels),
-      !d.channels ? t('dash.statNoChannels') : (d.channelsBad ? t('dash.statChannelsSub').replace('{total}',d.channels).replace('{bad}',d.channelsBad) : t('dash.statChannelsOk').replace('{total}',d.channels)),
+      connDown ? t('dash.channelsStaleSub').replace('{total}', d.channels||0)
+        : (!d.channels ? t('dash.statNoChannels') : (d.channelsBad ? t('dash.statChannelsSub').replace('{total}',d.channels).replace('{bad}',d.channelsBad) : t('dash.statChannelsOk').replace('{total}',d.channels))),
       d.channelsBad ? 'warn' : '', "if(cfgGo('providers')!==false) showPage('config')", t('dash.statGoChannels'))
-    + stat(t('dash.statLastDelivery'), li ? fmtTime(li.time,'').slice(0,5) : '—',
-      li ? (li.label + (li.camera ? ' · ' + cameraLabel(li.camera) : '')) : t('dash.lastNone'),
-      li && li.bad ? 'warn' : '', "showPage('history')", t('dash.statLastDelivery'))
+    + stat(t('dash.statConnNow'), connVal, nowSub,
+      (connDown || connBad || sideNotifOn===false) ? 'warn' : '',
+      connBad || connDown ? "if(cfgGo('frigate')!==false) showPage('config')" : "showPage('controls')",
+      t('dash.statConnNow'))
     + stat(t('dash.statTopHeld'), d.topReason ? reasonLabel(d.topReason) : '—',
       d.topReason ? t('dash.statTopReason').replace('{reason}', reasonLabel(d.topReason)).replace('{n}', d.topCount||0) : t('dash.statNoHeld'),
       '', "goLedgerFilter({result:'suppressed',today:true"+(d.topReason?",reason:'"+esc(d.topReason)+"'":"")+"})", t('dash.statGoSuppressed'));
-  renderDashFour(); renderDashDisturb();
+  renderDashDisturb();
   const first = box.querySelector('.dash-stat');
   if(first && !first.querySelector('.dash-trend')) first.insertAdjacentHTML('beforeend', dashTrendSvg());
 }
@@ -6022,7 +6072,7 @@ function openChannelCard(provider, index){
 function goAsk(){
   showPage('history');
   setTimeout(()=>{
-    if(typeof toggleHistPanel==='function' && window.innerWidth<=720
+    if(typeof toggleHistPanel==='function'
        && !document.getElementById('page-history').classList.contains('ask-open')) toggleHistPanel('ask');
     const p=document.getElementById('askPanel'); if(p) p.scrollIntoView({behavior:scrollBehavior(), block:'start'});
     // Mobile: no auto-focus — the soft keyboard would cover the
@@ -7620,7 +7670,9 @@ async function loadHistory(){
     renderHistoryList(); renderDashStats();
   }catch(e){
     const dashBox = document.getElementById('dashHistoryBox');
-    if(dashBox){ dashBox.removeAttribute('aria-busy'); dashBox.innerHTML = errorHtml(e, 'loadHistory()'); }
+    if(dashBox){ dashBox.removeAttribute('aria-busy');
+      dashBox.innerHTML = (connDown && !connLastOk) ? '' : errorHtml(e, 'loadHistory()'); }
+    renderDashConnError();
   }
 }
 function histQueryParams(){
@@ -8379,7 +8431,7 @@ function sectionHtml(title, inner, sectionKey, intro){
     ? '<button type="button" class="btn btn-sm" onclick="resetSection(\''+sectionKey+t('common.resetSectionBtn') : '';
   return '<div class="card" data-section="'+(sectionKey||'')+'">'
     + '<div class="section-head"><div style="flex:1;min-width:0"><h2>'+title+badge+'</h2>'
-    + (intro?'<details class="note-fold sec-intro"><summary>'+esc(t('ui.howItWorks'))+'</summary><p class="section-desc">'+esc(intro)+'</p></details>':'') + '</div>'+reset+'</div>'
+    + (intro?'<details class="note-fold sec-intro"><summary>'+esc(String(title).replace(/<[^>]*>/g,''))+(LANG==='en' ? ': ' : '：')+esc(t('ui.howItWorks'))+'</summary><p class="section-desc">'+esc(intro)+'</p></details>':'') + '</div>'+reset+'</div>'
     + inner + '</div>';
 }
 function resettableSection(key){
@@ -8570,6 +8622,7 @@ function renderConfig(){
   html += '<div class="cfg-panel" id="cfgPanel">';
   html += '<div class="cfg-section" data-cfgsec="app">' + sectionHtml(t('cfg.appTitle'), '<div class="grid">'
     + fieldHtml('app.mode',t('cfg.modeLabel'), app.mode)
+    + '<div class="muted field-help">'+esc(t('cfg.termModeHint'))+'</div>'
     + fieldHtml('app.api.port',t('cfg.portLabel'), app.api&&app.api.port, 'number') + '</div>'
     + t('cfg.appNote'), 'app', t('cfg.appIntro')) + '</div>';
   html += '<div class="cfg-section" data-cfgsec="frigate">' + sectionHtml(t('cfg.frigateTitle'), '<div class="grid">'
@@ -8594,20 +8647,21 @@ function renderConfig(){
     + '<p class="muted" style="margin-top:0">'+esc(t('prof.sub'))+'</p>'
     + '<div id="ctrlProfileCard" class="muted">'+esc(t('shell.loadingEllipsis'))+'</div></div>'
     + '</div>';
-  html += '<div class="cfg-section" data-cfgsec="routing">' + sectionHtml(t('cfg.routingTitle'), '<div id="sub-routing-rules">' + routingHtml(al) + '</div>', 'alerts.routing', t('cfg.routingIntro')) + '<div id="sub-routing-escalation">' + escalationHtml(al) + '</div>' + '</div>';
   html += '<div class="cfg-section" data-cfgsec="general">' + sectionHtml(t('cfg.generalTitle'), '<div class="grid">'
-    + fieldHtml('alerts.general.language',t('cfg.notifyLang'), gen.language || 'zh')
     + fieldHtml('alerts.general.cooldown',t('cfg.cooldown'), gen.cooldown, 'number')
     + cooldownPresetsHtml(gen.cooldown)
-    + fieldHtml('alerts.general.title',t('cfg.alertTitle'), gen.title)
+    + fieldHtml('alerts.general.max_notifications_per_hour',t('cfg.hourlyCap'), gen.max_notifications_per_hour, 'number')
+    + t('cfg.hourlyCapNote')
     + fieldHtml('alerts.general.camera_cooldown',t('cfg.cameraCooldown'), cameraCooldownText(gen.camera_cooldown))
     + fieldHtml('alerts.general.recheck_delay',t('cfg.recheckDelay'), gen.recheck_delay, 'number')
     + fieldHtml('alerts.general.notify_once',t('cfg.notifyOnce'), gen.notify_once)
     + fieldHtml('alerts.general.notify_detections',t('cfg.notifyDetections'), gen.notify_detections)
     + fieldHtml('alerts.general.nosnap',t('cfg.nosnap'), gen.nosnap)
     + fieldHtml('alerts.general.audio_only',t('cfg.audioOnly'), gen.audio_only)
-    + fieldHtml('alerts.general.max_notifications_per_hour',t('cfg.hourlyCap'), gen.max_notifications_per_hour, 'number')
-    + t('cfg.hourlyCapNote')
+    + '</div><h3 style="margin:18px 0 4px">'+esc(t('cfg.wordingTitle'))+'</h3><div class="grid">'
+    + fieldHtml('alerts.general.language',t('cfg.notifyLang'), gen.language || 'zh')
+    + fieldHtml('alerts.general.title',t('cfg.alertTitle'), gen.title)
+    + '<div class="title-preset-row"><button type="button" class="btn btn-sm" onclick="applyTitlePreset()">'+esc(t('cfg.titlePresetBtn'))+'</button><span class="muted field-help">'+esc(t('cfg.titlePresetHint'))+'</span></div></div><div class="grid">'
     + fieldHtml('alerts.general.ledger_retention',t('cfg.ledgerRetention'), (gen.ledger_retention===undefined||gen.ledger_retention===null)?2000:gen.ledger_retention, 'number')
     + statsDigestHtml(gen)
     + disconnectHtml(gen)
@@ -8633,6 +8687,7 @@ function renderConfig(){
     + '</div>'
     + signalsHtml(al)
     , 'alerts.general', t('cfg.generalIntro')) + '</div>';
+  html += '<div class="cfg-section" data-cfgsec="routing">' + sectionHtml(t('cfg.routingTitle'), '<div id="sub-routing-rules">' + routingHtml(al) + '</div>', 'alerts.routing', t('cfg.routingIntro')) + '<div id="sub-routing-escalation">' + escalationHtml(al) + '</div>' + '</div>';
   const gn = gen.genai || gen.GenAI || {};
   const tp = gen.threat_priority || {};
   const tpVal = (k, d)=> (tp[k]===undefined || tp[k]===null) ? d : tp[k];
@@ -8695,6 +8750,14 @@ async function refreshTelegramButtonStatus(){
     box.textContent = text;
     box.style.color = (st.state==='polling') ? 'var(--fn-ok-text)' : 'var(--fn-warn)';
   });
+}
+function applyTitlePreset(){
+  const inp = document.querySelector('[data-path="alerts.general.title"]');
+  if(!inp) return;
+  inp.value = '{{ .Extra.CameraName }} · {{ .Extra.LabelList }}';
+  inp.dispatchEvent(new Event('input', {bubbles:true}));
+  inp.dispatchEvent(new Event('change', {bubbles:true}));
+  inp.focus();
 }
 function cameraCooldownText(m){
   if(!m) return '';
@@ -10359,11 +10422,29 @@ document.addEventListener('toggle', (e)=>{
   clampMenu(d);
 }, true);
 document.addEventListener('click', (e)=>{
+  // r11: an open row menu covers the next row's trigger; a click that
+  // lands on the menu but over another menu's summary is for that
+  // summary — close this one and open the target in the same click
+  // instead of swallowing it.
+  const openMenu = document.querySelector(MENU_SEL.split(', ').map(x=>x+'[open]').join(', '));
+  if(openMenu && openMenu.contains(e.target) && e.target.closest
+     && e.target.closest('.menu-items, .prof-menu-items, .row-menu-items')){
+    const under = (document.elementsFromPoint ? document.elementsFromPoint(e.clientX, e.clientY) : [])
+      .map(el=>el.closest ? el.closest('summary') : null)
+      .find(sum=>sum && sum.parentElement && sum.parentElement.matches(MENU_SEL) && sum.parentElement !== openMenu);
+    if(under){
+      e.preventDefault(); e.stopPropagation();
+      openMenu.removeAttribute('open');
+      under.parentElement.setAttribute('open', '');
+      clampMenu(under.parentElement);
+      return;
+    }
+  }
   document.querySelectorAll(MENU_SEL.split(', ').map(x=>x+'[open]').join(', ')).forEach(d=>{
     if(!d.contains(e.target)) d.removeAttribute('open');
     else if(e.target.closest && e.target.closest('.menu-items, .prof-menu-items, .row-menu-items')) d.removeAttribute('open');
   });
-});
+}, true);
 // Phase 5 keyboard shortcuts: Ctrl/Cmd+S opens the save preview (or
 // confirms it when it is already open) from anywhere on the config page;
 // Esc closes the topmost open dialog (save preview, then quick-add).
@@ -11150,6 +11231,13 @@ async function refreshNotifState(){
 function syncNotifPillText(on){
   const txt = document.querySelector('.notif-pill .notif-text');
   if(!txt) return;
+  const pill0 = document.querySelector('.notif-pill');
+  if(connDown){
+    if(pill0){ pill0.classList.add('unknown'); pill0.classList.remove('conn-bad'); }
+    txt.textContent = t('notif.unknownPill');
+    return;
+  }
+  if(pill0) pill0.classList.remove('unknown');
   const bad = !!(on && connBad());
   const pill = document.querySelector('.notif-pill');
   if(pill) pill.classList.toggle('conn-bad', bad);
@@ -11598,8 +11686,12 @@ async function wizSaveContinueInner(){
   // factory cooldown 0 gets an anti-spam 60s. Re-running the wizard on an
   // existing config never touches cooldown/hourly cap (zero migration).
   const hadAnyChannel = PROVIDERS.some(k=>Array.isArray(next.alerts && next.alerts[k]) && next.alerts[k].length);
-  if(!hadAnyChannel && next.alerts && next.alerts.general && !(next.alerts.general.cooldown>0)){
-    next.alerts.general.cooldown = 60;
+  if(!hadAnyChannel && next.alerts && next.alerts.general){
+    // r11 B1: the completion card preselects 及时一点 — write exactly
+    // that pace (60s + 30/h) in this same save, so the preselect is
+    // never a visual promise the config doesn't keep.
+    if(!(next.alerts.general.cooldown>0)) next.alerts.general.cooldown = 60;
+    if(!(next.alerts.general.max_notifications_per_hour>0)) next.alerts.general.max_notifications_per_hour = 30;
   }
   if(!next.alerts) next.alerts = {};
   if(!Array.isArray(next.alerts[key])) next.alerts[key] = [];
@@ -11692,10 +11784,17 @@ async function wizTestInner(btn){
 // step. New installs get cooldown 60s written by the wizard save itself
 // (see wizSaveContinueInner); these buttons let the user pick quieter.
 // Existing configs are never migrated: pace only writes on explicit click.
-let wizPaceSel = 'timely';
+let wizPaceSel = null; // derived from the saved config, never assumed
+function wizPaceFromCfg(){
+  const gen = (cfg && cfg.alerts && cfg.alerts.general) || {};
+  if(gen.max_notifications_per_hour===30 && gen.cooldown===60) return 'timely';
+  if(gen.max_notifications_per_hour===30 && gen.cooldown===300) return 'quiet';
+  return null;
+}
 let wizAuthEnabled = null;
 let wizSecAcked = false;
 function wizPaceHtml(){
+  wizPaceSel = wizPaceFromCfg();
   const btn = (pace, title, sub)=>'<button type="button" aria-pressed="'+(wizPaceSel===pace)+'" onclick="wizPace(\''+pace+'\',this)"><b>'+esc(t(title))+'</b><span>'+esc(t(sub))+'</span></button>';
   return '<div class="wiz-done-card" id="wizPaceCard"><h3>'+esc(t('wiz.paceTitle'))+'</h3>'
     + '<div class="wiz-pace">' + btn('timely','wiz.paceTimely','wiz.paceTimelySub') + btn('quiet','wiz.paceQuiet','wiz.paceQuietSub') + '</div>'
