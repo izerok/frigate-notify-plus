@@ -81,7 +81,9 @@ alerts:
   #   callback_base_url: http://192.0.2.10:8000
   # General config applies to all alert methods below
   general:
-    # Minimum seconds between alerts from any camera (Default: 0, disabled)
+    # Minimum seconds between alerts from any camera (Default: 0, disabled;
+    # the setup wizard writes 60 for brand-new installs, or 300 + an hourly
+    # cap of 30 if you pick the quieter pace — existing configs are untouched)
     cooldown:
     # Delivery-ledger entries kept (sent, partial, failed and suppressed,
     # with reasons; 100-20000, Default: 2000). Legacy history_retention

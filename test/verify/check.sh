@@ -2143,4 +2143,29 @@ code=$(curl -s -o /dev/null -w '%{http_code}' -H "If-None-Match: $etag" $API/)
 gzip -dc /tmp/ui.html.gz | grep -qF 'navHref' || { echo "FAIL: gzipped console body wrong"; exit 1; }
 echo "round4 W3 phase ok"
 
+echo "== round5 learning phase (38): definition/setup pill/pace/security/hints/terminology =="
+curl -fsS $API/ -o /tmp/ui.html
+for needle in 'wiz.productDef' 'Frigate 看到人或车时' 'dash.sysSetup' '待完成首次引导' 'wizPaceHtml' 'wizSecurityHtml' 'wizGoPassword' 'chan.hint.bark' 'chan.hint.apprise_api' 'wizChanHint' 'policyTocGo' 'data-toc-common' 'ui.tocDigest' '问通知设置' 'goAsk' 'goDigest' 'goFrigateProfile' 'renderDashTips' 'fn-r5-tips' 'sysToc' 'Frigate 配置档（Profile）' '这条有用' '被拦下的' 'policy.commonCooldown'; do
+  grep -qF -- "$needle" /tmp/ui.html || { echo "FAIL: round5 learning marker missing: $needle"; exit 1; }
+done
+python3 - <<'PYEOF'
+import json, re
+ui = open('/tmp/ui.html', encoding='utf-8').read()
+line = [l for l in ui.splitlines() if l.startswith('const I18N = ')][0]
+d = json.loads(line[len('const I18N = '):].rstrip(';'))
+assert set(d['zh']) == set(d['en']), 'i18n parity broken'
+zh = d['zh']
+# Terminology settled: no channel-instance profile, no 安静时段/统计摘要 as feature names.
+assert '渠道 profile' not in ''.join(zh.values())
+assert zh['policy.tab.quiet'] == '静默与过滤'
+assert zh['prof.title'].startswith('Frigate 配置档')
+assert zh['dash.statSuppressed'] == '被拦下的'
+# Anti-spam default is wizard-written for new installs only.
+assert 'hadAnyChannel' in ui and 'next.alerts.general.cooldown = 60' in ui
+# System page: password card second, in-page TOC present.
+assert ui.index('id="sysToc"') < ui.index('id="sysBackupCard"') < ui.index('id="sysAuthCard"') < ui.index('id="sysVersionCard"')
+print('round5 learning markers + terminology ok')
+PYEOF
+echo "round5 learning phase ok"
+
 echo "ALL CHECKS PASSED"

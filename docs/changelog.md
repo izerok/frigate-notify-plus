@@ -1,5 +1,45 @@
 # Changelog
 
+## [v0.10.0](https://github.com/izerok/frigate-notify-plus/releases/tag/v0.10.0) - Dec 15 2026
+
+「学习成本」第五轮：新用户第一屏先说清这是什么，高级功能有入口，同一概念只用一个名字。控制台为主、零后端接口变化；存量配置零迁移（防刷屏默认只由向导写给新装），旧 hash 路由别名保留，七主题×深浅与中英双语对等保留。好用仍待真机确认，不宣称完成。
+
+"Learning cost" round 5: the first screen says what this is, advanced features get entrances, and one concept keeps one name. Console-first, zero backend API changes; existing configs are never migrated (the anti-flood default is written by the wizard for new installs only), old hash-route aliases kept, seven themes × light/dark and zh/en parity kept. Good-to-use still awaits real-device confirmation; not claimed complete.
+
+### 首次使用 First use
+
+ - 向导首屏加一句话产品定义（「Frigate 看到人或车时，把带 AI 描述的通知发到你的手机」）；未配置状态丸改「待完成首次引导」（不再报「系统异常」），完成引导前侧栏副标降噪（不露冷却/MQTT/模式枚举），模式副标改人话（仅提醒/每次检测都提醒）。
+ - 新装防刷屏：向导保存第一个渠道时写入冷却 60 秒；完成页可二选一「及时一点」（60 秒）/「安静一点」（5 分钟+每小时最多 30 条）。重跑向导的存量配置不改冷却/上限，零迁移。
+ - 完成页安全卡：控制台无密码时显式提醒（仅限局域网、勿暴露 8000 端口）+「去设置密码」直达备份与安全密码卡；已设密码则显示已设置。
+ - 选渠道有决策辅助：向导下拉与渠道页未配置区，12 个渠道各一行平台/自建/公网提示（Bark iPhone 首选、ntfy 可官方可自建、Telegram 需 bot…）。
+ - Product definition on the wizard first screen; the unconfigured pill reads "Setup not finished" (not "System issue") and sidebar subtitles stay quiet until setup is done; mode subtitles read in plain language.
+ - Anti-flood for new installs: saving the first channel in the wizard writes a 60s cooldown; the completion step offers timely (60s) vs quieter (5 min + 30/hour). Re-running the wizard on an existing config changes neither — zero migration.
+ - Completion security card: when the console has no password, an explicit LAN-only warning with a set-password shortcut; when a password exists it says so.
+ - Channel picker decision aids: one platform/self-host/public hint per channel (12) in the wizard dropdown and the channels page.
+
+### 可发现性 Discoverability
+
+ - 定时总结进策略页目录首行（冷却/每小时上限/静默时段/定时总结，跨页签跳转），目录加「本页目录」标签区分页签与锚点；策略里的「问通知」芯片改名「问通知设置」，不再与账本的问通知功能同名。
+ - 问通知在总览最近通知旁有入口（1 点击）；向导完成后总览一次性提示四处日常功能（标有用/误报→反馈建议、问通知、定时总结、Frigate 配置档），可关闭、只出现一次。
+ - 备份与安全加页内目录（备份/密码/HomeKit/MQTT/版本/演示），密码卡提到第二位。
+ - Scheduled summaries join the policy directory's first row (cooldown / hourly cap / quiet hours / scheduled summaries, jumping across tabs) with an "On this page" label separating tabs from anchors; the policy Ask chip is renamed "Ask settings" so it no longer collides with the ledger Ask feature.
+ - Ask gets an entrance next to Recent notifications on Overview (1 click); after the wizard, a one-time dismissible tip card seeds feedback marking, Ask, scheduled summaries and Frigate config sets.
+ - Backup & security gains an in-page directory; the password card moves to second place.
+
+### 术语 Terminology
+
+ - profile 一词两义清账：渠道实例叫「渠道配置」/channel，Frigate 整套配置叫「配置档（Profile）」/config set (Profile)，含场景绑定与信号页；GenAI provider 中文改「GenAI 服务」。
+ - 定版：静默/静默时段（弃安静/静音/小睡）、账本（弃文案里的历史，history.jsonl 文件名保留并标注）、定时总结单名（统计版为无 AI 回退）、被拦下（弃被抑制/拦截三词叠放）、能正常发送的渠道；枚举下拉去掉括号英文；有用/误报加宾语（这条有用/这条误报）。
+ - 总览四数卡副标人话化（被拦下的=按规则没发的点看原因；渠道分母=已启用渠道）；README 三步改四步、install 镜像 tag 与 docs 功能史同步到 v0.10.0。
+ - Profile disambiguated: channel instances are channels, Frigate whole-config sets are config sets (Profile), including scene binding and the signals section.
+ - Settled terms: mute/quiet hours, ledger, scheduled summary (statistics version = no-AI fallback), held back, channels sending OK; enum dropdowns drop parenthetical English in zh; feedback buttons name their object.
+ - Plain-language dashboard stat subtitles; README four steps, install image tag and docs history synced to v0.10.0.
+
+### 升级注意 Upgrade notes
+
+ - 配置与数据零迁移；冷却/每小时上限只在新装向导或完成页主动选择时写入。旧书签 hash 路由别名继续有效。
+ - Zero config/data migration; cooldown/hourly cap are written only by a new-install wizard save or an explicit pace choice. Old hash-route bookmarks keep working.
+
 ## [v0.9.0](https://github.com/izerok/frigate-notify-plus/releases/tag/v0.9.0) - Dec 15 2026
 
 「学习成本与好用深度」第四轮：三份审计（首次使用/触控/PTR、性能/无障碍、搜索/预览/空状态/文档）的排名项逐项修复。控制台为主、后端两处小改（模板保存执行校验与运行时降级、控制台 gzip/ETag）；配置格式零迁移，旧 hash 路由别名保留，七主题×深浅与中英双语对等保留。好用仍待真机确认，不宣称完成。
