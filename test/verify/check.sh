@@ -1990,14 +1990,14 @@ done
 for alias in "policyTabOf(b)" "POLICY_SECS.indexOf(b)>=0" "'#/policy/' + (policyTabForSec(cfgSection)"; do
   grep -qF "$alias" /tmp/ui.html || { echo "FAIL: policy route handler missing: $alias"; exit 1; }
 done
-# No field loss: every old section still rendered, routing before general
-# in the 发送规则 tab (DOM order in renderConfig).
+# No field loss: every old section still rendered; r11 puts general
+# (cooldown/cap, the common knobs) before routing in the 发送规则 tab.
 for sec in routing general genai threat quiet; do
   grep -qF "data-cfgsec=\"$sec\"" /tmp/ui.html || { echo "FAIL: policy section missing: $sec"; exit 1; }
 done
 python3 - <<'PYEOF'
 ui = open('/tmp/ui.html', encoding='utf-8').read()
-assert ui.index('data-cfgsec="routing"') < ui.index('data-cfgsec="general"'), 'routing must top the rules tab'
+assert ui.index('data-cfgsec="general"') < ui.index('data-cfgsec="routing"'), 'general (cooldown/cap) must top the rules tab (r11)'
 for path in ['alerts.general.cooldown','alerts.general.genai.enabled',
              'alerts.general.threat_priority.ntfy_','alerts.quiet.start',
              'alerts.routing','alerts.actions.callback_base_url',
