@@ -9,21 +9,21 @@ Most configuration can also be done through the built-in Web UI console — see 
 The image is published on the GitHub Container Registry (GHCR). Pull it and run it with the host network so it can reach Frigate and MQTT on the LAN:
 
 ```bash
-docker pull ghcr.io/izerok/frigate-notify-plus:v0.11.0
+docker pull ghcr.io/izerok/frigate-notify-plus:v0.12.0
 docker run -d --name frigate-notify-plus --network host \
   -v /srv/frigate-notify-plus:/data \
   -e TZ=Asia/Shanghai \
-  ghcr.io/izerok/frigate-notify-plus:v0.11.0
+  ghcr.io/izerok/frigate-notify-plus:v0.12.0
 ```
 
-Mount a host directory on `/data` (replace `/srv/frigate-notify-plus` with your path). The data directory holds `config.yml`, `logs/`, and `mute.json`, so the config and logs survive container recreation — deleting the container does not delete the data. No `config.yml` file mount is needed.
+Mount a host directory on `/data` (replace `/srv/frigate-notify-plus` with your path). The data directory holds `config.yml`, `logs/`, `mute.json`, `switches.json`, `templates/`, `history.jsonl` (the delivery ledger), `backups/` and — when enabled — `homekit/` pairing data and `auth.json` (console password), so config, ledger and pairing survive container recreation — deleting the container does not delete the data. No `config.yml` file mount is needed.
 
 Or with compose:
 
 ```yaml
 services:
   frigate-notify-plus:
-    image: ghcr.io/izerok/frigate-notify-plus:v0.11.0
+    image: ghcr.io/izerok/frigate-notify-plus:v0.12.0
     container_name: frigate-notify-plus
     network_mode: host
     environment:
@@ -50,7 +50,7 @@ The data directory can be changed with the `FN_DATA_DIR` environment variable (o
 ```yaml
 services:
   frigate-notify-plus:
-    image: ghcr.io/izerok/frigate-notify-plus:v0.11.0
+    image: ghcr.io/izerok/frigate-notify-plus:v0.12.0
     network_mode: host
     environment:
       FN_CONFIGFILE: /app/config/config.yml
@@ -70,7 +70,7 @@ services:
     ```yaml
     services:
       frigate-notify-plus:
-        image: ghcr.io/izerok/frigate-notify-plus:v0.11.0
+        image: ghcr.io/izerok/frigate-notify-plus:v0.12.0
         environment:
           FN_FRIGATE__MQTT__PASSWORD: /run/secrets/mqtt_password
     ```
@@ -86,7 +86,7 @@ If no config exists in the data directory yet, the app starts in setup mode and 
 3. Your first notification channel (for example Telegram)
 4. A test notification
 
-The console has no authentication and is intended for LAN use only — do not expose port 8000 publicly.
+The console has no password by default (one can be enabled in Backup & security) and is intended for LAN use only — do not expose port 8000 publicly. The wizard saves the MQTT host and port separately; if your broker needs a login, fill the optional MQTT username/password in step 2 (or later on the Frigate connection page, which also has the port field).
 
 Scheduled GenAI summaries run on the container's local time. Set the container timezone to match your Frigate host, for example `-e TZ=Asia/Shanghai`.
 

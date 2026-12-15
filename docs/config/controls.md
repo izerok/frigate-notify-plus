@@ -14,8 +14,7 @@ switch was memory-only and reset to ON).
 | Custom | your slug | Bound to one camera, to one channel profile (`telegram#0`), to **instant notifications**, to **scheduled notifications**, or to nothing at all (`all`). Created in the console or via `POST /api/v1/controls`. |
 
 A switch that is OFF drops the alert before cooldown, hourly cap and
-delivery, and the drop is recorded in history ("全局通知已关闭" /
-"相机通知已关闭" / "即时通知已关闭" / "定时通知已关闭"). The drop consumes nothing: no cooldown, no cap, no
+delivery, and the drop is recorded in history ("all notifications off" / "camera notifications off" / "instant notifications off" / "scheduled notifications off"). The drop consumes nothing: no cooldown, no cap, no
 `LastNotification` stamp. Test notifications intentionally bypass the
 switches. A channel switch bound to `telegram#0` removes that one profile
 from the sender list while it is OFF; the other profiles keep working.
@@ -25,13 +24,13 @@ through `sendAlert` — event alerts, audio-only reviews, GenAI caption
 updates and threat escalations — and a custom switch bound to **instant
 notifications** gates exactly that funnel. Scheduled notifications are
 everything that goes through `dispatchSummary` — clock schedules
-("定时总结") and idle activity summaries ("活动总结") alike — and a
+("scheduled summaries") and idle activity summaries alike — and a
 custom switch bound to **scheduled notifications** gates exactly that
 funnel. The two gates are independent: instant OFF does not stop a
 scheduled summary, scheduled OFF does not stop an event alert. When
 several switches of one kind exist, **all** of them must be ON for that
 funnel to send. With no switch of a kind, the funnel is open. A custom
-switch bound to `all` ("不控制通知（独立开关）") gates **nothing** — it is
+switch bound to `all` ("does not control notifications") gates **nothing** — it is
 a standalone control bit for MQTT / HomeKit automations, not a
 notification gate; that is why the two example switches below
 (`instant_notify` / `scheduled_notify`) only started controlling
@@ -95,7 +94,7 @@ mosquitto_pub -h <broker> -t 'frigate-notify-plus/switch/global/set' -m OFF
 ```
 
 WebAPI polling mode has no MQTT client, so the Backup & security page
-reports "MQTT 未启用" and the demo refuses to run until MQTT is enabled
+reports "MQTT not enabled" and the demo refuses to run until MQTT is enabled
 on the Frigate connection page. Note that Frigate's own `frigate/notifications/set|state`
 is a different layer: Frigate decides whether events are pushed at all,
 this service decides whether received events are sent to channels.
@@ -124,7 +123,7 @@ or a resident iPad — is still needed for remote access and automations).
 ### Pairing
 
 1. Open the iPhone Home app, tap + → Add Accessory.
-2. Scan the QR code on the Backup & security page （备份与安全，
+2. Scan the QR code on the Backup & security page (Backup & security,
    `#/system/homekit`), or tap "I Don't Have a Code"
    and enter the setup code manually.
 3. The switches appear in Home — tap to toggle. The console cannot
@@ -143,9 +142,9 @@ or a resident iPad — is still needed for remote access and automations).
   may keep showing the old name — it caches accessory names.
 - **Hiding a switch from HomeKit** (v0.1.9): every switch row on the
   Switches & scenes page — global, per-camera and custom alike — has a
-  "在 HomeKit 中隐藏" / "Hide in HomeKit" button. A hidden switch has no
+  "Hide in HomeKit" button. A hidden switch has no
   HomeKit accessory at all: hiding removes it from the Home app live,
-  and the row shows a muted "HomeKit 中已隐藏" badge instead of the sync
+  and the row shows a muted "Hidden in HomeKit" badge instead of the sync
   state (`hk_sync` reads `hidden`). The console and MQTT keep
   controlling the switch while it is hidden — its retained state topic
   stays published and `set` commands still work — and the dashboard
@@ -164,13 +163,13 @@ or a resident iPad — is still needed for remote access and automations).
 
 ## Schedules
 
-Every switch can carry timed rules (console: the **定时计划** button on its
+Every switch can carry timed rules (console: the **Schedule** button on its
 row; API: `PUT /api/v1/controls/schedule/<slug>`), e.g. weekdays 08:00 OFF,
 18:00 ON. Days use Go numbering (0=Sunday .. 6=Saturday), times are local
 `HH:MM`, at most 14 rules per switch; two rules landing on the same minute
 resolve to the later rule in the list. A scheduled flip goes through the
 same path as a manual one — MQTT retained state, HomeKit accessory and
-`last_command_source` （定时计划） all update.
+`last_command_source` (schedule) all update.
 
 Semantics: a schedule is an independent time layer next to quiet hours
 (which only suppress sending) and timed mute; neither blocks it. A manual
@@ -182,16 +181,16 @@ Switch rows carry `schedules` and the computed `next_transition`.
 
 ## Scenes
 
-A scene is a named set of switch target states （离家 / 在家 / 夜间 / custom),
-applied in one action from the console （场景 card), over MQTT
+A scene is a named set of switch target states (Away / Home / Night / custom),
+applied in one action from the console (Scenes card), over MQTT
 (`<prefix>/scene/<slug>/set` with payload `ON`), or from HomeKit, where each
 scene is its own switch accessory (hideable like a switch, aid kept).
 
 Scene state is **reflective**, never stored: it reads `ON` exactly when
 every member switch currently matches its target, on the MQTT retained
-state topic, in the Home app, and in the console （已生效）. Flip a member by
+state topic, in the Home app, and in the console ("in effect"). Flip a member by
 hand and the scene reads OFF; that also makes the HomeKit scene switch a
-usable automation trigger ("when 离家 turns on"). Turning a scene OFF has
+usable automation trigger ("when Away turns on"). Turning a scene OFF has
 no defined inverse and is a no-op that re-pushes the reflective state.
 Member flips record `last_command_source` as 场景. An action referencing a
 deleted switch keeps the scene from ever reading active and is skipped
@@ -209,9 +208,9 @@ next to the buttons.
 
 ## Motion sensors
 
-Each camera can opt in to a motion sensor (console: the **移动传感器**
+Each camera can opt in to a motion sensor (console: the **Motion sensors**
 card; default off). An enabled sensor is a HomeKit **MotionSensor**
-accessory (`<camera> 移动`, hideable like a switch, aid kept while
+accessory (`<camera> motion`, hideable like a switch, aid kept while
 hidden) plus the retained MQTT topic
 `<prefix>/sensor/<camera>/motion` (`ON`/`OFF`).
 
@@ -236,7 +235,7 @@ Since v0.5.0 the console is grouped Monitor / Control / Configure /
 System and the old settings directory page is gone. **Switches &
 scenes** (`#/controls`, Control group) is the daily operation surface:
 scenes first with prominent activate keys, the switch list (each row
-has a 定时计划 schedule editor), a timed-mute card (per-camera and
+has a schedule editor), a timed-mute card (per-camera and
 mute-all) and the motion-sensors card; scene create/edit and the
 new-switch form fold away. One-time setup lives in **Backup &
 security** (`#/system`): the HomeKit pairing card (QR/PIN, bridge

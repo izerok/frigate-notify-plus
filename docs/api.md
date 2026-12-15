@@ -71,7 +71,7 @@ OpenAPI spec available at `:8000/openapi.json` or `:8000/openapi.yaml`.
 ### Delivery ledger & actions (v0.3.0)
 
  - (GET) `/api/v1/history`
-     - Delivery-ledger entries: sent / partial / failed / suppressed / held, with `reason_code`, gate chain, per-channel deliveries and routing explanation; filter by `camera`, `result`, `decision`, `reason`, `kind`, `channel`, `q`, `from`, `to`, paginate with `limit`/`offset`
+     - Delivery-ledger entries: sent / partial / failed / held back (`suppressed` in the API), with `reason_code`, decision steps, per-channel deliveries and routing explanation; filter by `camera`, `result`, `decision`, `reason`, `kind`, `channel`, `q`, `from`, `to`, paginate with `limit`/`offset`
  - (GET) `/api/v1/history/export?format=json|csv`
      - Export the filtered ledger entries
  - (GET) `/api/v1/ledger/summary?window=24h`
@@ -81,10 +81,10 @@ OpenAPI spec available at `:8000/openapi.json` or `:8000/openapi.yaml`.
  - (GET) `/api/v1/actions/status`
      - Callback-address configuration and per-channel button availability/limitations
 
-### GenAI digest 2.0 (v0.4.0)
+### Scheduled GenAI summaries (v0.4.0, formerly "GenAI digest 2.0")
 
  - (POST) `/api/v1/digest/preview`
-     - Preview one scheduled GenAI digest without sending: `{index}` runs the real generation chain (ledger facts merged per `include_ledger`, fallback `chat|summarize|stats|list` labelled as `digest_source`) and returns `{text, source, window, facts, cached}`; it really calls Frigate's GenAI and caches repeats for 30 seconds. 422 when the index has no schedule or GenAI is off
+     - Preview one scheduled GenAI summary without sending: `{index}` runs the real generation chain (ledger facts merged per `include_ledger`, fallback `chat|summarize|stats|list` labelled as `digest_source`) and returns `{text, source, window, facts, cached}`; it really calls Frigate's GenAI and caches repeats for 30 seconds. 422 when the index has no schedule or GenAI is off
 
 ### Feedback & noise (v0.4.0)
 

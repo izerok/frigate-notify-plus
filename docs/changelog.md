@@ -1,5 +1,50 @@
 # Changelog
 
+## [v0.12.0](https://github.com/izerok/frigate-notify-plus/releases/tag/v0.12.0) - Dec 15 2026
+
+「首次与异常」第七轮：三份审计（日常/异常旅程、首次/运维旅程与文档一致性）的排名项逐项修复。按向导默认走 MQTT 不再存坏地址，手机新装直达向导，断连说清影响与时长，总览数字都标时间窗。零新配置键；存量写坏的 MQTT host:port 值在加载/保存时自动归一化纠正（纠正的是已存坏的值，普通配置零变化）。好用仍待真机确认，不宣称完成。
+
+"First-run & failure" round 7: every ranked item from the audits (daily/failure journeys, first-run/operations journeys and documentation consistency). Following the wizard defaults no longer saves a broken MQTT address, a fresh phone lands on the wizard, disconnects state their impact and duration, and every dashboard number carries its time window. Zero new config keys; an existing broken MQTT host:port server value is normalised on load/save (only the already-broken value is corrected, ordinary configs are untouched). Good-to-use still awaits real-device confirmation; not claimed complete.
+
+### 首次引导 First run
+
+ - 修向导 MQTT 地址存坏（P0）：向导保存时把主机与端口分开写（此前默认路径存成 `server=host:1883, port=1883`，拨号拼成双端口，新装 MQTT 必断）；Frigate 连接页补 MQTT 端口字段（非 1883 broker 不再只能改 YAML）；向导第 2 步补可选 MQTT 用户名/密码（密码不入 sessionStorage）。存量配置里写坏的 host:port 在加载/保存时自动归一化，幂等、带表测。
+ - 修移动双页同显（P1）：移动端每路由恰一页可见（此前 fresh 首屏是空总览、向导在滚 2 屏外，`#/system` 同病）；新装手机直达向导首屏，底栏高亮与当前页一致。
+ - Wizard MQTT address fixed (P0): the wizard now saves host and port separately (the default path used to store `server=host:1883, port=1883`, dialling a double-port address, so a fresh install's MQTT never connected); the Frigate connection page gains the MQTT port field (non-1883 brokers no longer need YAML); wizard step 2 gains optional MQTT username/password (the password never enters sessionStorage). Existing configs with a broken host:port value are normalised on load/save, idempotently and table-tested.
+ - Mobile double-page fixed (P1): exactly one page is visible per mobile route (a fresh phone used to open on an empty overview with the wizard two screens down; `#/system` had the same bug); fresh phones land on the wizard first screen and the bottom-bar highlight matches the current page.
+
+### 断连与数字 Disconnects & numbers
+
+ - 断连报影响：「需要处理」不再只有一行「MQTT 未连接」——写明影响（MQTT 断 = 新事件不触发通知、AI 描述与开关暂停；Frigate API 断分 MQTT 仍通/WebAPI 两口径）、上次事件时间与距今、首次发现断连距今（持久保存，恢复自动清除）；顶栏由绿「通知开启」变为「通知开启 · 连接异常」，恢复自动回绿。
+ - 数字标时间窗：被拦下（今日）/投递成功率（今日）/今日失败/渠道（当前）同屏各标口径；账本摘要失败回退本次运行时标签自动改「（本次运行）」，不冒充今日；侧栏徽标明说本次运行累计与今日口径不同。
+ - 品牌与英文截断清零：侧栏品牌完整显示 `Frigate Notify`（版本 chip 换行对齐），英文状态行允许换行、搜索占位与统计副文缩短去省略号。
+ - Disconnects state their impact: Needs attention no longer shows a bare "MQTT not connected" line — it states what breaks (MQTT down = new events will not trigger, AI descriptions and switches pause; Frigate API down distinguishes MQTT-still-up from WebAPI), the last event time and how long ago, and how long the outage has lasted (persisted, cleared on recovery); the top bar switches from green "Notifications on" to a connection-issue state and back on recovery.
+ - Numbers carry windows: held back (today) / delivery success (today) / failed today / channels (current) each label their window; when the ledger summary falls back to this run's counters the label says "(this run)" instead of posing as today; the sidebar badge states it is this run's total, a different window from today.
+ - Brand and English truncation gone: the sidebar shows the full `Frigate Notify` (version chip wraps), the English status line may wrap, and the search placeholder and stat subtitles are shortened to drop their ellipses.
+
+### 日常摩擦 Daily friction
+
+ - 标记误报与切场景可撤销：toast 带撤销（Alt+Z 同静默待遇），场景 toast 带场景名、撤销回上一场景；误点恢复 2+ 步 → 1 点击。
+ - 加渠道入口前置：渠道区顶部「添加渠道」主按钮开快速添加弹窗（此前藏页底折叠，3 点击+滚到底）；常用预设默认折叠，不再占首屏。
+ - 账本超长标题 2 行截断+省略号，悬停看全文（此前单行占 4 行、一屏 2 条）；紧凑模式保持 1 行。
+ - 会话过期弹窗明说：标题「登录已过期」+「未保存修改还留在这页，可继续保存」，关键信息不再藏在被遮的 toast 里；编辑保留。
+ - 设密码加确认框与显示/隐藏切换：两次不一致字段级报错且不发请求，打错不再锁死自己。
+ - False-alarm marking and scene switches are undoable: the toast carries Undo (Alt+Z, same as mute), the scene toast names the scene and Undo returns to the previous one; recovering from a mis-tap drops from 2+ steps to 1 click.
+ - Add channel up front: a primary Add channel button at the top of the channels section opens the quick-add dialog (it used to hide in a fold at the page bottom, 3 clicks plus a scroll); common presets start folded instead of occupying the first screen.
+ - Over-long ledger titles clamp to two lines with an ellipsis and the full text on hover (one title used to take 4 lines, 2 entries per screen); compact mode stays one line.
+ - The session-expired dialog says so: "Session expired" plus "your unsaved edits are still on this page and can be saved", instead of hiding the key fact in a covered toast; edits are kept.
+ - Setting a password gains a confirm field and show/hide toggles: a mismatch errors on the field without sending a request, so a typo no longer locks you out.
+
+### 文档一致性 Documentation consistency
+
+ - 三步→四步全域同步（英文 README/英文站/中文站安装与首次引导），中文首次引导整页按现行四步重写（事件来源/测试完成态/提醒节奏/密码卡）；`alerts.general.language` 补进配置参考；英文文档中文串清理（controls/file/index 等），旧术语（门控链/抑制/digest/snooze/状态页）叙述跟定版术语，API 字段名保留。
+ - Three steps → four steps everywhere (English README/site, Chinese install and first-run pages), the Chinese first-run page rewritten for the current four steps (event source / test completion / reminder pace / password card); `alerts.general.language` documented in the config reference; Chinese strings removed from the English docs (controls/file/index and more) and stale terms (gate chain / suppressed / digest / snooze / status page) aligned with the settled terminology in prose, API field names kept.
+
+### 升级注意 Upgrade notes
+
+ - 零新配置键、零迁移；唯一自动变化是纠正已存坏的 MQTT `server=host:port` 值（拆回主机+端口，用户本意），普通配置零变化。旧 hash 路由别名、七主题×深浅、中英对等保留。
+ - Zero new config keys and zero migration; the only automatic change corrects an already-broken MQTT `server=host:port` value back into host + port (what was meant all along) — ordinary configs are untouched. Old hash-route aliases, seven themes × light/dark and zh/en parity kept.
+
 ## [v0.11.0](https://github.com/izerok/frigate-notify-plus/releases/tag/v0.11.0) - Dec 15 2026
 
 「可信与好用」第六轮：三份审计（首次旅程/可发现性、术语/错误恢复、移动日常）加一份中英分离审计的排名项逐项修复。保存先落盘才报成功，渠道失败后能自己恢复，报错都给下一步，中英切换零残留，搜索听得懂症状。存量配置零迁移（新增通知语言为可选设置，默认中文），旧 hash 路由别名保留，七主题×深浅保留。好用仍待真机确认，不宣称完成。

@@ -1,4 +1,4 @@
-# Action buttons: ack / snooze / mute
+# Action buttons: acknowledge / mute
 
 One action model across Telegram, ntfy and Gotify; Bark updates in place and syncs acks made elsewhere.
 
