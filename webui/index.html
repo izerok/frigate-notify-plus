@@ -5283,9 +5283,14 @@ function renderNeedsAttention(){
   const wrap = document.getElementById('dashNeeds');
   const body = document.getElementById('dashNeedsBody');
   if(!wrap || !body) return;
-  const banner = document.getElementById('updateBanner');
-  const hasBanner = !!(banner && banner.innerHTML.trim());
-  body.innerHTML = dashNeeds.map(n=>
+  const upd = window.__updateBanner || null;
+  const hasBanner = !!upd;
+  const bannerRow = upd ? '<div class="need-row"><span class="need-dot"></span><span class="pill warn">'+esc(upd.latest)+'</span><span>'
+    + esc(t('upd.banner').replace('{latest}', upd.latest).replace('{current}', upd.current)) + '</span><span class="spacer"></span>'
+    + (upd.release_url ? '<a class="btn small" href="'+esc(upd.release_url)+'" target="_blank" rel="noopener">'+esc(t('upd.viewRelease'))+'</a>' : '')
+    + '<button type="button" class="btn small" onclick="skipUpdateVersion(\''+esc(upd.latest)+'\')">'+esc(t('upd.skip'))+'</button>'
+    + '<button type="button" class="btn small" onclick="dismissUpdateBanner()">'+esc(t('upd.dismiss'))+'</button></div>' : '';
+  body.innerHTML = bannerRow + dashNeeds.map(n=>
     '<div class="need-row '+(n.cls||'')+'"><span class="need-dot"></span><span>'+esc(n.text)+'</span><span class="spacer"></span>'
     + (n.actions ? n.actions.map(a=>'<button type="button" class="btn'+(a.primary?' primary':' ghost')+'" onclick="'+a.go+'">'+esc(a.label)+'</button>').join('')
        : (n.btnLabel ? '<button type="button" class="btn" onclick="'+n.go+'">'+esc(n.btnLabel)+'</button>' : ''))
@@ -5294,7 +5299,7 @@ function renderNeedsAttention(){
   // feedback badge have settled — shrinking to the status-only row
   // count then growing when the feedback row lands was a double
   // 62px shift (cold CLS 0.047 vs 0.0006 pre-lazy-init).
-  if(wrap.classList.contains('needs-pending') && !(window.__dashStatusLoaded && window.__dashFeedbackLoaded)){
+  if(wrap.classList.contains('needs-pending') && !(window.__dashStatusLoaded && window.__dashFeedbackLoaded && window.__dashBannerLoaded)){
     if(dashNeeds.length || hasBanner) wrap.hidden = false;
     return;
   }
@@ -10777,29 +10782,26 @@ async function doLogout(){
 // is advisory only — the server caches the GitHub releases check and
 // never updates anything; skipping a version is remembered locally.
 async function checkUpdateBanner(){
-  const box = document.getElementById('updateBanner');
-  if(!box) return;
+  // Round 5: the update banner is a row inside the needs card, not a
+  // card inserted above the dashboard after paint — insertion shifted
+  // everything below it (real-backend cold CLS 0.067 in webui-verify,
+  // banner alone ~0.02). It joins the needs settle gate instead.
   try{
     const d = await api('/api/v1/version/check');
-    if(!d.enabled || !d.update_available || !d.latest){ box.innerHTML = ''; renderNeedsAttention(); return; }
-    if(localStorage.getItem('frigate-notify-skip-version') === d.latest){ box.innerHTML = ''; renderNeedsAttention(); return; }
-    box.innerHTML = '<div class="card" style="margin-bottom:14px"><div class="row" style="gap:10px;flex-wrap:wrap;align-items:center">' +
-      '<span class="pill warn">' + esc(d.latest) + '</span><span>' +
-      esc(t('upd.banner').replace('{latest}', d.latest).replace('{current}', d.current)) + '</span>' +
-      (d.release_url ? '<a class="btn small" href="' + esc(d.release_url) + '" target="_blank" rel="noopener">' + esc(t('upd.viewRelease')) + '</a>' : '') +
-      '<button type="button" class="btn small" onclick="skipUpdateVersion(\'' + esc(d.latest) + '\')">' + esc(t('upd.skip')) + '</button>' +
-      '<button type="button" class="btn small" onclick="dismissUpdateBanner()">' + esc(t('upd.dismiss')) + '</button>' +
-      '</div></div>';
-    renderNeedsAttention();
-  }catch(_){ box.innerHTML = ''; renderNeedsAttention(); }
+    if(d.enabled && d.update_available && d.latest
+       && localStorage.getItem('frigate-notify-skip-version') !== d.latest){
+      window.__updateBanner = d;
+    } else window.__updateBanner = null;
+  }catch(_){ window.__updateBanner = null; }
+  window.__dashBannerLoaded = true;
+  renderNeedsAttention();
 }
 function skipUpdateVersion(v){
   try{ localStorage.setItem('frigate-notify-skip-version', v); }catch(_){}
   dismissUpdateBanner();
 }
 function dismissUpdateBanner(){
-  const box = document.getElementById('updateBanner');
-  if(box) box.innerHTML = '';
+  window.__updateBanner = null;
   renderNeedsAttention();
 }
 async function renderVersionBox(){
