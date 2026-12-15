@@ -3558,9 +3558,9 @@ function syncRoute(name){
 const PROVIDERS = ['telegram','discord','gotify','matrix','mattermost','ntfy','pushover','signal','smtp','webhook','apprise_api','bark'];
 // Pickers list the channels people actually start with first.
 const WIZ_PROVIDER_ORDER = ['bark','ntfy','telegram','webhook','gotify','pushover','discord','smtp','matrix','mattermost','signal','apprise_api'];
-const FIELD_PLACEHOLDERS = {server:'https://…', webhook:'https://…/webhook', token:'••••••••', device_key:'••••••••',
+const FIELD_PLACEHOLDERS = {server:'https://…', webhook:'https://…/webhook', 
   topic:'frigate', chatid:'-1001234567890', recipient:'you@example.com', from:'frigate@example.com',
-  account:'+8613800000000', roomid:'!room:example.org', username:'frigate', userkey:'••••••••', channel:'#alerts'};
+  account:'+8613800000000', roomid:'!room:example.org', username:'frigate', channel:'#alerts'};
 // Minimal fields for a brand-new profile when the provider has no existing
 // profile to clone from. Values carry the right JS type (number/list/secret).
 const NEW_PROFILE_FIELDS = {
