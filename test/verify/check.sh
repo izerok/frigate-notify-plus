@@ -2117,4 +2117,15 @@ for needle in 'wizTestResultHtml' 'wizBackToFix' 'fn-wiz-v1' 'wizRestore' 'snaps
 done
 echo "round4 W1 phase ok"
 
+
+echo "== round4 W2 phase (35): search/empty/touch/contrast/preview/PTR markers + sample language =="
+# Preview sample follows UI language (audit C P5).
+curl -fsS -X POST -H 'Content-Type: application/json' -d '{"name":"plaintext","text":"{{ .Extra.GenAITitle }}","lang":"en"}' $API/api/v1/templates/render | grep -q 'front door' || { echo "FAIL: en preview sample not English"; exit 1; }
+curl -fsS -X POST -H 'Content-Type: application/json' -d '{"name":"plaintext","text":"{{ .Extra.GenAITitle }}","lang":"zh"}' $API/api/v1/templates/render | grep -q '有人在门口' || { echo "FAIL: zh preview sample changed"; exit 1; }
+curl -fsS $API/ -o /tmp/ui.html
+for needle in 'SEARCH_PINYIN' 'SEARCH_INTENT' 'searchQuery' 'searchEditDist' 'searchGoChannel' 'nav.searchNoMatchQ' 'empty.ledgerFiltered' 'empty.channels' 'empty.feedback' 'wizDeriveMqtt' 'wizNormalizeServer' 'wiz.moreOptions' 'tpl.previewHead2' '正文模板样例（不含标题' 'LicensePlateList' 'tpl.lenTelegram' 'fb-peak-btn' 'ctrlSceneNewAway' 'ARM_PX = 72' 'sb-badge{ background:#b4232a'; do
+  grep -qF -- "$needle" /tmp/ui.html || { echo "FAIL: round4 W2 marker missing: $needle"; exit 1; }
+done
+echo "round4 W2 phase ok"
+
 echo "ALL CHECKS PASSED"

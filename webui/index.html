@@ -448,9 +448,9 @@
   --fn-input-border: #d3dae6;
   --fn-text: #0f172a;
   --fn-text-muted: #5b6678;
-  --fn-text-faint: #7d889a;
-  --fn-accent: #2563eb;
-  --fn-accent-fill: #2563eb;
+  --fn-text-faint: #5b6678;
+  --fn-accent: #1d4ed8;
+  --fn-accent-fill: #1d4ed8;
   --fn-accent-hover: #1d4ed8;
   --fn-on-accent: #ffffff;
   --fn-accent-soft: #e8efff;
@@ -523,7 +523,7 @@
   --fn-input-border: #c6d3ac;
   --fn-text: #26301c;
   --fn-text-muted: #55663f;
-  --fn-text-faint: #6c7d55;
+  --fn-text-faint: #4f5f3c;
   --fn-accent: #4a6741;
   --fn-accent-fill: #4a6741;
   --fn-accent-hover: #3b5434;
@@ -598,16 +598,16 @@
   --fn-input-border: #d4d8e8;
   --fn-text: #2f3154;
   --fn-text-muted: #5f6380;
-  --fn-text-faint: #7b7f9c;
-  --fn-accent: #5a6ddb;
-  --fn-accent-fill: #5a6ddb;
+  --fn-text-faint: #565a78;
+  --fn-accent: #4753b8;
+  --fn-accent-fill: #4753b8;
   --fn-accent-hover: #4a5cc6;
   --fn-on-accent: #ffffff;
   --fn-accent-soft: #eceefc;
   --fn-accent-soft-2: #f5f6ff;
   --fn-ok: #1d8659;
   --fn-ok-soft: #e3f4ec;
-  --fn-ok-text: #1d8659;
+  --fn-ok-text: #146c47;
   --fn-on-ok: #ffffff;
   --fn-warn: #c05621;
   --fn-warn-soft: #fdf0e6;
@@ -1741,7 +1741,7 @@ input[type=search] { padding-left:12px; }
 .recent-head{display:flex;gap:8px;align-items:baseline}
 .recent-title{flex:1;min-width:0;font-weight:600;font-size:var(--t-body);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .recent-result{font-size:var(--t-cap);font-weight:600;flex:none}
-.recent-result.sent{color:var(--fn-ok)}.recent-result.failed{color:var(--fn-danger,#d93036)}
+.recent-result.sent{color:var(--fn-ok-text)}.recent-result.failed{color:var(--fn-danger,#d93036)}
 .recent-result.cooled,.recent-result.filtered,.recent-result.partial,.recent-result.held{color:var(--fn-warn)}
 .recent-time{font-size:var(--t-cap);color:var(--fn-text-faint);flex:none;font-variant-numeric:tabular-nums}
 .recent-body{font-size:var(--t-sub);color:var(--fn-text-muted);margin-top:2px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
@@ -2243,6 +2243,74 @@ label:has(>input[type=checkbox])>input[type=checkbox]{ flex:none; }
   .field select,.inline-field select{height:44px;min-height:44px}
   input.rule-target{width:24px;height:24px}
 }
+
+/* ===== round 4 W2: contrast + touch targets ===== */
+/* Dark sidebar count badge: white digit on the lightened dark-mode
+   danger token was 2.05-2.77:1 in all 7 dark themes. Fixed deep red
+   keeps white >= 6.5:1 in every dark theme. */
+:root[data-mode="dark"] .sb-badge{ background:#b4232a; color:#fff; }
+/* Switch-off track boundary >= 3:1 vs card (was 1.23-1.45:1): the
+   faint token is >= 4.5:1 on surfaces in all 14 combos after the
+   classic/green/argon light faint fix. */
+input[type=checkbox]{ border:1px solid var(--fn-text-faint); }
+.chip input[type=checkbox]{ border:1px solid var(--fn-input-border); }
+.qswitch{ border:1px solid var(--fn-text-faint); }
+.qswitch.on{ border-color:transparent; }
+.prof-enable input[type=checkbox]{ border:1px solid var(--fn-text-faint); }
+/* Disabled primary stays legible: dedicated muted pair instead of
+   opacity .45 washing the accent to 1.59-2.32:1. */
+.btn.primary:disabled{ opacity:1; background:var(--fn-surface-3); color:var(--fn-text-muted);
+  border-color:var(--fn-border-strong); box-shadow:none; }
+.btn:disabled{ opacity:.65; }
+.btn.primary:disabled{ opacity:1; }
+/* PTR pill rides below the top bar, never over the page header. */
+.ptr-indicator{ top:64px; }
+.ptr-follow{ transition:transform .25s ease-out; }
+@media (prefers-reduced-motion:reduce){ .ptr-follow{ transition:none; } }
+/* Empty-state next-step buttons */
+.empty-next-btns .btn{ min-height:44px; }
+.chan-empty-btns{ display:flex; flex-wrap:wrap; gap:8px; justify-content:center; margin-top:10px; }
+.empty-teach{ display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+.search-suggest{ display:flex; flex-wrap:wrap; gap:6px; padding:4px 8px 8px; }
+.search-suggest .chip{ min-height:36px; }
+.sb-search-note{ padding:6px 8px 0; font-size:var(--t-cap); color:var(--fn-text-faint); }
+.tpl-len-warn{ color:var(--fn-danger); font-size:var(--t-sub); margin-top:6px; font-weight:600; }
+.tpl-len-note{ color:var(--fn-text-faint); font-size:var(--t-cap); margin-top:6px; }
+.wiz-more{ margin:4px 0 8px; }
+.wiz-more>summary{ cursor:pointer; color:var(--fn-text-muted); font-size:var(--t-sub);
+  list-style:none; display:inline-flex; align-items:center; gap:6px; min-height:44px; }
+.wiz-more>summary::before{ content:"›"; transition:transform var(--motion-fast); }
+.wiz-more[open]>summary::before{ transform:rotate(90deg); }
+.wiz-field-help{ font-size:var(--t-sub); color:var(--fn-text-muted); margin-top:4px; line-height:1.5; }
+.threat-check{ display:inline-flex; align-items:center; justify-content:center; min-width:44px; min-height:44px; cursor:pointer; }
+.fb-peak-btn{ margin-top:8px; }
+@media (max-width:720px){
+  /* help "?" : 44x44 hit area, 28px visual circle centred */
+  .help-btn{ width:44px; height:44px; top:-12px; right:-4px; border:0; background:transparent;
+    position:absolute; display:grid; place-items:center; color:var(--fn-text-muted); font-weight:600; }
+  .help-btn::before{ content:""; position:absolute; inset:8px; border:1px solid var(--fn-border-strong);
+    border-radius:var(--r-pill); background:var(--fn-surface-2); z-index:-1; }
+  .help-btn::after{ content:none; }
+  .help-btn{ z-index:1; }
+  /* dashboard quick switches 52x40 -> 52x44 */
+  .qswitch{ width:52px; height:44px; }
+  .qswitch::after{ top:7px; left:5px; width:28px; height:28px; }
+  .qswitch.on::after{ left:17px; }
+  .ctrl-row .qswitch{ width:52px; height:44px; }
+  /* plain checkbox rows 24 -> 44 */
+  .field>label:has(>input[type=checkbox]){ min-height:44px; }
+  label:has(>input[type=checkbox]){ min-height:44px; }
+  .check-line{ min-height:44px; }
+  /* topic-copy and other small buttons: width floor */
+  .btn-sm{ min-width:44px; }
+  /* app segmented 40x44 -> 44 wide */
+  .theme-switch button,.mode-switch button,.lang-switch button,.density-switch button,.sb-mode-seg button{ min-width:44px; }
+  /* toast close 36 -> 44 */
+  .toast-item .toast-close{ min-width:44px; min-height:44px; }
+  /* text links that act as actions */
+  .dash-sync a,.ctrl-link-act{ display:inline-flex; align-items:center; min-height:44px; }
+  .search-suggest .chip{ min-height:44px; }
+}
 </style>
 </head>
 <body>
@@ -2628,7 +2696,7 @@ label:has(>input[type=checkbox])>input[type=checkbox]{ flex:none; }
           </div>
           </details>
         </div>
-        <p class="ctrl-onetime-hint"><span data-i18n="ctrl.oneTimeHint">HomeKit 配对、MQTT 主题说明与演示客户端是一次性配置，在</span> <a href="#/system/homekit" data-i18n="ctrl.oneTimeLink">备份与安全 →</a></p>
+        <p class="ctrl-onetime-hint"><span data-i18n="ctrl.oneTimeHint">HomeKit 配对、MQTT 主题说明与演示客户端是一次性配置，在</span> <a class="ctrl-link-act" href="#/system/homekit" data-i18n="ctrl.oneTimeLink">备份与安全 →</a></p>
       </section>
 
       <section class="page" id="page-templates">
@@ -2884,6 +2952,10 @@ Object.assign(I18N.en, {"ui.pullDown": "Pull to refresh", "ui.refreshFailed": "R
   "test.unsavedTitle": "Save before testing", "test.unsavedBody": "Test sends use the saved configuration, and this channel has unsaved changes (or is not saved yet). The test will send automatically after saving.",
   "test.saveAndTest": "Save & test", "test.disabledFirst": "This channel is not enabled yet: turn on the switch in the card header, then save and test.",
   "test.emptyField": "Fill in {field} before sending a test.", "test.unsavedStatus": "Unsaved changes; no test sent yet"});
+
+/* round 4 W2 i18n additions (zh/en parity) */
+Object.assign(I18N.zh, {"nav.searchNoMatchQ": "没有找到「{q}」。试试这些：", "nav.searchPinyinNote": "按拼音匹配", "nav.searchFuzzyNote": "近似匹配，你是不是想找：", "nav.searchSuggestMute": "静默", "nav.searchSuggestChannel": "添加渠道", "nav.searchSuggestBackup": "备份", "nav.searchSuggestPassword": "密码", "nav.searchSuggestFalse": "误报", "empty.ledgerFiltered": "没有符合当前筛选的记录（共 {total} 条被筛掉）。", "empty.ledgerFilteredNoCount": "没有符合当前筛选的记录。", "empty.clearFilters": "清除筛选", "empty.widenTime": "放宽到全部时间", "empty.ledgerTrue": "还没有投递记录。事件进来后会记在这里——先确认 Frigate 已连接、至少一个渠道已启用。", "empty.sendTest": "发送测试通知", "empty.viewChannels": "查看渠道", "empty.addChannel": "添加通知渠道", "empty.channels": "还没有通知渠道。挑一个常用的开始，填完保存就能收到第一条。", "empty.feedback": "还没有可标记的通知。等第一条发出后，在账本里标「有用 / 误报」，这里会汇总噪音并给出规则建议。", "empty.openLedger": "去投递账本", "empty.scene": "还没有场景。先建一个，例如「离家」：一键切换一组开关。", "empty.newSceneAway": "新建场景（预填离家）", "empty.switches": "暂无开关。开关用来一键暂停某台相机或全部通知，可同步到 HomeKit。", "empty.newSwitch": "新建开关", "empty.routing": "还没有路由规则：所有事件发往全部已启用渠道。加规则后可按相机 / 标签 / 威胁分发。", "empty.ask": "保留期内没有符合的记录。试试放宽时间范围或去掉相机筛选。", "empty.sensors": "暂无相机——相机第一次产生事件后会出现在这里。", "empty.checkFrigate": "去查 Frigate 连接", "fb.peakBtn": "查看峰值时段 {range} 的账本", "wiz.mqttDerived": "已按 Frigate 地址预填，端口不同请改。", "wiz.profileLabel": "渠道配置", "wiz.moreOptions": "更多选项（可选）", "wiz.requiredOnlyNote": "只填必填项即可保存；其余选项可稍后在渠道卡里补。", "wiz.help.chatid": "Chat ID：私聊填自己的用户 ID，群组填群 ID（一般是负数）。把机器人拉进群、发一条消息后，可用 @userinfobot 或 getUpdates 查到。", "wiz.help.token.telegram": "Bot Token：向 @BotFather 发送 /newbot 创建机器人后拿到，形如 123456:ABC-…。", "wiz.help.device_key": "在 Bark App 里复制你的设备密钥（device key）。", "wiz.help.topic": "自己起一个主题名，手机端 ntfy App 订阅同一个主题即可收到。", "wiz.help.token.gotify": "在 Gotify 网页端「Apps」里新建应用后拿到的 token。", "wiz.help.token.pushover": "在 Pushover 官网注册应用后拿到的 API Token。", "wiz.help.userkey": "Pushover 账号页顶部的 User Key。", "wiz.help.recipient": "接收通知的邮箱地址。", "wiz.help.webhook.discord": "Discord 频道设置 → 整合 → Webhook，新建后复制 URL。", "wiz.label.chatid": "Chat ID", "wiz.label.token.telegram": "Bot Token", "tpl.previewHead2": "正文模板样例（不含标题 / 图片 / 按钮）· 非真实事件", "tpl.lenTelegram": "当前样例 {n} 字；Telegram 带图时正文作为 caption，上限 1024 字，超限会被截断。", "tpl.lenTelegramOver": "当前样例 {n} 字，已超过 Telegram caption 上限 1024 字，带图发送时会被截断。", "tpl.lenPushover": "当前样例 {n} 字；Pushover 正文上限 1024 字、标题上限 250 字，超限整条发送失败（不是截断）。", "tpl.lenPushoverOver": "当前样例 {n} 字，已超过 Pushover 正文上限 1024 字，整条发送会失败（不是截断）。", "tpl.usedByPlain": "用于：Bark · ntfy · Signal（未自设模板的渠道）", "tpl.usedByMarkdown": "用于：Discord · Gotify · Mattermost · Apprise（未自设模板的渠道）", "tpl.usedByHtml": "用于：Telegram · Pushover · 邮件 · Matrix（未自设模板的渠道）", "search.settingsLabel": "设置", "search.unconfigured": "通知渠道 · 未配置，点此添加", "search.cameraSub": "开关与场景 · 按相机静默", "search.sceneSub": "开关与场景 · 场景", "search.switchSub": "开关与场景 · 开关"});
+Object.assign(I18N.en, {"nav.searchNoMatchQ": "No match for “{q}”. Try:", "nav.searchPinyinNote": "Matched by pinyin", "nav.searchFuzzyNote": "Close match — did you mean:", "nav.searchSuggestMute": "Mute", "nav.searchSuggestChannel": "Add channel", "nav.searchSuggestBackup": "Backup", "nav.searchSuggestPassword": "Password", "nav.searchSuggestFalse": "False alarm", "empty.ledgerFiltered": "No entries match these filters ({total} hidden).", "empty.ledgerFilteredNoCount": "No entries match these filters.", "empty.clearFilters": "Clear filters", "empty.widenTime": "Widen to all time", "empty.ledgerTrue": "No deliveries yet. Events will be recorded here — check Frigate is connected and a channel is enabled.", "empty.sendTest": "Send a test", "empty.viewChannels": "View channels", "empty.addChannel": "Add a channel", "empty.channels": "No channels yet. Pick a common one to start — save and your first alert can arrive.", "empty.feedback": "Nothing to mark yet. After your first alert, mark it useful/false-alarm in the ledger and noise reports will appear here.", "empty.openLedger": "Open ledger", "empty.scene": "No scenes yet. Create one first, e.g. “Away”: flip a set of switches in one tap.", "empty.newSceneAway": "New scene (prefilled Away)", "empty.switches": "No switches yet. Switches pause a camera or all alerts in one tap and sync to HomeKit.", "empty.newSwitch": "New switch", "empty.routing": "No routing rules yet: every event goes to all enabled channels. Add a rule to route by camera/label/threat.", "empty.ask": "No retained entries match. Try a wider time range or drop the camera filter.", "empty.sensors": "No cameras yet — a camera appears here after its first event.", "empty.checkFrigate": "Check the Frigate connection", "fb.peakBtn": "View ledger for peak hours {range}", "wiz.mqttDerived": "Prefilled from the Frigate address — edit if your MQTT port differs.", "wiz.profileLabel": "Channel profile", "wiz.moreOptions": "More options (optional)", "wiz.requiredOnlyNote": "Only the required fields are needed to save; the rest can be filled later on the channel card.", "wiz.help.chatid": "Chat ID: your user ID for a private chat, or the group ID (usually negative). Add the bot to the group, send a message, then look it up via @userinfobot or getUpdates.", "wiz.help.token.telegram": "Bot Token: message @BotFather with /newbot to create a bot; the token looks like 123456:ABC-….", "wiz.help.device_key": "Copy your device key from the Bark app.", "wiz.help.topic": "Pick any topic name; subscribe to the same topic in the ntfy phone app.", "wiz.help.token.gotify": "Token from creating an app under “Apps” in the Gotify web UI.", "wiz.help.token.pushover": "API Token from registering an application on the Pushover site.", "wiz.help.userkey": "The User Key at the top of your Pushover account page.", "wiz.help.recipient": "The email address that receives alerts.", "wiz.help.webhook.discord": "Discord channel settings → Integrations → Webhooks: create one and copy its URL.", "wiz.label.chatid": "Chat ID", "wiz.label.token.telegram": "Bot Token", "tpl.previewHead2": "Body template sample (title/image/buttons not shown) · not a real event", "tpl.lenTelegram": "Sample is {n} chars; with a snapshot Telegram sends the body as a caption capped at 1024 chars — longer text is truncated.", "tpl.lenTelegramOver": "Sample is {n} chars, over Telegram's 1024-char caption cap — it will be truncated when sent with a snapshot.", "tpl.lenPushover": "Sample is {n} chars; Pushover caps the body at 1024 chars and the title at 250 — over the cap the whole send fails (not truncated).", "tpl.lenPushoverOver": "Sample is {n} chars, over Pushover's 1024-char body cap — the whole send will fail (not truncated).", "tpl.usedByPlain": "Used by: Bark · ntfy · Signal (channels without their own template)", "tpl.usedByMarkdown": "Used by: Discord · Gotify · Mattermost · Apprise (channels without their own template)", "tpl.usedByHtml": "Used by: Telegram · Pushover · Email · Matrix (channels without their own template)", "search.settingsLabel": "Settings", "search.unconfigured": "Channels · not configured, tap to add", "search.cameraSub": "Switches & scenes · mute by camera", "search.sceneSub": "Switches & scenes · scene", "search.switchSub": "Switches & scenes · switch"});
 function t(k){ const d = I18N[LANG]; if(d && d[k] !== undefined) return d[k]; const z = I18N.zh; return (z && z[k] !== undefined) ? z[k] : k; }
 function secLabel(s){ return (s && s.labelKey) ? t(s.labelKey) : t('nav.config'); }
 function applyStaticI18n(){
@@ -3380,12 +3452,13 @@ const QUICK_ADD_FIELDS = {
   bark:[['server','https://api.day.app'],['device_key','']],
 };
 // Verified template variables (all exist in the backend).
-const TPL_VARS = ['.Extra.GenAITitle','.Extra.GenAISummary','.Extra.GenAIThreatLevel','.Extra.GenAIObservations','.Extra.Description','.Camera','.Label','.Extra.FormattedTime','.Extra.CameraName','.Extra.LabelList','.Extra.GenAIScene','.Extra.GenAIConcerns','.Extra.GenAIConfidence','.Extra.SubLabelList','.Extra.ZoneList','.Extra.EventLink','.Extra.ReviewLink'];
+const TPL_VARS = ['.Extra.GenAITitle','.Extra.GenAISummary','.Extra.GenAIThreatLevel','.Extra.GenAIObservations','.Extra.Description','.Camera','.Label','.Extra.FormattedTime','.Extra.CameraName','.Extra.LabelList','.Extra.GenAIScene','.Extra.GenAIConcerns','.Extra.GenAIConfidence','.Extra.SubLabelList','.Extra.ZoneList','.Extra.LicensePlateList','.Extra.Audio','.Extra.PublicURL','.Extra.TopScorePercent','.HasSnapshot','.HasClip','.Extra.EventLink','.Extra.ReviewLink','{{ env "NAME" }}'];
 let lastHistory = []; // dashboard mirror (newest 100, unfiltered)
 let histEntries = []; // history page rows (server-filtered, paginated)
 let askLastResult = null; // last /api/v1/ask response (re-rendered on language switch)
 let askEvidenceOpen = false;
 let histTotal = 0;
+let histAllTotal = null; // unfiltered retained count, for filtered-empty copy
 const HIST_PAGE_SIZE = 20;
 let expandedProf = null; // 'provider#index' of the one expanded provider card
 let cfgSection = 'app'; // active Config sub-section
@@ -3404,7 +3477,7 @@ let pendingTemplates = null; // v0.1.9 (N5): template save preview payload
 // Threat-priority defaults used when a loaded config has no threat_priority.
 const TP_DEFAULTS = {ntfy_normal:3, ntfy_suspicious:4, ntfy_critical:5, gotify_normal:5, gotify_suspicious:8, gotify_critical:10, pushover_normal:0, pushover_suspicious:1, pushover_critical:2, telegram_silent_normal:true, telegram_silent_suspicious:false, telegram_silent_critical:false};
 // First-run wizard state (kept out of the config form on purpose).
-let wiz = {step:1, server:'', publicUrl:'', checked:false, checkMsg:'', mode:'mqtt', mqttServer:'', webapiInterval:30, provider:'telegram', profileSel:'new', fields:{}, fieldsFor:'', savedProvider:null, savedIndex:null, tested:false, testResult:null, testing:false};
+let wiz = {step:1, server:'', publicUrl:'', checked:false, checkMsg:'', mode:'mqtt', mqttServer:'', mqttAuto:false, webapiInterval:30, provider:'bark', profileSel:'new', fields:{}, fieldsFor:'', fieldsCache:{}, savedProvider:null, savedIndex:null, tested:false, testResult:null, testing:false};
 // Round 4 W1: wizard progress survives a reload / tab eviction /
 // accidental navigation. sessionStorage only (same tab, cleared on
 // finish and on tab close) — fields include secrets the user just
@@ -3417,7 +3490,7 @@ function wizPersist(){
     step:wiz.step, server:wiz.server, publicUrl:wiz.publicUrl, checked:wiz.checked,
     checkMsg:wiz.checkMsg, mode:wiz.mode, mqttServer:wiz.mqttServer,
     webapiInterval:wiz.webapiInterval, provider:wiz.provider, profileSel:wiz.profileSel,
-    fields:wiz.fields, fieldsFor:wiz.fieldsFor, savedProvider:wiz.savedProvider,
+    fields:wiz.fields, fieldsFor:wiz.fieldsFor, fieldsCache:wiz.fieldsCache, mqttAuto:wiz.mqttAuto, savedProvider:wiz.savedProvider,
     savedIndex:wiz.savedIndex, tested:wiz.tested, testResult:wiz.testResult})); }catch(_){}
 }
 function wizRestore(){
@@ -4385,41 +4458,352 @@ function cfgHomeSearchInput(input){
   const empty = document.getElementById('cfgHomeEmpty');
   if(empty) empty.style.display = visible ? 'none' : '';
   if(q && !visible){
-    const hits = searchIndex().filter(h=>(h.label+' '+h.kw).toLowerCase().indexOf(q)!==-1).slice(0,6);
+    const hits = searchQuery(q).hits.slice(0,6);
     if(hits.length && empty){
       empty.style.display = '';
       empty.innerHTML = hits.map(h=>'<button type="button" class="sb-search-item" onclick="'+h.go+'">'+esc(h.label)+'<small>'+esc(h.sub)+'</small></button>').join('');
     }
   } else if(empty) empty.textContent = t('nav.searchNoMatch');
 }
-// Global search index: nav pages + config sections + deep-link leaves.
-const SEARCH_ALIASES = {'摄像头':'相机 camera','误报':'反馈 feedback','静音':'静默 mute','通用提醒':'冷却 cooldown','通知渠道':'渠道 channel','推送':'渠道 channel','密码':'password','主题':'外观 theme'};
-const SEARCH_KEYWORDS = {controls:'相机 摄像头 camera 场景 开关 静默 传感器 定时 scenes switches mute sensors schedule', system:'备份 密码 配对 homekit mqtt 演示 小贴士 backup password pairing demo tips', app:'端口 主题 外观 语言 深色 浅色 port theme language dark light appearance', frigate:'相机 摄像头 camera 连接 服务器 mqtt webapi profile connection server', providers:'渠道 密钥 token 推送 channel secret', routing:'路由 规则 升级 routing rules escalation', general:'冷却 标题 上限 代理 提醒规则 cooldown proxy hourly', genai:'摘要 解说 定时 summary narration schedule', threat:'威胁 优先级 紧急 threat priority urgent', quiet:'静默 安静 过滤 安静与过滤 quiet hours filter mute', rules:'发送规则 冷却 cooldown sending rules'};
+// Global search index: nav pages + config sections + deep-link leaves
+// + entities (cameras, scenes, switches, unconfigured channels).
+// Round 4 W2 (audit C S1-S7): aliases trigger on substring, intent
+// words expand to the product's own vocabulary, multi-word queries
+// split, every entry carries handwritten pinyin (full + initials),
+// edit-distance fallback catches typos, intent ranking puts the
+// action the user meant first, same-destination rows dedupe to the
+// deepest one, and the no-result state offers suggestion chips.
+// Battery: audit C 387 queries, 30% -> target >= 85%.
+const SEARCH_ALIASES = {
+  '摄像头':'相机 camera','误报':'反馈 feedback','静音':'静默 mute','通用提醒':'冷却 cooldown',
+  '通知渠道':'渠道 channel','推送':'渠道 channel','密码':'password','主题':'外观 theme',
+  '历史':'账本 ledger','向导':'首次引导 wizard setup','恢复':'备份 backup restore',
+  '导出':'备份 backup export','导入':'备份 backup import','统计':'摘要 digest stats',
+  '日报':'摘要 digest daily','周报':'摘要 digest weekly','免打扰':'静默 mute dnd',
+  '勿扰':'静默 mute dnd','太吵':'静默 mute','吵':'静默 mute','烦':'静默 mute',
+  '黑名单':'过滤 路由 filter','白名单':'过滤 路由 filter','区域':'过滤 路由 zone',
+  '标签':'过滤 路由 label','快照':'模板 快照 snapshot','截图':'模板 快照 snapshot',
+  '图片':'模板 快照 snapshot image','视频':'模板 快照 video clip','录像':'模板 快照 clip',
+  '回放':'模板 快照 clip','链接':'模板 link','按钮':'动作 按钮 button ack',
+  '确认':'动作 确认 ack','稍后':'动作 稍后 snooze','测试':'渠道 test',
+  '微信':'渠道 channel wechat','企业微信':'渠道 channel wechat','钉钉':'渠道 channel',
+  '飞书':'渠道 channel','邮件':'渠道 smtp email','短信':'渠道 sms','电话':'渠道 channel',
+  '声音':'渠道 bark sound','铃声':'渠道 bark sound','震动':'渠道 bark','角标':'渠道 bark badge',
+  '分组':'渠道 bark group','合并':'冷却 通用提醒 merge','去重':'冷却 通用提醒 dedupe',
+  '频率':'冷却 通用提醒 frequency','间隔':'冷却 通用提醒 interval',
+  '夜间':'场景 静默 night','白天':'场景 定时','上班':'场景 定时','下班':'场景 定时',
+  '在家':'场景 home','离家':'场景 away','布防':'场景 arm','撤防':'场景 disarm',
+  '警戒':'场景 arm','报警':'渠道 通知 alert','告警':'渠道 通知 alert',
+  '检测':'解说 模型 detection','识别':'解说 模型 detection','模型':'解说 genai model',
+  '置信度':'解说 genai confidence','分数':'解说 genai score','阈值':'解说 genai threshold',
+  '灵敏度':'解说 genai sensitivity','更新':'版本 version update','升级版本':'版本 version upgrade',
+  '检查更新':'版本 version update','帮助':'小贴士 tips help','文档':'小贴士 tips docs',
+  '快捷键':'小贴士 外观 tips','关掉通知':'开关 静默 mute','关闭通知':'开关 静默 mute',
+  '停用':'开关 静默','启用':'开关','删除渠道':'渠道 channel','删除':'渠道 channel',
+  '添加渠道':'渠道 channel add','添加':'渠道 add','新增':'渠道 add','编辑':'设置 settings',
+  '修改':'设置 settings','保存':'设置 settings','撤销':'账本 历史 undo','太多':'静默 冷却',
+  '密钥':'渠道 token secret','标题':'模板 通用提醒 title','上限':'冷却 通用提醒 limit',
+  '人':'标签 label person','车':'标签 label car','狗':'标签 label dog',
+  'silence':'静默 mute','snapshot':'模板 快照','overview':'总览 dashboard','config':'设置 settings',
+  'notification':'渠道 channel','notifications':'渠道 channel','alert':'渠道 channel',
+  'alerts':'渠道 channel','digest':'摘要 genai','stats':'摘要 统计','statistics':'摘要 统计',
+  'restore':'备份 backup','export':'备份 backup','import':'备份 backup','ledger':'账本 历史',
+  'cameras':'相机 camera','filters':'过滤 filter','spam':'反馈 误报 feedback','noise':'反馈 噪音 feedback',
+  'label':'标签 过滤','zone':'区域 过滤','person':'标签 人','car':'标签 车','dog':'标签 狗',
+  'object':'标签 检测','detection':'检测 解说','model':'模型 解说','confidence':'置信度 解说',
+  'score':'分数 解说','threshold':'阈值 解说','sensitivity':'灵敏度 解说','key':'密钥 token',
+  'limit':'上限 冷却','title':'标题 模板','wechat':'微信 渠道','email':'邮件 smtp','sms':'短信 渠道',
+  'sound':'声音 bark','group':'分组 bark','merge':'合并 冷却','dedupe':'去重 冷却',
+  'frequency':'频率 冷却','interval':'间隔 冷却','arm':'布防 场景','disarm':'撤防 场景',
+  'away':'离家 场景','night':'夜间 场景 静默','test':'测试 渠道','prometheus':'指标 metrics 版本',
+  'taichao':'静默 mute','mianraorao':'静默 mute','wurao':'静默 mute','jingyin':'静默 mute',
+  'lishi':'账本 历史','xiangdao':'首次引导 wizard','huifu':'备份 恢复','kuaizhao':'模板 快照',
+  'ceshi':'测试 渠道','weixin':'微信 渠道','youjian':'邮件 smtp','gengxin':'版本 更新',
+  'bangzhu':'小贴士 帮助','shengyin':'声音 bark','yejian':'夜间 场景','zaijia':'在家 场景',
+  'lijia':'离家 场景','bufang':'布防 场景'
+};
+// Keywords are bilingual on purpose: the zh UI must answer English
+// queries and the en UI must answer Chinese ones.
+const SEARCH_KEYWORDS = {
+  dashboard:'总览 首页 主页 概览 统计 dashboard overview home stats statistics today 今天',
+  history:'投递账本 账本 历史 记录 通知记录 发送记录 日志 ledger history records log deliveries',
+  feedback:'反馈与噪音 反馈 噪音 误报 标记 有用 统计 feedback noise false alarm spam marked useful',
+  controls:'开关与场景 开关 场景 相机 摄像头 静默 定时静默 传感器 移动传感器 在家 离家 夜间 布防 撤防 controls switches switch scenes scene mute camera cameras sensor sensors schedule arm disarm away home night silence',
+  channels:'通知渠道 渠道 推送 添加渠道 微信 企业微信 钉钉 飞书 邮件 短信 电话 声音 铃声 震动 测试 密钥 channels channel notification notifications alert alerts push add test wechat email sms sound secret token telegram discord gotify matrix mattermost ntfy pushover signal smtp webhook apprise bark',
+  policy:'通知策略 策略 规则 过滤 静默 安静 policy rules rule filter quiet mute',
+  frigate:'frigate 连接 服务器 相机 摄像头 检测 识别 模型 标签 区域 connection server camera cameras detection model label zone mqtt webapi profile api',
+  templates:'消息模板 模板 文案 标题 正文 快照 截图 图片 视频 录像 回放 链接 按钮 变量 templates template snapshot image video clip link button title variables',
+  system:'备份与安全 备份 恢复 导出 导入 密码 配对 版本 更新 升级 检查更新 指标 小贴士 帮助 system backup restore export import password pairing version update upgrade metrics prometheus homekit mqtt demo tips help',
+  app:'应用与外观 应用 外观 主题 语言 深色 浅色 端口 快捷键 设置 app appearance theme language dark light port settings',
+  setup:'首次引导 向导 引导 新手 设置 setup wizard onboarding guide',
+  rules:'发送规则 路由 冷却 过滤 黑名单 白名单 区域 标签 人 车 狗 rules routing cooldown filter blacklist whitelist zone label person car dog',
+  genai:'genai 摘要 解说 定时总结 日报 周报 统计 模型 置信度 分数 阈值 灵敏度 summary narration digest daily weekly report model confidence score threshold sensitivity',
+  threat:'威胁优先级 威胁 优先级 紧急 普通 可疑 严重 threat priority urgent normal suspicious critical',
+  quiet:'安静与过滤 静默 安静 过滤 免打扰 勿扰 夜间 quiet mute silence do not disturb dnd night filter',
+  providers:'通知渠道 渠道 推送 添加渠道 微信 邮件 短信 声音 测试 密钥 token 推送 channel channels secret add test wechat email sms sound telegram discord gotify matrix mattermost ntfy pushover signal smtp webhook apprise bark',
+  routing:'路由规则 路由 规则 升级 转发 黑名单 白名单 区域 标签 routing rules escalation forward blacklist whitelist zone label',
+  general:'通用提醒 提醒规则 冷却 标题 上限 频率 间隔 合并 去重 代理 动作 按钮 确认 稍后 general cooldown title limit frequency interval merge dedupe proxy hourly actions button ack snooze'
+};
+const SEARCH_LEAF_KW = {
+  'app:mode':'提醒模式 模式 mode','app:port':'网页端口 端口 port',
+  'frigate:conn':'连接设置 连接 服务器 设置 server connection settings api',
+  'frigate:source':'事件来源 来源 mqtt webapi source','frigate:assoc':'联动 相机 区域 标签 association cameras zones labels',
+  'frigate:profile':'profile 模式 布防 frigate profile',
+  'providers:presets':'常用预设 预设 添加渠道 presets add channel',
+  'providers:other':'其他渠道 添加渠道 未配置 other add unconfigured channel',
+  'routing:rules':'路由规则 规则 黑名单 白名单 区域 标签 人 车 routing rules blacklist whitelist',
+  'routing:escalation':'genai 升级 升级 威胁 escalation threat',
+  'general:rules':'提醒规则 冷却 频率 间隔 合并 去重 上限 cooldown frequency interval merge dedupe limit',
+  'general:proxy':'出站代理 代理 proxy','general:signals':'信号 signal profile',
+  'genai:settings':'解说设置 解说 模型 置信度 阈值 灵敏度 设置 settings narration model confidence threshold sensitivity',
+  'genai:schedules':'定时总结 定时 摘要 日报 周报 统计 schedules schedule digest daily weekly stats',
+  'threat:normal':'普通 normal','threat:suspicious':'可疑 suspicious','threat:critical':'严重 critical urgent',
+  'quiet:start':'开始时间 静默开始 安静 开始 start quiet','quiet:end':'结束时间 静默结束 安静 结束 end quiet',
+  'controls:scenes':'场景 在家 离家 夜间 布防 撤防 scenes scene home away night arm disarm',
+  'controls:list':'开关列表 开关 switches switch list','controls:mute':'定时静默 静默 免打扰 勿扰 太吵 夜间 相机 mute silence dnd night snooze camera',
+  'controls:sensors':'移动传感器 传感器 相机 sensors sensor motion camera',
+  'controls:new':'新建开关 新增开关 添加开关 new switch add',
+  'system:backup':'状态备份 备份 恢复 导出 导入 backup restore export import',
+  'system:auth':'控制台密码 密码 修改密码 password change auth',
+  'system:version':'版本与指标 版本 更新 升级 检查更新 指标 prometheus version update upgrade metrics',
+  'system:homekit':'homekit 配对 pairing','system:mqtt':'mqtt 对外 主题 topics',
+  'system:demo':'mqtt 演示 演示 demo','system:tips':'小贴士 帮助 文档 快捷键 tips help docs shortcuts',
+  'templates:plaintext':'纯文本 模板 快照 plaintext template snapshot',
+  'templates:markdown':'markdown 模板 快照 template snapshot','templates:html':'html 模板 快照 template snapshot',
+  'templates:vars':'可用变量 变量 variables vars'
+};
+// Handwritten pinyin per entry: full forms (label + head words) and
+// initials. Matching is prefix on any token, so "jingmo" and "jm"
+// both land on 定时静默, and "mm" lands on 密码, not GenAI summary.
+const SEARCH_PINYIN = {
+  'nav:dashboard':'zonglan zl shouye sy','nav:history':'toudizhangben tdzb zhangben zb lishi ls jilu jl',
+  'nav:feedback':'fankuiyuzaoyin fkyzy fankui fk zaoyin zy wubao wb',
+  'nav:controls':'kaiguanyuchangjing kgycj kaiguan kg changjing cj shexiangtou sxt xiangji xj jingmo jm',
+  'nav:channels':'tongzhiqudao tzqd qudao qd tongzhi tz ceshi cs weixin wx youjian yj',
+  'nav:policy':'tongzhicelue tzcl celue cl guize gz','nav:frigate':'lianjie lj fuwuqi fwq shexiangtou sxt xiangji xj',
+  'nav:templates':'xiaoxomuban xxmb muban mb kuaizhao kz','nav:system':'beifenyuanquan bfyaq beifen bf mima mm',
+  'nav:app':'yingyungyuwai guan yy ywai zhuti zt yuyan yy shezhi sz',
+  'tab:rules':'fasongguize fsgz guize gz lengque lq','tab:genai':'zhaiyao zy jieshuo js dingshi ds tongji tj',
+  'tab:threat':'weixieyouxianji wxyxj weixie wx','tab:quiet':'anjingyuguolv ajygl anjing aj guolv gl jingmo jm',
+  'sec:app':'yingyong yy zhuti zt yuyan yy duankou dk shezhi sz','sec:frigate':'lianjie lj fuwuqi fwq xiangji xj',
+  'sec:providers':'tongzhiqudao tzqd qudao qd miyao my ceshi cs shengyin sy zu',
+  'sec:routing':'luyouguize lygz luyou ly guize gz','sec:general':'tongyongtixing ty tx lengque lq queren qr',
+  'sec:genai':'zhaiyao zy jieshuo js','sec:threat':'weixie wx','sec:quiet':'jingmoyuguolv jmygl jingmo jm anjing aj guolv gl',
+  'leaf:app:mode':'moshi ms','leaf:app:port':'duankou dk wangyeduankou wydk',
+  'leaf:frigate:conn':'lianjieshezhi ljsz lianjie lj fuwuqi fwq','leaf:frigate:source':'shijianlaiyuan sjly laiyuan ly',
+  'leaf:frigate:assoc':'liandong ld','leaf:frigate:profile':'moshi ms',
+  'leaf:providers:presets':'changyongshe cys yushe ys','leaf:providers:other':'qitaqudao qtqd qudao qd',
+  'leaf:routing:rules':'luyouguize lygz luyou ly','leaf:routing:escalation':'shengji sj weixie wx',
+  'leaf:general:rules':'tixingguize txgz lengque lq','leaf:general:proxy':'daili dl chuzhandaili czdl',
+  'leaf:general:signals':'xinhao xh','leaf:genai:settings':'jieshuoshezhi jssz jieshuo js shezhi sz',
+  'leaf:genai:schedules':'dingshizongjie dszj dingshi ds zhaiyao zy tongji tj ribao rb zhoubao zb',
+  'leaf:threat:normal':'putong pt','leaf:threat:suspicious':'keyi ky','leaf:threat:critical':'yanzhong yz',
+  'leaf:quiet:start':'kaishishijian kssj kaishi ks','leaf:quiet:end':'jieshushijian jssj jieshu js',
+  'leaf:controls:scenes':'changjing cj zaijia zj lijia lj yejian yj bufang bf',
+  'leaf:controls:list':'kaiguanliebiao kglb kaiguan kg','leaf:controls:mute':'dingshijingmo dsjm jingmo jm dingshi ds mianraorao mrr taichao tc',
+  'leaf:controls:sensors':'chuanganqi cgq yidongchuanganqi ydcgq','leaf:controls:new':'xinjiankaiguan xjkg xinjian xj',
+  'leaf:system:backup':'zhuangtaibeifen ztbf beifen bf huifu hf daochu dc daoru dr',
+  'leaf:system:auth':'kongzhitaimima kztmm mima mm','leaf:system:version':'banben bb gengxin gx shengji sj zhibiao zb',
+  'leaf:system:homekit':'peidui pd','leaf:system:mqtt':'zhuti zt','leaf:system:demo':'yanshi ys',
+  'leaf:system:tips':'xiaotieshi xts bangzhu bz','leaf:templates:plaintext':'chunwenben cwb muban mb',
+  'leaf:templates:markdown':'muban mb','leaf:templates:html':'muban mb','leaf:templates:vars':'bianliang bl keyongbianliang kybl',
+  'setup':'shouciyindao scyd xiangdao xd yindao yd','settings':'shezhi sz peizhi pz'
+};
+// Intent ranking: the action the user meant wins over same-word
+// neighbours (静默 -> 定时静默, not the policy section; 升级 ->
+// 版本与指标, not GenAI escalation, unless they said GenAI 升级).
+const SEARCH_INTENT = [
+  ['genai 升级','leaf:routing:escalation'],['定时总结','leaf:genai:schedules'],
+  ['添加渠道','nav:channels'],['删除渠道','nav:channels'],['检查更新','leaf:system:version'],
+  ['升级版本','leaf:system:version'],['静默','leaf:controls:mute'],['免打扰','leaf:controls:mute'],
+  ['勿扰','leaf:controls:mute'],['太吵','leaf:controls:mute'],['静音','leaf:controls:mute'],
+  ['mute','leaf:controls:mute'],['silence','leaf:controls:mute'],['定时','leaf:controls:mute'],
+  ['摄像头','nav:controls'],['相机','nav:controls'],['camera','nav:controls'],
+  ['设置','settings'],['settings','settings'],['config','settings'],
+  ['升级','leaf:system:version'],['更新','leaf:system:version'],['update','leaf:system:version'],
+  ['历史','nav:history'],['账本','nav:history'],['ledger','nav:history'],
+  ['渠道','nav:channels'],['备份','leaf:system:backup'],['恢复','leaf:system:backup'],
+  ['导出','leaf:system:backup'],['导入','leaf:system:backup'],['测试','nav:channels'],
+  ['快照','nav:templates'],['误报','nav:feedback'],['向导','setup'],['密码','leaf:system:auth'],
+  ['冷却','tab:rules'],['主题','nav:app'],['统计','leaf:genai:schedules'],
+  ['日报','leaf:genai:schedules'],['周报','leaf:genai:schedules'],['微信','nav:channels'],
+  ['邮件','nav:channels'],['场景','leaf:controls:scenes'],['开关','leaf:controls:list'],
+  ['传感器','leaf:controls:sensors'],['路由','sec:routing'],['规则','sec:routing'],
+  ['版本','leaf:system:version'],['摘要','tab:genai'],['模板','nav:templates'],
+  ['总览','nav:dashboard'],['反馈','nav:feedback'],['配对','leaf:system:homekit'],['home','nav:dashboard']
+];
 function searchIndex(){
   const out = [];
-  const add = (label, sub, go, kw)=>out.push({label:label, sub:sub, go:go, kw:(kw || '').toLowerCase()});
-  NAV_ITEMS.forEach(it=>add(t(it.labelKey), t('nav.group'+it.group[0].toUpperCase()+it.group.slice(1)), navGo(it),
-    it.key + ' ' + (SEARCH_KEYWORDS[it.key] || '')));
+  const add = (id, label, sub, go, kw, dest, depth)=>out.push({id:id, label:label, sub:sub, go:go,
+    kw:(kw || '').toLowerCase(), py:(SEARCH_PINYIN[id] || ''), dest:dest || go, depth:depth || 0});
+  NAV_ITEMS.forEach(it=>add('nav:'+it.key, t(it.labelKey), t('nav.group'+it.group[0].toUpperCase()+it.group.slice(1)), navGo(it),
+    it.key + ' ' + (SEARCH_KEYWORDS[it.key] || ''), it.cfg ? 'cfg:'+it.cfg : 'page:'+it.page, 0));
   POLICY_TABS.forEach(tab=>{
-    add(t(tab.labelKey), t('page.policy'), "if(policyGo('"+tab.key+"')!==false) showPage('config')",
-      tab.key + ' ' + (SEARCH_KEYWORDS[tab.key] || ''));
+    add('tab:'+tab.key, t(tab.labelKey), t('page.policy'), "if(policyGo('"+tab.key+"')!==false) showPage('config')",
+      tab.key + ' ' + (SEARCH_KEYWORDS[tab.key] || ''), 'cfg:'+tab.secs[0], 1);
   });
   CFG_SECTIONS.forEach(sec=>{
     const ptab = policyTabOf(policyTabForSec(sec.key));
-    add(t(sec.labelKey), ptab ? t('page.policy')+' / '+t(ptab.labelKey) : t('page.'+navKeyForCfgSec(sec.key)),
-      "if(cfgGo('"+sec.key+"')!==false) showPage('config')", sec.key + ' ' + (SEARCH_KEYWORDS[sec.key] || ''));
+    add('sec:'+sec.key, t(sec.labelKey), ptab ? t('page.policy')+' / '+t(ptab.labelKey) : t('page.'+navKeyForCfgSec(sec.key)),
+      "if(cfgGo('"+sec.key+"')!==false) showPage('config')", sec.key + ' ' + (SEARCH_KEYWORDS[sec.key] || ''), 'cfg:'+sec.key, 1);
     dirLeavesFor(sec.key).forEach(l=>{
-      add(dirLeafLabel(l), t(sec.labelKey), "dirGoLeaf('"+sec.key+"','"+l.id+"')", l.id);
+      const leafKw = SEARCH_LEAF_KW[sec.key+':'+l.id] || '';
+      add('leaf:'+sec.key+':'+l.id, dirLeafLabel(l), t(sec.labelKey), "dirGoLeaf('"+sec.key+"','"+l.id+"')",
+        l.id + ' ' + leafKw, 'leaf:'+sec.key+':'+l.id, 2);
     });
   });
   (DIR_LEAVES.controls||[]).forEach(l=>{
-    add(dirLeafLabel(l), t('page.controls'), "dirGoLeaf('controls','"+l.id+"')", l.id);
+    add('leaf:controls:'+l.id, dirLeafLabel(l), t('page.controls'), "dirGoLeaf('controls','"+l.id+"')",
+      l.id + ' ' + (SEARCH_LEAF_KW['controls:'+l.id] || ''), 'leaf:controls:'+l.id, 2);
   });
   (DIR_LEAVES.system||[]).forEach(l=>{
-    add(dirLeafLabel(l), t('page.system'), "dirGoLeaf('system','"+l.id+"')", l.id);
+    add('leaf:system:'+l.id, dirLeafLabel(l), t('page.system'), "dirGoLeaf('system','"+l.id+"')",
+      l.id + ' ' + (SEARCH_LEAF_KW['system:'+l.id] || ''), 'leaf:system:'+l.id, 2);
   });
-  add(t('page.setup'), t('nav.groupSystem'), "showPage('setup')", 'setup wizard');
+  (DIR_LEAVES.templates||[]).forEach(l=>{
+    add('leaf:templates:'+l.id, dirLeafLabel(l), t('page.templates'), "dirGoLeaf('templates','"+l.id+"')",
+      l.id + ' ' + (SEARCH_LEAF_KW['templates:'+l.id] || ''), 'leaf:templates:'+l.id, 2);
+  });
+  add('settings', t('search.settingsLabel'), t('nav.groupConfigure'), "showPage('confighome')",
+    '设置 配置 settings config preferences', 'page:confighome', 0);
+  add('setup', t('page.setup'), t('nav.groupSystem'), "showPage('setup')",
+    'setup wizard ' + SEARCH_KEYWORDS.setup, 'page:setup', 0);
+  // Entities: unconfigured channels are searchable and land on the
+  // channels page with the add entry highlighted (audit C S6).
+  const al = (cfg && cfg.alerts) || {};
+  for(const k of PROVIDERS){
+    const profiles = Array.isArray(al[k]) ? al[k] : [];
+    if(!profiles.length)
+      add('chan:'+k, providerLabel(k), t('search.unconfigured'), "searchGoChannel('"+k+"')",
+        k + ' ' + providerLabel(k).toLowerCase() + ' 渠道 添加渠道 channel add test 测试', 'chan:'+k, 2);
+  }
+  const cams = new Set();
+  try{ metaList('cameras').forEach(c=>cams.add(c)); }catch(_){}
+  (sensorsCache || []).forEach(sn=>{ if(sn.camera) cams.add(sn.camera); });
+  cams.forEach(c=>add('cam:'+c, c, t('search.cameraSub'), "dirGoLeaf('controls','mute')",
+    c.toLowerCase() + ' 相机 摄像头 静默 camera mute', 'cam:'+c, 2));
+  (scenesCache || []).forEach(sc=>add('scene:'+sc.slug, sc.name, t('search.sceneSub'),
+    "dirGoLeaf('controls','scenes')", (sc.name + ' ' + sc.slug + ' 场景 scene').toLowerCase(), 'scene:'+sc.slug, 2));
+  (controlsCache || []).forEach(sw=>add('switch:'+sw.slug, sw.name, t('search.switchSub'),
+    "dirGoLeaf('controls','list')", (sw.name + ' ' + sw.slug + ' 开关 switch').toLowerCase(), 'switch:'+sw.slug, 2));
   return out;
+}
+function searchGoChannel(key){
+  if(cfgGo('providers')===false) return;
+  showPage('config');
+  setTimeout(()=>{
+    const det = document.querySelector('#configBox details.provider-other, #configBox .provider-other');
+    document.querySelectorAll('#configBox details').forEach(d=>{
+      if(d.querySelector('[data-add-provider="'+key+'"]')) d.open = true;
+    });
+    const btn = document.querySelector('[data-add-provider="'+key+'"]');
+    if(btn){ btn.scrollIntoView({behavior:scrollBehavior(), block:'center'});
+      btn.classList.add('wiz-attention'); setTimeout(()=>btn.classList.remove('wiz-attention'), 3200);
+      try{ btn.focus({preventScroll:true}); }catch(_){} }
+  }, 80);
+}
+function searchEditDist(a, b){
+  // Damerau-Levenshtein (adjacent transposition = 1): passwrod,
+  // chanel, bakcup and Chinese homophone typos all land at 1.
+  const m = a.length, n = b.length;
+  if(Math.abs(m-n) > 2) return 99;
+  const d = [];
+  for(let i=0;i<=m;i++){ d.push([i]); }
+  for(let j=1;j<=n;j++) d[0][j] = j;
+  for(let i=1;i<=m;i++) for(let j=1;j<=n;j++){
+    const cost = a[i-1]===b[j-1] ? 0 : 1;
+    d[i][j] = Math.min(d[i-1][j]+1, d[i][j-1]+1, d[i-1][j-1]+cost);
+    if(i>1 && j>1 && a[i-1]===b[j-2] && a[i-2]===b[j-1])
+      d[i][j] = Math.min(d[i][j], d[i-2][j-2]+1);
+  }
+  return d[m][n];
+}
+function searchQuery(rawQ){
+  const q = String(rawQ || '').trim().toLowerCase();
+  if(!q) return {hits:[], note:''};
+  // Multi-word split + substring alias expansion per word and whole.
+  const words = q.split(/[\s,，。;；、\/|]+/).filter(Boolean);
+  const termSet = new Set(words.length ? words : [q]);
+  if(words.length > 1) termSet.add(q);
+  const expand = text=>{
+    for(const k of Object.keys(SEARCH_ALIASES))
+      if(text.indexOf(k) !== -1) SEARCH_ALIASES[k].split(' ').forEach(w=>termSet.add(w));
+  };
+  expand(q); words.forEach(expand);
+  const terms = Array.from(termSet);
+  const isAlpha = /^[a-z0-9_]+$/.test(q);
+  const intentId = (SEARCH_INTENT.find(([k])=>q === k || q.indexOf(k) !== -1) || [])[1] || '';
+  const rankOf = h=>{
+    const label = h.label.toLowerCase();
+    const kwWords = h.kw.split(/\s+/);
+    let best = 99, matched = 0, viaPy = false;
+    for(const term of terms){
+      let r = 99;
+      if(label === term) r = 0;
+      else if(label.indexOf(term) === 0) r = 1;
+      else if(label.indexOf(term) !== -1
+        && !(/^[a-z]{1,3}$/.test(term) && !label.split(/[^a-z0-9]+/).some(w=>w.indexOf(term) === 0))) r = 2;
+      else if(kwWords.indexOf(term) !== -1) r = 3;
+      else if(term.length > 3 && h.kw.indexOf(term) !== -1) r = 5;
+      else if(term.length <= 3 && /^[a-z]+$/.test(term) && kwWords.some(w=>w.indexOf(term) === 0 && w.length > term.length && term.length >= 3)) r = 6;
+      if(r < 99) matched++;
+      if(r < best) best = r;
+    }
+    // Pinyin: pure-letter query that prefixes a handwritten token.
+    // Ranked above keyword-contains so initials never false-positive
+    // into unrelated English substrings (mm -> 密码, not summary).
+    if(isAlpha && h.py){
+      for(const tok of h.py.split(' ')){
+        if(tok === q || (q.length >= 2 && tok.indexOf(q) === 0)){
+          if(4 < best) best = 4;
+          matched = Math.max(matched, 1); viaPy = true; break;
+        }
+      }
+    }
+    return {r:best, matched:matched, viaPy:viaPy};
+  };
+  let scored = searchIndex().map(h=>{ const x = rankOf(h); return {h:h, r:x.r, matched:x.matched, viaPy:x.viaPy}; })
+    .filter(x=>x.r < 99);
+  let note = '';
+  if(scored.length && scored.every(x=>x.viaPy && x.r >= 4)) note = 'pinyin';
+  if(!scored.length){
+    // Edit-distance fallback, only when nothing exact matched.
+    const maxDist = q.length >= 7 ? 2 : 1;
+    const eligible = /^[a-z0-9_]+$/.test(q) ? q.length >= 4 : q.length >= 2;
+    if(eligible){
+      scored = searchIndex().map(h=>{
+        const cands = [h.label.toLowerCase()].concat(h.kw.split(/\s+/), h.py ? h.py.split(' ') : []);
+        let best = 99;
+        for(const c of cands){ if(!c) continue; const d = searchEditDist(q, c); if(d < best) best = d; }
+        return {h:h, r:10 + best, matched:1, viaPy:false, dist:best};
+      }).filter(x=>x.dist <= maxDist);
+      if(scored.length) note = 'fuzzy';
+    }
+  }
+  scored.sort((a,b)=>{
+    const ai = a.h.id === intentId ? 0 : 1, bi = b.h.id === intentId ? 0 : 1;
+    if(ai !== bi) return ai - bi;
+    if(b.matched !== a.matched) return b.matched - a.matched;
+    if(a.r !== b.r) return a.r - b.r;
+    return b.h.depth - a.h.depth;
+  });
+  // Same destination (nav/tab/section layers of one screen): keep
+  // only the best-ranked, deepest row.
+  const seen = new Set(); const hits = [];
+  for(const x of scored){
+    if(seen.has(x.h.dest)) continue;
+    seen.add(x.h.dest); hits.push(x.h);
+    if(hits.length >= 8) break;
+  }
+  return {hits:hits, note:note};
+}
+function searchSuggest(btn, term){
+  const wrap = btn.closest('.sb-search');
+  const input = wrap ? wrap.querySelector('input[type="search"]') : document.getElementById('globalSearch');
+  if(!input) return;
+  input.value = term;
+  input.focus();
+  globalSearchInput(input);
 }
 function navKeyForCfgSec(sec){
   if(sec==='providers') return 'channels';
@@ -4438,33 +4822,20 @@ function globalSearchInput(input, boxId){
   if(!box) return;
   const q = input.value.trim().toLowerCase();
   if(!q){ box.hidden = true; box.innerHTML=''; input.setAttribute('aria-expanded','false'); input.removeAttribute('aria-activedescendant'); return; }
-  const alias = SEARCH_ALIASES[q] || '';
-  const terms = [q].concat(alias ? alias.split(' ') : []);
-  // Rank by where the term hits: exact label > label prefix > label
-  // contains > keyword word > keyword contains. One row per target.
-  const rank = h=>{
-    const label = h.label.toLowerCase();
-    if(label === q) return 0;
-    if(label.indexOf(q) === 0) return 1;
-    if(label.indexOf(q) !== -1) return 2;
-    if(terms.some(term=>label.indexOf(term) !== -1)) return 3;
-    const words = h.kw.split(/\s+/);
-    if(terms.some(term=>words.indexOf(term) !== -1)) return 4;
-    if(terms.some(term=>h.kw.indexOf(term) !== -1)) return 5;
-    return 99;
-  };
-  const seen = new Set();
-  const hits = searchIndex()
-    .map(h=>({h:h, r:rank(h)}))
-    .filter(x=>x.r < 99)
-    .sort((a,b)=>a.r - b.r)
-    .filter(x=>{ if(seen.has(x.h.go)) return false; seen.add(x.h.go); return true; })
-    .map(x=>x.h)
-    .slice(0,8);
+  const res = searchQuery(q);
+  const hits = res.hits;
   searchSel = 0;
-  box.innerHTML = hits.length
-    ? hits.map((h,i)=>'<button type="button" role="option" id="'+box.id+'-opt-'+i+'" aria-selected="'+(i===0)+'" class="sb-search-item'+(i===0?' sel':'')+'" data-search-go="'+esc(h.go)+'" onclick="globalSearchGo(this)">'+esc(h.label)+'<small>'+esc(h.sub)+'</small></button>').join('')
-    : '<div class="sb-search-empty">'+esc(t('nav.searchNoMatch'))+'</div>';
+  if(hits.length){
+    const note = res.note === 'pinyin' ? '<div class="sb-search-note">'+esc(t('nav.searchPinyinNote'))+'</div>'
+      : res.note === 'fuzzy' ? '<div class="sb-search-note">'+esc(t('nav.searchFuzzyNote'))+'</div>' : '';
+    box.innerHTML = note + hits.map((h,i)=>'<button type="button" role="option" id="'+box.id+'-opt-'+i+'" aria-selected="'+(i===0)+'" class="sb-search-item'+(i===0?' sel':'')+'" data-search-go="'+esc(h.go)+'" onclick="globalSearchGo(this)">'+esc(h.label)+'<small>'+esc(h.sub)+'</small></button>').join('');
+  }else{
+    const chips = [[t('nav.searchSuggestMute'),'静默'],[t('nav.searchSuggestChannel'),'添加渠道'],
+      [t('nav.searchSuggestBackup'),'备份'],[t('nav.searchSuggestPassword'),'密码'],
+      [t('nav.searchSuggestFalse'),'误报']];
+    box.innerHTML = '<div class="sb-search-empty">'+esc(t('nav.searchNoMatchQ').replace('{q}', input.value.trim()))+'</div>'
+      + '<div class="search-suggest">' + chips.map(c=>'<button type="button" class="chip" onclick="searchSuggest(this,\''+c[1]+'\')">'+esc(c[0])+'</button>').join('') + '</div>';
+  }
   box.hidden = false;
   input.setAttribute('aria-expanded','true');
   if(hits.length) input.setAttribute('aria-activedescendant', box.id+'-opt-0');
@@ -4854,7 +5225,8 @@ function renderQuickControls(){
     return '<div class="quick-row"><div class="qm"><div class="qn">'+esc(sw.name)+'</div><div class="qs">'+esc(sub)+'</div></div>'
       + '<button type="button" data-fkey="qsw:'+esc(sw.slug)+'" class="qswitch'+(on?' on':'')+(isBusy('toggle:'+sw.slug)?' is-busy':'')+'" role="switch" aria-checked="'+on+'" aria-label="'+esc(sw.name)+'" '+(isBusy('toggle:'+sw.slug)?'disabled aria-busy="true" ':'')+'onclick="ctrlToggle(\''+esc(sw.slug)+'\','+(!on)+',this)"></button></div>';
   }).join('');
-  if(!common.length) h += '<div class="muted">'+t('ctrl.dirNoSwitches')+'</div>';
+  if(!common.length) h += '<div class="empty-teach"><span class="muted">'+esc(t('empty.switches'))+'</span>'
+    + '<button type="button" class="btn btn-sm" onclick="ctrlNewSwitchOpen()">'+esc(t('empty.newSwitch'))+'</button></div>';
   h += dashGlobalMuteUntil
     ? '<button type="button" data-fkey="quick-mute" class="quick-mute on" onclick="unmuteGlobal(this)">'+esc(t('dash.muteGlobalOn').replace('{time}', fmtClock(dashGlobalMuteUntil, 60)))+'</button>'
     : '<button type="button" data-fkey="quick-mute" class="quick-mute" onclick="muteGlobal1h(this)">'+esc(t('dash.mute1h'))+'</button>';
@@ -5199,8 +5571,9 @@ function renderSwitchList(){
   const list = document.getElementById('ctrlSwitchList');
   if(!list) return;
   if(!controlsCache){ setHtml(list, loadErrs.controls ? errorHtml(loadErrs.controls, 'loadControls()') : skeletonHtml(6, 96)); }
-  else if(!controlsCache.length){ list.innerHTML = '<span class="muted">'+t('ctrl.dirNoSwitches')+'</span>'; }
-  else { list.__fnHtml = null; list.innerHTML = controlsCache.map(sw=>switchRowHtml(sw, false)).join(''); }
+  else if(!controlsCache.length){ list.removeAttribute('aria-busy'); list.innerHTML = '<div class="empty-teach"><span class="muted">'+esc(t('empty.switches'))+'</span>'
+    + '<button type="button" class="btn primary" onclick="ctrlNewSwitchOpen()">'+esc(t('empty.newSwitch'))+'</button></div>'; }
+  else { list.__fnHtml = null; list.removeAttribute('aria-busy'); list.innerHTML = controlsCache.map(sw=>switchRowHtml(sw, false)).join(''); }
 }
 // Day order in the editor is Mon..Sun; rule days use Go numbering
 // (0=Sunday .. 6=Saturday).
@@ -5295,8 +5668,9 @@ function renderScenes(){
   const list = document.getElementById('ctrlSceneList');
   if(list){
     if(!scenesCache) setHtml(list, loadErrs.scenes ? errorHtml(loadErrs.scenes, 'loadControls()') : skeletonHtml(3, 62));
-    else if(!scenesCache.length) list.innerHTML = '<span class="muted">'+t('ctrl.sceneNoScenes')+'</span>';
-    else { list.__fnHtml = null; list.innerHTML = scenesCache.map(sceneRowHtml).join(''); }
+    else if(!scenesCache.length){ list.removeAttribute('aria-busy'); list.innerHTML = '<div class="empty-teach"><span class="muted">'+esc(t('empty.scene'))+'</span>'
+      + '<button type="button" class="btn primary" onclick="ctrlSceneNewAway()">'+esc(t('empty.newSceneAway'))+'</button></div>'; }
+    else { list.__fnHtml = null; list.removeAttribute('aria-busy'); list.innerHTML = scenesCache.map(sceneRowHtml).join(''); }
   }
   // Member checklist: rebuild only when the switch set changes, so the
   // 5s poll never resets ticks the user is making.
@@ -5322,6 +5696,24 @@ function ctrlSceneFillMembers(slug){
     const sel = document.querySelector('.scene-member-state[data-slug="'+cb.dataset.slug+'"]');
     if(sel && a) sel.value = a.on ? 'on' : 'off';
   });
+}
+function ctrlSceneNewAway(){
+  const fold = document.getElementById('ctrlSceneFold');
+  if(fold) fold.open = true;
+  ctrlScenePreset('away');
+  const card = document.getElementById('sub-controls-scenes');
+  if(card) card.scrollIntoView({behavior:scrollBehavior(), block:'start'});
+  const name = document.getElementById('ctrlSceneName');
+  if(name) setTimeout(()=>{ try{ name.focus({preventScroll:true}); }catch(_){} }, 80);
+}
+function ctrlNewSwitchOpen(){
+  showPage('controls');
+  const fold = document.getElementById('ctrlNewFold');
+  if(fold) fold.open = true;
+  const card = document.getElementById('sub-controls-new');
+  if(card) setTimeout(()=>card.scrollIntoView({behavior:scrollBehavior(), block:'start'}), 60);
+  const name = document.getElementById('ctrlNewName');
+  if(name) setTimeout(()=>{ try{ name.focus({preventScroll:true}); }catch(_){} }, 160);
 }
 function ctrlScenePreset(kind){
   const name = document.getElementById('ctrlSceneName');
@@ -5443,8 +5835,9 @@ function renderSensors(){
   const list = document.getElementById('ctrlSensorList');
   if(list){
     if(!sensorsCache) setHtml(list, loadErrs.sensors ? errorHtml(loadErrs.sensors, 'loadControls()') : skeletonHtml(3, 62));
-    else if(!sensorsCache.length) list.innerHTML = '<span class="muted">'+t('ctrl.sensorNoCameras')+'</span>';
-    else { list.__fnHtml = null; list.innerHTML = sensorsCache.map(sensorRowHtml).join(''); }
+    else if(!sensorsCache.length){ list.removeAttribute('aria-busy'); list.innerHTML = '<div class="empty-teach"><span class="muted">'+esc(t('empty.sensors'))+'</span>'
+      + '<button type="button" class="btn" onclick="if(cfgGo(\'frigate\')!==false)showPage(\'config\')">'+esc(t('empty.checkFrigate'))+'</button></div>'; }
+    else { list.__fnHtml = null; list.removeAttribute('aria-busy'); list.innerHTML = sensorsCache.map(sensorRowHtml).join(''); }
   }
   const inp = document.getElementById('ctrlSensorReset');
   if(inp && sensorResetCache!=null && document.activeElement!==inp) inp.value = sensorResetCache;
@@ -5903,6 +6296,7 @@ async function loadFeedbackPage(){
       return;
     }
     let out = '';
+    if(noise.sent || noise.marked){
     const cov = t('fb.coverage')
       .replace('{days}', noise.window_days).replace('{sent}', noise.sent)
       .replace('{marked}', noise.marked).replace('{pct}', Math.round((noise.coverage || 0) * 100));
@@ -5910,9 +6304,11 @@ async function loadFeedbackPage(){
       + esc(cov) + ' ' + esc(noise.coverage < 0.5 ? t('fb.coverageLow') : t('fb.coverageOk'))
       + (noise.snapshot_only ? '<br>' + esc(t('fb.snapshotOnly').replace('{n}', noise.snapshot_only)) : '')
       + '</div></div>';
+    }
     out += '<div class="card">';
     if(!noise.sent && !noise.marked){
-      out += '<p class="muted">' + esc(t('fb.empty')) + '</p>';
+      out += '<div class="empty-teach"><span class="muted">' + esc(t('empty.feedback')) + '</span>'
+        + '<button type="button" class="btn primary" onclick="showPage(\'history\')">' + esc(t('empty.openLedger')) + '</button></div>';
     }else{
       out += fbTableHtml(t('fb.tableTitle'), t('fb.colCameraLabel'), noise.by_camera_label || [], false);
       out += fbTableHtml(t('fb.zoneTitle'), t('fb.colCameraZone'), noise.by_camera_zone || [], true);
@@ -5922,16 +6318,19 @@ async function loadFeedbackPage(){
       if(!maxFalse){
         out += '<p class="muted">' + esc(t('fb.hourNone')) + '</p>';
       }else{
-        out += '<div class="fb-hours">' + hours.map(h => {
+        // Bars are a visual only (10px targets invited mis-taps);
+        // one full-width peak button is the single 44px target.
+        out += '<div class="fb-hours" role="img" aria-label="' + esc(t('fb.hourTitle')) + '">' + hours.map(h => {
           const pctH = Math.max(4, Math.round((h.false_alarm || 0) / maxFalse * 100));
           const hot = h.false_alarm === maxFalse;
-          return '<button type="button" class="fb-hour" title="' + h.hour + ':00 · ' + (h.false_alarm || 0) + '" aria-label="' + esc(t('hist.hourGo').replace('{hour}', h.hour)) + '" onclick="goLedgerFilter({hour:' + h.hour + '})">'
+          return '<div class="fb-hour" title="' + h.hour + ':00 · ' + (h.false_alarm || 0) + '">'
             + '<span class="fb-hour-bar' + (hot ? ' hot' : '') + '" style="height:' + pctH + '%;display:block"></span>'
-            + '<span>' + (h.hour % 3 === 0 ? h.hour : '') + '</span></button>';
+            + '<span>' + (h.hour % 3 === 0 ? h.hour : '') + '</span></div>';
         }).join('') + '</div>';
         const peak = hours.filter(h => h.false_alarm === maxFalse).map(h => h.hour);
         const range = String(peak[0]).padStart(2, '0') + ':00–' + String((peak[peak.length-1] + 1) % 24).padStart(2, '0') + ':00';
-        out += '<p class="muted" style="margin-top:6px">' + esc(t('fb.hourNote').replace('{range}', range).replace('{n}', maxFalse)) + '</p>';
+        out += '<p class="muted" style="margin-top:6px">' + esc(t('fb.hourNote').replace('{range}', range).replace('{n}', maxFalse)) + '</p>'
+          + '<button type="button" class="btn fb-peak-btn" onclick="goLedgerFilter({hour:' + peak[0] + '})">' + esc(t('fb.peakBtn').replace('{range}', range)) + '</button>';
       }
     }
     out += '</div>';
@@ -6168,6 +6567,7 @@ async function loadHistoryPage(reset){
     const res = await api('/api/v1/history?' + p.toString());
     const list = Array.isArray(res) ? res : (res.history || []);
     histTotal = (res && typeof res.total === 'number') ? res.total : list.length;
+    if(!Object.values(ledgerFilterValues()).some(v=>String(v).trim())) histAllTotal = histTotal;
     histEntries = histEntries.concat(list);
     // Facets come from the server (all retained history, not just this page).
     const fpSel = document.getElementById('histFilterProvider');
@@ -6346,7 +6746,7 @@ function renderAskResult(){
   if(!box || !askLastResult) return;
   const res = askLastResult, f = res.facts || {};
   if(!res.entry_count){
-    box.innerHTML = '<div class="ask-note">'+esc(t('ask.empty'))+'</div>'
+    box.innerHTML = '<div class="ask-note">'+esc(t('empty.ask'))+'</div>'
       + (res.genai_error ? '<div class="ask-note">'+esc(askErrorNote(res.genai_error))+'</div>' : '');
     return;
   }
@@ -6512,6 +6912,11 @@ function clearHistFilters(){
   loadHistoryPage(true);
   renderHistoryList();
 }
+function histWidenTime(){
+  ['histFrom','histTo'].forEach(id=>{ const el = document.getElementById(id); if(el) el.value = ''; });
+  syncHistClearBtn();
+  loadHistoryPage(true);
+}
 function historyGroupsHtml(picked, src){
   if(!picked.length) return '';
   const groups = [];
@@ -6581,7 +6986,19 @@ function renderHistoryList(){  const box = document.getElementById('historyBox')
     const more = document.getElementById('histMore');
     if(!histEntries.length){
       if(summary) summary.textContent = '';
-      box.innerHTML = histTotal ? t('hist.noMatch') : t('hist.empty');
+      const filtering = Object.values(ledgerFilterValues()).some(v=>String(v).trim());
+      if(filtering){
+        const hidden = (histAllTotal !== null && histAllTotal > histTotal) ? histAllTotal - histTotal : null;
+        box.innerHTML = '<div class="empty-state"><svg class="icon" aria-hidden="true"><use href="#i-search"></use></svg><p>'
+          + esc(hidden !== null ? t('empty.ledgerFiltered').replace('{total}', hidden) : t('empty.ledgerFilteredNoCount')) + '</p>'
+          + '<span class="empty-next-btns"><button type="button" class="btn primary" onclick="clearHistFilters()">' + esc(t('empty.clearFilters')) + '</button>'
+          + '<button type="button" class="btn" onclick="histWidenTime()">' + esc(t('empty.widenTime')) + '</button></span></div>';
+      }else{
+        box.innerHTML = '<div class="empty-state"><svg class="icon" aria-hidden="true"><use href="#i-inbox"></use></svg><p>'
+          + esc(t('empty.ledgerTrue')) + '</p>'
+          + '<span class="empty-next-btns"><button type="button" class="btn primary" onclick="sendTest()">' + esc(t('empty.sendTest')) + '</button>'
+          + '<button type="button" class="btn" onclick="if(cfgGo(\'providers\')!==false)showPage(\'config\')">' + esc(t('empty.viewChannels')) + '</button></span></div>';
+      }
     }else{
       const picked = histEntries.map((h,i)=>({h, i}));
       if(summary) summary.textContent = t('hist.showing') + histEntries.length + t('hist.ofTotal') + histTotal + t('unit.entries');
@@ -6594,9 +7011,14 @@ function renderHistoryList(){  const box = document.getElementById('historyBox')
   if(dashBox){
     dashBox.removeAttribute('aria-busy');
     if(!lastHistory.length){
+      const anyChannel = !!(cfg && cfg.alerts && PROVIDERS.some(k=>Array.isArray(cfg.alerts[k]) && cfg.alerts[k].length));
       dashBox.innerHTML = '<div class="empty-next"><span class="muted">'+t('dash.recentEmpty')+' '+t('dash.recentEmptyHint')+'</span>'
-        + '<span class="empty-next-btns"><button type="button" class="btn btn-sm" onclick="sendTest()">'+t('shell.sendTest')+'</button>'
-        + '<button type="button" class="btn btn-sm" onclick="if(cfgGo(\'providers\')!==false)showPage(\'config\')">'+t('page.channels')+'</button></span></div>';
+        + '<span class="empty-next-btns">'
+        + (anyChannel
+            ? '<button type="button" class="btn btn-sm" onclick="sendTest()">'+t('shell.sendTest')+'</button>'
+              + '<button type="button" class="btn btn-sm" onclick="if(cfgGo(\'providers\')!==false)showPage(\'config\')">'+t('page.channels')+'</button>'
+            : '<button type="button" class="btn btn-sm primary" onclick="if(cfgGo(\'providers\')!==false)showPage(\'config\')">'+esc(t('empty.addChannel'))+'</button>')
+        + '</span></div>';
     }else{
       dashBox.innerHTML = lastHistory.slice(0,5).map((h,i)=>{
         const r = histResultOf(h);
@@ -6840,9 +7262,10 @@ try{ presetsCollapsed = localStorage.getItem('frigate-notify-presets') === 'clos
 function applyPresetsState(){
   const card = document.getElementById('presetCard');
   if(!card) return;
-  card.classList.toggle('collapsed', presetsCollapsed);
+  const anyChannel = !!(cfg && cfg.alerts && PROVIDERS.some(k=>Array.isArray(cfg.alerts[k]) && cfg.alerts[k].length));
+  card.classList.toggle('collapsed', presetsCollapsed && anyChannel);
   const btn = document.getElementById('presetToggle');
-  if(btn) btn.textContent = presetsCollapsed ? t('common.expand') : t('common.collapse');
+  if(btn) btn.textContent = (presetsCollapsed && anyChannel) ? t('common.expand') : t('common.collapse');
 }
 function togglePresets(){
   presetsCollapsed = !presetsCollapsed;
@@ -6947,7 +7370,7 @@ function renderConfig(){
     + '<td><input data-path="alerts.general.threat_priority.ntfy_'+r[1]+'" type="number" value="'+tpVal('ntfy_'+r[1], r[2])+'"></td>'
     + '<td><input data-path="alerts.general.threat_priority.gotify_'+r[1]+'" type="number" value="'+tpVal('gotify_'+r[1], r[3])+'"></td>'
     + '<td><input data-path="alerts.general.threat_priority.pushover_'+r[1]+'" type="number" value="'+tpVal('pushover_'+r[1], r[4])+'"></td>'
-    + '<td><input data-path="alerts.general.threat_priority.telegram_silent_'+r[1]+'" type="checkbox"'+(tpVal('telegram_silent_'+r[1], r[5])?' checked':'')+'></td></tr>').join('');
+    + '<td><label class="threat-check"><input data-path="alerts.general.threat_priority.telegram_silent_'+r[1]+'" type="checkbox"'+(tpVal('telegram_silent_'+r[1], r[5])?' checked':'')+'></label></td></tr>').join('');
   html += '<div class="cfg-section" data-cfgsec="genai">' + sectionHtml(t('cfg.genaiTitle'), '<div class="grid">'
     + fieldHtml('alerts.general.genai.enabled',t('cfg.genaiEnabled'), gn.enabled)
     + fieldHtml('alerts.general.genai.update_notif',t('cfg.genaiUpdate'), gn.update_notif)
@@ -7034,7 +7457,10 @@ function providerHtml(al){
   }
   let out = '';
   if(!configured.length){
-    out += t('prov.empty');
+    out += '<div class="empty-state" style="padding:12px 0 4px"><svg class="icon" aria-hidden="true"><use href="#i-bell"></use></svg><p>'
+      + esc(t('empty.channels')) + '</p><div class="chan-empty-btns">'
+      + ['telegram','bark','ntfy','smtp'].map(k=>'<button type="button" class="btn primary" onclick="addProfile(\''+k+'\')">' + esc(providerLabel(k)) + '</button>').join('')
+      + '</div></div>';
   }
   for(const key of configured){
     const profiles = Array.isArray(al[key]) ? al[key] : [];
@@ -7117,8 +7543,8 @@ function providerHtml(al){
     out += '</div>';
   }
   if(unconfigured.length){
-    out += t('prov.unconfiguredHead')+unconfigured.length+t('prov.unconfiguredSuffix')
-      + unconfigured.map(key=>'<button type="button" class="chip-add" onclick="addProfile(\''+key+'\')"><svg class="icon" aria-hidden="true" style="width:12px;height:12px"><use href="#i-plus"></use></svg>'+esc(providerLabel(key))+'</button>').join('')
+    out += (configured.length ? t('prov.unconfiguredHead') : t('prov.unconfiguredHead').replace('<details','<details open'))+unconfigured.length+t('prov.unconfiguredSuffix')
+      + unconfigured.map(key=>'<button type="button" class="chip-add" data-add-provider="'+key+'" onclick="addProfile(\''+key+'\')"><svg class="icon" aria-hidden="true" style="width:12px;height:12px"><use href="#i-plus"></use></svg>'+esc(providerLabel(key))+'</button>').join('')
       + '</div></details>';
   }
   return out;
@@ -7127,6 +7553,7 @@ function routingHtml(al){
   const routing = al.routing || {};
   const rules = Array.isArray(routing.rules) ? routing.rules : [];
   let out = rules.map((r,i)=>ruleCardHtml(r,i)).join('');
+  if(!rules.length) out += '<p class="muted">' + esc(t('empty.routing')) + '</p>';
   out += t('routing.addBtn')
     + foldHtml(t('routing.explainer'));
   const semOn = !!(routing.semantic_triggers && routing.semantic_triggers.enabled);
@@ -8986,15 +9413,16 @@ async function loadTemplates(){
     names.forEach(k=>{ tplOrig[k] = templates[k]; });
     tplDirty = false;
     const chips = document.getElementById('tplVarChips');
-    if(chips) chips.innerHTML = TPL_VARS.map(v=>'<button type="button" class="chip" onclick="insertTplVar(\''+v+'\')">'+v+'</button>').join('');
+    if(chips) chips.innerHTML = TPL_VARS.map(v=>'<button type="button" class="chip" data-tplvar="'+esc(v)+'" onclick="insertTplVar(this.dataset.tplvar)">'+esc(v)+'</button>').join('');
     box.innerHTML = '<div class="tpl-tabs" role="tablist">' + names.map(k=>
         '<button type="button" class="tpl-tab" role="tab" data-tpl-tab="'+k+'" aria-selected="false" onclick="tplSelect(\''+k+'\')">'+tplLabel(k)+'<span class="dot" aria-hidden="true"></span></button>').join('')
       + '</div><div class="tpl-panels">' + names.map(k=>
         '<div class="tpl-panel" data-tpl-panel="'+k+'"><div class="tpl-grid">'
         + '<div class="tpl-editor"><div class="tpl-toolbar"><span class="label">'+tplLabel(k)+t('tpl.wordSuffix')
         + '<button type="button" class="btn btn-sm" onclick="restoreDefaultTemplate(\''+k+t('tpl.restoreBtn').replace('{name}', tplLabel(k))
-        + '<textarea data-tpl="'+k+'" spellcheck="false" aria-label="'+tplLabel(k)+t('tpl.ariaPrefix')+k+'\');tplSyncDirty()">'+esc(templates[k])+'</textarea></div>'
-        + t('tpl.previewHead')+k+t('tpl.previewLoading')+k+'"></div></div>'
+        + '<textarea data-tpl="'+k+'" spellcheck="false" aria-label="'+tplLabel(k)+t('tpl.ariaPrefix')+k+'\');tplSyncDirty()">'+esc(templates[k])+'</textarea>'
+        + '<div class="tpl-len-note">'+esc(t(k==='plaintext' ? 'tpl.usedByPlain' : k==='markdown' ? 'tpl.usedByMarkdown' : 'tpl.usedByHtml'))+'</div></div>'
+        + '<div class="tpl-preview"><div class="tpl-preview-head">'+esc(t('tpl.previewHead2'))+'</div><pre class="tpl-prev" id="tplPrev-'+k+t('tpl.previewLoading')+k+'"></div><div class="tpl-len-note" id="tplLen-'+k+'"></div></div>'
         + '</div></div>').join('') + '</div>';
     tplSelect(names.indexOf(tplActive)>=0 ? tplActive : (names[0]||'plaintext'));
     tplSyncDirty();
@@ -9017,9 +9445,21 @@ async function renderTplPreview(name){
   if(!ta || !pre) return;
   pre.setAttribute('aria-busy','true');
   try{
-    const r = await api('/api/v1/templates/render', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({name, text: ta.value})});
+    const r = await api('/api/v1/templates/render', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({name, text: ta.value, lang: LANG})});
     const rendered = (r && r.rendered!==undefined && r.rendered!==null) ? String(r.rendered) : '';
     pre.textContent = rendered.trim() ? rendered : t('tpl.previewEmpty');
+    const lenEl = document.getElementById('tplLen-'+name);
+    if(lenEl){
+      const n = rendered.length;
+      // Channel length caps the preview must not hide: Telegram
+      // caption 1024 (truncates), Pushover body 1024 (send fails).
+      const over = n > 1024;
+      lenEl.className = over ? 'tpl-len-warn' : 'tpl-len-note';
+      lenEl.textContent = !n ? '' : name === 'html'
+        ? t(over ? 'tpl.lenTelegramOver' : 'tpl.lenTelegram').replace('{n}', n)
+          + ' ' + t(over ? 'tpl.lenPushoverOver' : 'tpl.lenPushover').replace('{n}', n)
+        : t(over ? 'tpl.lenPushoverOver' : 'tpl.lenPushover').replace('{n}', n);
+    }
     if(err){ err.style.display = 'none'; err.textContent = ''; }
   }catch(e){
     // Round 4 W1 (audit C P1): surface the backend detail (field/line)
@@ -9044,7 +9484,9 @@ function saveTemplates(){
   openModal('saveModal'); // focus lands on 取消 (safe default)
 }
 function insertTplVar(v){
-  const ta = (tplFocused && document.contains(tplFocused)) ? tplFocused : document.querySelector('[data-tpl]');
+  const activeTa = document.querySelector('[data-tpl="'+tplActive+'"]');
+  const ta = (tplFocused && document.contains(tplFocused) && tplFocused.dataset.tpl === tplActive)
+    ? tplFocused : (activeTa || document.querySelector('[data-tpl]'));
   if(!ta) return;
   const start = ta.selectionStart||0, end = ta.selectionEnd||0;
   ta.value = ta.value.slice(0, start) + v + ta.value.slice(end);
@@ -9228,6 +9670,25 @@ function initWizFromCfg(){
   wiz.webapiInterval = (fr.webapi && fr.webapi.interval)||30;
   wiz.mode = (fr.mqtt && fr.mqtt.enabled) ? 'mqtt' : ((fr.webapi && fr.webapi.enabled) ? 'webapi' : 'mqtt');
 }
+function wizNormalizeServer(v){
+  let x = String(v || '').trim();
+  if(!x) return x;
+  if(!/^[a-z][a-z0-9+.-]*:\/\//i.test(x)) x = 'http://' + x;
+  try{
+    const u = new URL(x);
+    if(!u.port && u.protocol === 'http:') u.port = '5000';
+    return u.toString().replace(/\/$/, '');
+  }catch(_){ return x; }
+}
+function wizDeriveMqtt(){
+  // Prefill MQTT from the checked Frigate host; never overwrite a
+  // value the user typed themselves.
+  if(wiz.mqttServer && !wiz.mqttAuto) return;
+  try{
+    const u = new URL(wizNormalizeServer(wiz.server));
+    if(u.hostname){ wiz.mqttServer = u.hostname + ':1883'; wiz.mqttAuto = true; }
+  }catch(_){}
+}
 function wizStepsHtml(){
   const steps = [t('cfg.frigateServer'),t('wiz.stepSource'),t('wiz.stepChannel'),t('wiz.stepTest')];
   return '<div class="stepper">' + steps.map((s,i)=>{
@@ -9293,19 +9754,37 @@ function renderSetup(){
       + '</div>';
     if(wiz.mode==='mqtt'){
       html += t('wiz.mqttField')+esc(wiz.mqttServer)+t('wiz.mqttHelp');
+      if(wiz.mqttAuto) html += '<p class="muted wiz-field-help">' + esc(t('wiz.mqttDerived')) + '</p>';
     }else{
       html += t('wiz.intervalField')+esc(wiz.webapiInterval)+t('wiz.intervalHelp');
     }
     html += t('wiz.prevNextBtns');
   }else if(wiz.step===3){
     const profiles = (cfg && cfg.alerts && Array.isArray(cfg.alerts[wiz.provider])) ? cfg.alerts[wiz.provider] : [];
+    const reqFields = WIZ_REQUIRED_FIELDS[wiz.provider] || wizFieldNames();
+    const allFields = wizFieldNames();
+    // Required-only first run (Bark: 1 field, not 8): optional fields
+    // fold behind 更多选项; editing an existing profile shows all.
+    const editing = wiz.profileSel !== 'new';
+    const primaryFields = editing ? allFields
+      : allFields.filter(k=>reqFields.indexOf(k) !== -1
+          || (wiz.provider==='apprise_api' && ['token','urls','tags'].indexOf(k) !== -1)
+          || (k==='server' && (NEW_PROFILE_FIELDS[wiz.provider]||{}).server));
+    const moreFields = allFields.filter(k=>primaryFields.indexOf(k) === -1);
     html += '<div class="grid">'
       + t('wiz.providerField')
       + WIZ_PROVIDER_ORDER.map(k=>'<option value="'+k+'"'+(wiz.provider===k?' selected':'')+'>'+esc(providerLabel(k))+'</option>').join('') + '</select></div>'
-      + '<div class="field"><label for="wizProfile">Profile</label><select id="wizProfile" onchange="wizProfileChanged(this.value)">'
-      + '<option value="new"'+(wiz.profileSel==='new'?' selected':'')+t('wiz.addNewPrefix')+esc(providerLabel(wiz.provider))+t('wiz.channelSuffix')
-      + profiles.map((p,i)=>'<option value="'+i+'"'+(wiz.profileSel===String(i)?' selected':'')+'>'+esc(providerLabel(wiz.provider))+' #'+i+t('wiz.editExistingSuffix')).join('') + '</select></div>'
-      + '</div><div class="grid">' + wizFieldNames().map(k=>wizFieldHtml(k, wiz.fields[k]===undefined?'':wiz.fields[k])).join('') + '</div>'
+      + (profiles.length
+          ? '<div class="field"><label for="wizProfile">' + esc(t('wiz.profileLabel')) + '</label><select id="wizProfile" onchange="wizProfileChanged(this.value)">'
+            + '<option value="new"'+(wiz.profileSel==='new'?' selected':'')+t('wiz.addNewPrefix')+esc(providerLabel(wiz.provider))+t('wiz.channelSuffix')
+            + profiles.map((p,i)=>'<option value="'+i+'"'+(wiz.profileSel===String(i)?' selected':'')+'>'+esc(providerLabel(wiz.provider))+' #'+i+t('wiz.editExistingSuffix')).join('') + '</select></div>'
+          : '')
+      + '</div><div class="grid">' + primaryFields.map(k=>wizFieldHtml(k, wiz.fields[k]===undefined?'':wiz.fields[k])).join('') + '</div>'
+      + (moreFields.length
+          ? '<details class="wiz-more"><summary>' + esc(t('wiz.moreOptions')) + '</summary><div class="grid">'
+            + moreFields.map(k=>wizFieldHtml(k, wiz.fields[k]===undefined?'':wiz.fields[k])).join('') + '</div></details>'
+            + '<p class="muted wiz-field-help">' + esc(t('wiz.requiredOnlyNote')) + '</p>'
+          : '')
       + t('wiz.channelNote')
       + t('wiz.saveContinueBtns');
   }else{
@@ -9330,12 +9809,8 @@ function renderSetup(){
   }
   if(wiz.step > 1) wizSessionDirty = true;
   if(wizSessionDirty) wizPersist();
-  if(wiz.step===1 && !wiz.checked){
-    const btns = box.querySelectorAll('.btn.primary');
-    const next = btns[btns.length-1];
-    if(next){ next.disabled = true; next.title = t('ui.checkFirst');
-      next.insertAdjacentHTML('afterend', '<span class="muted wiz-gate-hint">'+esc(t('ui.checkFirst'))+'</span>'); }
-  }
+  // Step 1 Next stays enabled: tapping it runs the connection check
+  // inline and advances on success (audit A J1 shortening).
 }
 function wizSetMode(el){ wiz.mode = el.value; renderSetup(); }
 async function wizRetryLoad(){ await loadConfig(); renderSetup(); }
@@ -9350,6 +9825,7 @@ function wizResetFields(){
   for(const k of names){
     let v = src ? src[k] : (NEW_PROFILE_FIELDS[wiz.provider]||{})[k];
     if(v===undefined) v = (NEW_PROFILE_FIELDS[wiz.provider]||{})[k];
+    if(k==='chatid' && (v===0 || v==='0')) v = ''; // 0 always errors; start empty
     if(SECRET_HINT.test(k) && src && v) f[k] = MASK;
     else f[k] = Array.isArray(v) ? v.join(', ') : (v===undefined||v===null ? '' : String(v));
   }
@@ -9360,19 +9836,39 @@ function wizFieldInput(el){ wiz.fields[el.dataset.wizfield] = el.value; }
 function wizFieldHtml(name, value){
   const isSecret = SECRET_HINT.test(name);
   const defVal = (NEW_PROFILE_FIELDS[wiz.provider]||{})[name];
-  const inputType = isSecret ? 'password' : (typeof defVal==='number' ? 'number' : 'text');
+  const isChatId = name==='chatid';
+  const inputType = isSecret ? 'password' : (isChatId ? 'text' : (typeof defVal==='number' ? 'number' : 'text'));
   const ph = FIELD_PLACEHOLDERS[name] ? ' placeholder="'+esc(FIELD_PLACEHOLDERS[name])+'"' : '';
-  const input = '<input id="wizf_'+name+'" data-wizfield="'+name+'" type="'+inputType+'" value="'+esc(value)+'"'+ph+' oninput="wizFieldInput(this)">';
+  const extra = isChatId ? ' inputmode="numeric" autocomplete="off"' : '';
+  const input = '<input id="wizf_'+name+'" data-wizfield="'+name+'" type="'+inputType+'" value="'+esc(value)+'"'+ph+extra+' oninput="wizFieldInput(this)">';
   const inner = isSecret
     ? '<div class="secret-wrap">'+input+t('field.eyeBtnHtml')
     : input;
-  return '<div class="field"><label for="wizf_'+name+'">'+esc(fieldLabel(name))+'</label>'+inner+'</div>';
+  const labelKey = 'wiz.label.'+name+'.'+wiz.provider;
+  const label = t(labelKey) !== labelKey ? t(labelKey)
+    : (t('wiz.label.'+name) !== 'wiz.label.'+name ? t('wiz.label.'+name) : fieldLabel(name));
+  const helpKey = 'wiz.help.'+name+'.'+wiz.provider;
+  const help = t(helpKey) !== helpKey ? t(helpKey)
+    : (t('wiz.help.'+name) !== 'wiz.help.'+name ? t('wiz.help.'+name) : '');
+  return '<div class="field"><label for="wizf_'+name+'">'+esc(label)+'</label>'+inner
+    + (help ? '<div class="wiz-field-help">'+esc(help)+'</div>' : '') + '</div>';
+}
+function wizCacheFields(){
+  if(!wiz.fieldsCache) wiz.fieldsCache = {};
+  if(wiz.fieldsFor) wiz.fieldsCache[wiz.fieldsFor] = Object.assign({}, wiz.fields);
+}
+function wizRestoreFields(){
+  const cached = wiz.fieldsCache && wiz.fieldsCache[wiz.provider+'|'+wiz.profileSel];
+  if(cached){ wiz.fields = Object.assign({}, cached); wiz.fieldsFor = wiz.provider+'|'+wiz.profileSel; }
+  else wizResetFields();
 }
 function wizProviderChanged(v){
-  wiz.provider = v; wiz.profileSel = 'new'; wizResetFields(); renderSetup();
+  wizCacheFields();
+  wiz.provider = v; wiz.profileSel = 'new'; wizRestoreFields(); renderSetup();
 }
 function wizProfileChanged(v){
-  wiz.profileSel = v; wizResetFields(); renderSetup();
+  wizCacheFields();
+  wiz.profileSel = v; wizRestoreFields(); renderSetup();
 }
 function wizGuideTo(el, msg){
   toast(msg, {kind:'warn'});
@@ -9384,6 +9880,7 @@ function wizGuideTo(el, msg){
 }
 async function wizCheck(){ return withBusy('wiz-check', null, ()=>wizCheckInner()); }
 async function wizCheckInner(){
+  wiz.server = wizNormalizeServer(wiz.server);
   const server = (wiz.server||'').trim();
   if(!server){ wizGuideTo(document.querySelector('#setupBox input'), t('wiz.needServer')); return; }
   const msg = document.getElementById('wizCheckMsg');
@@ -9393,17 +9890,23 @@ async function wizCheckInner(){
     wiz.checked = !!r.ok;
     wiz.checkMsg = r.ok ? (t('wiz.checkOkPrefix') + (r.version||'')) : (t('wiz.checkFailPrefix') + (r.error||t('common.unknownError')));
   }catch(e){ wiz.checked = false; wiz.checkMsg = t('wiz.checkFailPrefix') + errText(e); }
+  if(wiz.checked) wizDeriveMqtt();
   renderSetup();
+  return wiz.checked;
 }
-function wizNext(){
+async function wizNext(){
   if(wiz.step===1){
     if(!wiz.checked){
-      const btn = document.querySelector('#setupBox .check-line .btn');
-      wizGuideTo(btn, t('wiz.guidanceCheck'));
-      return;
+      const ok = await wizCheck();
+      if(!ok) return; // stay on step 1 with the failure message
     }
+    wizDeriveMqtt();
     wiz.step = 2;
   }else if(wiz.step===2){
+    if(wiz.mode==='mqtt'){
+      try{ const u = new URL(wizNormalizeServer(wiz.server));
+        if(wiz.mqttServer !== u.hostname + ':1883') wiz.mqttAuto = false; }catch(_){}
+    }
     if(wiz.mode==='mqtt' && !(wiz.mqttServer||'').trim()){ wizGuideTo(document.querySelector('#setupBox input'), t('wiz.needMqtt')); return; }
     if(wiz.mode==='webapi' && !(Number(wiz.webapiInterval)>0)){ wizGuideTo(document.querySelector('#setupBox input'), t('wiz.needInterval')); return; }
     wiz.step = 3;
@@ -9452,7 +9955,7 @@ async function wizSaveContinueInner(){
     if(token && urls){ toast(t('wiz.appriseTokenUrlsBoth')); return; }
     if(token && !tags){ toast(t('wiz.appriseNeedTags')); return; }
   }
-  if('chatid' in wiz.fields && Number(wiz.fields.chatid)===0){ toast(t('wiz.chatidZero')); return; }
+  if('chatid' in wiz.fields && wiz.fields.chatid !== '' && Number(wiz.fields.chatid)===0){ toast(t('wiz.chatidZero'), {kind:'warn'}); return invalidFocus(document.getElementById('wizf_chatid'), t('wiz.chatidZero')); }
   const next = collectConfig();
   setPath(next, 'frigate.server', (wiz.server||'').trim());
   setPath(next, 'frigate.public_url', (wiz.publicUrl||'').trim());
@@ -9548,8 +10051,8 @@ async function wizTestInner(btn){
 }
 function wizFinish(){ wizClearStored(); wizSessionDirty = false;
   wiz = {step:1, server:wiz.server, publicUrl:wiz.publicUrl, checked:wiz.checked, checkMsg:'', mode:wiz.mode,
-    mqttServer:wiz.mqttServer, webapiInterval:wiz.webapiInterval, provider:'telegram', profileSel:'new',
-    fields:{}, fieldsFor:'', savedProvider:null, savedIndex:null, tested:false, testResult:null, testing:false};
+    mqttServer:wiz.mqttServer, mqttAuto:wiz.mqttAuto, webapiInterval:wiz.webapiInterval, provider:'bark', profileSel:'new',
+    fields:{}, fieldsFor:'', fieldsCache:{}, savedProvider:null, savedIndex:null, tested:false, testResult:null, testing:false};
   showPage('dashboard'); }
 async function downloadYaml(){
   try{
@@ -10120,10 +10623,13 @@ applyInitialRoute();
 </script>
 
 <script>
-/* v0.7.0 pull-to-refresh, v0.8.0 defects fixed: the label only says
-   "release" once the pull actually passes the trigger threshold, the
-   "updated" toast waits for the loads to settle, touchcancel resets,
-   and horizontal scrollers / diagonal pulls do not arm it. */
+/* v0.7.0 pull-to-refresh; round 4 W2 defects fixed (audit A D1-D7):
+   content follows the finger under resistance, arm at 72px, a
+   claimed pull preventDefaults so retreat-to-cancel ends at
+   scrollY=0, diagonal pulls (>0.6 slope after 24px, direction
+   locked early) never arm, the pill rides below the top bar, a
+   scrolled-start gesture can arm once it reaches the top, and a
+   second finger cancels visibly instead of silently. */
 (function(){
   const REFRESHABLE = {dashboard:()=>[loadStatus(),loadHistory(),loadControls()],
     history:()=>[loadHistoryPage(true)], feedback:()=>[loadFeedbackPage()],
@@ -10138,11 +10644,24 @@ applyInitialRoute();
     return true;
   }
   let refreshing = false;
+  function followEl(){ return document.querySelector('section.page.active'); }
+  function setFollow(px){
+    const el = followEl(); if(!el) return;
+    el.classList.remove('ptr-follow');
+    el.style.transform = px ? 'translateY(' + px + 'px)' : '';
+  }
+  function clearFollow(animate){
+    const el = followEl(); if(!el) return;
+    if(animate) el.classList.add('ptr-follow');
+    el.style.transform = '';
+    if(animate) setTimeout(()=>el.classList.remove('ptr-follow'), 280);
+  }
   async function doRefresh(){
     const fn=REFRESHABLE[curPage()]; if(!fn || refreshing) return;
     refreshing = true;
     ind.hidden=false; ind.textContent=t('ui.refreshing'); ind.classList.add('armed');
-    ind.style.transform='translate(-50%,52px)';
+    ind.style.transform='translate(-50%,8px)';
+    setFollow(36);
     let failed = false;
     try{
       const results = await Promise.allSettled(fn().map(p=>Promise.resolve(p)));
@@ -10150,6 +10669,7 @@ applyInitialRoute();
     }catch(_){ failed = true; }
     refreshing = false;
     ind.hidden=true; ind.style.transform=''; ind.classList.remove('armed');
+    clearFollow(true);
     if(typeof toast==='function')
       toast(failed ? t('ui.refreshFailed') : t('ui.refreshed'), failed ? {kind:'warn'} : {kind:'ok'});
   }
@@ -10163,35 +10683,55 @@ applyInitialRoute();
   ind.className='ptr-indicator'; ind.hidden=true;
   ind.setAttribute('role','status');
   document.body.appendChild(ind);
-  const ARM_PX = 110; // raw finger travel that arms the refresh
-  let startY=null, startX=null, pull=0;
+  const ARM_PX = 72; // raw finger travel that arms the refresh
+  let startY=null, startX=null, pull=0, claimed=false, rejected=false, atTop=false;
   function reset(){
-    startY=null; startX=null; pull=0;
-    if(!refreshing){ ind.hidden=true; ind.style.transform=''; ind.classList.remove('armed'); }
+    startY=null; startX=null; pull=0; claimed=false; rejected=false; atTop=false;
+    if(!refreshing){ ind.hidden=true; ind.style.transform=''; ind.classList.remove('armed'); clearFollow(true); }
   }
   document.addEventListener('touchstart', e=>{
-    if(window.scrollY>0 || e.touches.length!==1 || refreshing || !canRefresh()){ startY=null; return; }
+    if(e.touches.length!==1){ if(startY!==null) reset(); return; }
+    if(refreshing || !canRefresh()){ startY=null; return; }
     if(e.target.closest && e.target.closest('.ledger-chips,.cfg-strip,.hist-toolbar,.table-scroll,.hist-export,select,input,textarea,details')){ startY=null; return; }
     startY=e.touches[0].clientY; startX=e.touches[0].clientX; pull=0;
+    claimed=false; rejected=false; atTop = window.scrollY<=0;
   }, {passive:true});
   document.addEventListener('touchmove', e=>{
-    if(startY===null) return;
-    const dy=e.touches[0].clientY-startY, dx=e.touches[0].clientX-startX;
-    if(Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > 24){ reset(); return; } // diagonal/horizontal
+    if(startY===null || rejected) return;
+    if(e.touches.length!==1){ reset(); return; }
+    const y=e.touches[0].clientY, x=e.touches[0].clientX;
+    if(!atTop){
+      // Scrolled start: let the page scroll; once it reaches the
+      // top, this same gesture becomes a pull from here.
+      if(window.scrollY<=0){ atTop=true; startY=y; startX=x; }
+      else return;
+    }
+    const dy=y-startY, dx=x-startX;
+    // Direction lock + diagonal guard: horizontal intent cancels.
+    if(Math.abs(dx) > 24 && Math.abs(dx) > 0.6*Math.abs(dy)){ rejected=true; reset(); return; }
     pull=dy;
     if(pull>10){
+      claimed=true;
+      if(e.cancelable) e.preventDefault(); // retreat must not scroll the page
       const armed = pull>=ARM_PX;
+      const follow = Math.min(pull*0.45, 64);
       ind.hidden=false;
       ind.textContent=t(armed ? 'ui.pullRefresh' : 'ui.pullDown');
       ind.classList.toggle('armed', armed);
-      ind.style.transform='translate(-50%,'+Math.min(pull*0.45,72)+'px)';
-    }else if(!refreshing){ ind.hidden=true; }
-  }, {passive:true});
+      ind.style.transform='translate(-50%,'+Math.round(follow*0.5)+'px)';
+      setFollow(Math.round(follow));
+    }else if(!refreshing){
+      ind.hidden=true;
+      if(claimed && e.cancelable) e.preventDefault();
+      setFollow(0);
+    }
+  }, {passive:false});
   document.addEventListener('touchend', ()=>{
-    const armed = startY!==null && pull>=ARM_PX && canRefresh();
-    startY=null; startX=null; pull=0;
+    const armed = startY!==null && claimed && pull>=ARM_PX && canRefresh();
+    const wasClaimed = claimed;
+    startY=null; startX=null; pull=0; claimed=false; rejected=false; atTop=false;
     if(armed){ if(navigator.vibrate) navigator.vibrate(10); doRefresh(); }
-    else reset();
+    else if(wasClaimed || !refreshing) reset();
   }, {passive:true});
   document.addEventListener('touchcancel', reset, {passive:true});
 })();
