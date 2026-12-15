@@ -4828,6 +4828,9 @@ function sceneForPreset(kind){
 function renderQuickControls(){
   const box = document.getElementById('dashQuickBody');
   if(!box) return;
+  // Every rebuild (poll, mute refresh, optimistic toggle) preserves
+  // focus inside the quick-controls subtree (round 4 W1).
+  const focusSnap = snapshotFocus();
   if(!controlsCache){ setHtml(box, loadErrs.controls ? errorHtml(loadErrs.controls, 'loadControls()') : skeletonHtml(4, 62)); return; }
   let h = '';
   if(hkCache && hkCache.homekit_enabled){
@@ -4856,6 +4859,7 @@ function renderQuickControls(){
     ? '<button type="button" data-fkey="quick-mute" class="quick-mute on" onclick="unmuteGlobal(this)">'+esc(t('dash.muteGlobalOn').replace('{time}', fmtClock(dashGlobalMuteUntil, 60)))+'</button>'
     : '<button type="button" data-fkey="quick-mute" class="quick-mute" onclick="muteGlobal1h(this)">'+esc(t('dash.mute1h'))+'</button>';
   box.__fnHtml = null; box.innerHTML = h;
+  restoreFocus(focusSnap);
 }
 async function muteGlobal1h(btn){
   await withBusy('mute-global', btn, async ()=>{
