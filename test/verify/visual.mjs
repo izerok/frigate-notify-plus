@@ -399,12 +399,12 @@ try {
         const ok = document.getElementById('confirmOkBtn').getBoundingClientRect();
         return { bottom: Math.round(r.bottom), vh: innerHeight,
           lock: document.body.classList.contains('modal-open'),
-          cancelBelowOk: cancel.top > ok.top,
+          cancelAboveOk: cancel.top < ok.top,
           focusCancel: document.activeElement && document.activeElement.id === 'confirmCancelBtn' };
       });
       check('mobile confirm docks to bottom', Math.abs(st.bottom - st.vh) <= 2, JSON.stringify(st));
       check('modal locks background scroll', st.lock, JSON.stringify(st));
-      check('mobile confirm cancel thumb-closest + focused', st.cancelBelowOk && st.focusCancel, JSON.stringify(st));
+      check('mobile confirm cancel above danger + focused (r11)', st.cancelAboveOk && st.focusCancel, JSON.stringify(st));
       await page.mouse.click(195, 120); // backdrop above the sheet
       await page.waitForTimeout(400);
       const after = await page.evaluate(async () => ({
