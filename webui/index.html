@@ -2331,6 +2331,25 @@ a.sb-item{text-decoration:none}
 #bottomBar a .icon{width:19px;height:19px}
 #bottomBar a.active{color:var(--fn-accent);font-weight:600;background:var(--fn-accent-soft-2)}
 a.sb-item{box-sizing:border-box}
+/* R5 fix: switch rows. The switch button also carried the legacy
+   .ctrl-toggle text-pill class, whose .ctrl-row rule (width/flex 76px,
+   order 99) + min-height 32 + ::before dot overrode .qswitch (44x25,
+   knob left 3->22): ON knob centre sat at 41% of a 76px track (47% on
+   mobile) with 35px empty track right of the knob, so on/off read as
+   ambiguous. Class removed in switchRowHtml; rules below restore the
+   focus ring it provided, pin row actions to the name line instead of
+   the vertical centre of a 4-line label block, and give the mobile
+   knob full travel. */
+.qswitch:focus-visible{outline:2px solid var(--fn-focus);outline-offset:2px}
+.ctrl-row{align-items:flex-start}
+.ctrl-row>.row-menu,.ctrl-row>.scene-activate{margin-top:-6px}
+@media (max-width:720px){
+  .ctrl-row{align-items:start}
+  .qswitch,.ctrl-row .qswitch{width:56px;height:44px}
+  .qswitch::after{top:8px;left:4px;width:28px;height:28px}
+  .qswitch.on::after{left:24px}
+  .ctrl-row>.row-menu,.ctrl-row>.scene-activate{margin-top:0}
+}
 </style>
 </head>
 <body>
@@ -5207,9 +5226,9 @@ function switchRowHtml(sw, compact){
     + '<div class="ctrl-sub">'+esc(ctrlLastCmd(sw))+'</div>'
     + (!compact && sw.schedules && sw.schedules.length ? '<div class="ctrl-sub">'+esc(schedSummary(sw))+'</div>' : '')
     + hkSyncHtml(sw, compact)+'</div>'
-    + '<button type="button" data-fkey="csw:'+esc(sw.slug)+'" role="switch" aria-checked="'+on+'" aria-label="'+esc(sw.name)+'" class="qswitch ctrl-toggle '+(on?'on':'off')+(isBusy('toggle:'+sw.slug)?' is-busy':'')+'" '+(isBusy('toggle:'+sw.slug)?'disabled aria-busy="true" ':'')+'onclick="ctrlToggle(\''+esc(sw.slug)+'\','+(!on)+',this)"></button>';
+    + '<button type="button" data-fkey="csw:'+esc(sw.slug)+'" role="switch" aria-checked="'+on+'" aria-label="'+esc(sw.name)+'" class="qswitch '+(on?'on':'off')+(isBusy('toggle:'+sw.slug)?' is-busy':'')+'" '+(isBusy('toggle:'+sw.slug)?'disabled aria-busy="true" ':'')+'onclick="ctrlToggle(\''+esc(sw.slug)+'\','+(!on)+',this)"></button>';
   if(!compact){
-    h += '<details class="row-menu"><summary class="btn ghost" aria-label="'+esc(t('ui.moreActions'))+'" title="'+esc(t('ui.moreActions'))+'">…</summary><div class="row-menu-items">';
+    h += '<details class="row-menu"><summary class="btn ghost" aria-label="'+esc(t('ui.moreActions'))+'">…</summary><div class="row-menu-items">';
     if(sw.type==='custom') h += '<button type="button" class="btn ghost" onclick="ctrlRename(\''+esc(sw.slug)+'\')">'+t('ctrl.renameBtn')+'</button>';
     h += '<button type="button" class="btn ghost" onclick="ctrlSchedToggle(\''+esc(sw.slug)+'\')">'+t('ctrl.schedBtn')+'</button>';
     h += '<button type="button" class="btn ghost" onclick="ctrlHkHideToggle(\''+esc(sw.slug)+'\')">'+(sw.homekit_hidden?t('ctrl.hkShowBtn'):t('ctrl.hkHideBtn'))+'</button>';
@@ -5784,7 +5803,7 @@ function sceneRowHtml(sc){
     + (sc.active
         ? '<button type="button" class="btn scene-activate" disabled aria-pressed="true">'+t('ctrl.sceneActive')+'</button>'
         : '<button type="button" class="btn scene-activate'+(isBusy('scene:'+sc.slug)?' is-busy':'')+'" '+(isBusy('scene:'+sc.slug)?'disabled aria-busy="true" ':'')+'onclick="ctrlSceneActivate(\''+esc(sc.slug)+'\',this)">'+t('ctrl.sceneActivate')+'</button>')
-    + '<details class="row-menu"><summary class="btn ghost" aria-label="'+esc(t('ui.moreActions'))+'" title="'+esc(t('ui.moreActions'))+'">…</summary><div class="row-menu-items">'
+    + '<details class="row-menu"><summary class="btn ghost" aria-label="'+esc(t('ui.moreActions'))+'">…</summary><div class="row-menu-items">'
     + '<button type="button" class="btn ghost" onclick="ctrlSceneEdit(\''+esc(sc.slug)+'\')">'+t('ctrl.sceneEditBtn')+'</button>'
     + '<button type="button" class="btn ghost" onclick="ctrlSceneHkHideToggle(\''+esc(sc.slug)+'\')">'+(sc.homekit_hidden?t('ctrl.hkShowBtn'):t('ctrl.hkHideBtn'))+'</button>'
     + '<button type="button" class="btn danger" onclick="ctrlSceneDelete(\''+esc(sc.slug)+'\')">'+t('ctrl.deleteBtn')+'</button>'
@@ -10582,7 +10601,7 @@ async function loadSystem(){
           esc(trig.indexOf('sys.trigger.')===0 ? b.trigger : trig) + '</td><td>' + fmtBytes(b.size) + '</td><td class="muted" title="' + esc((b.files||[]).join(', ')) + '">' +
           esc(t('sys.filesN').replace('{n}', (b.files||[]).length)) + (b.redacted ? ' <span class="pill warn">' + esc(t('sys.redactedBadge')) + '</span>' : '') + '</td><td><span class="row" style="gap:6px;flex-wrap:nowrap;align-items:center">' +
           '<button type="button" class="btn small" onclick="rehearseBackup(\'' + esc(b.name) + '\')">' + esc(t('sys.rehearseBtn')) + '</button>' +
-          '<details class="prof-menu"><summary class="btn small" aria-label="' + esc(t('ui.moreActions')) + '" title="' + esc(t('ui.moreActions')) + '">⋯</summary><div class="prof-menu-items">' +
+          '<details class="prof-menu"><summary class="btn small" aria-label="' + esc(t('ui.moreActions')) + '">⋯</summary><div class="prof-menu-items">' +
           '<a class="btn small" href="/api/v1/backups/download?name=' + encodeURIComponent(b.name) + '">' + esc(t('sys.downloadBtn')) + '</a>' +
           '<a class="btn small" href="/api/v1/backups/download?name=' + encodeURIComponent(b.name) + '&redacted=1">' + esc(t('sys.redactedDownloadBtn')) + '</a>' +
           '<button type="button" class="btn small danger" onclick="deleteBackup(\'' + esc(b.name) + '\', this)">' + esc(t('sys.deleteBtn')) + '</button>' +
