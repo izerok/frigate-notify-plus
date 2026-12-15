@@ -73,6 +73,11 @@ jobs:
           cd "$GITHUB_WORKSPACE"
           NODE_PATH=/tmp/fn-verify-node/node_modules FN_UI_URL=http://127.0.0.1:8000/ node test/verify/visual.mjs
 
+      - name: Interaction phase (CLS budget, PTR, focus, guards)
+        run: |
+          cd "$GITHUB_WORKSPACE"
+          NODE_PATH=/tmp/fn-verify-node/node_modules FN_UI_URL=http://127.0.0.1:8000/ node test/verify/interaction.mjs
+
       - name: Template persistence across restart
         run: |
           docker restart fn-verify

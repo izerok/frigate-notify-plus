@@ -159,7 +159,7 @@ try {
       check('search 摄像头 hits', st.cam.length > 0, JSON.stringify(st.cam));
       check('search 误报 hits', st.fa.length > 0, JSON.stringify(st.fa));
       check('search 密码 deduped', new Set(st.pw).size === st.pw.length, JSON.stringify(st.pw));
-      check('search 冷却 hits reminder rules', st.cool.some(x => x.includes('提醒规则')), JSON.stringify(st.cool));
+      check('search 冷却 first 发送规则, no proxy noise', (st.cool[0] || '').includes('发送规则') && !st.cool.some(x => x.includes('出站代理')), JSON.stringify(st.cool));
     });
     await page.goto(base + '#/channels', { waitUntil: 'load' });
     await page.waitForTimeout(1600);
