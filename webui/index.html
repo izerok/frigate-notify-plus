@@ -1792,7 +1792,8 @@ input[type=search] { padding-left:12px; }
 #ctrlSensorList[aria-busy="true"]{min-height:215px}
 #ctrlHkCard[aria-busy="true"]{min-height:411px}
 #ctrlMqttBar[aria-busy="true"]{min-height:215px}
-#sysBackupList[aria-busy="true"]{min-height:300px}
+#sysBackupList{max-height:480px;overflow-y:auto}
+#sysBackupList[aria-busy="true"]{min-height:480px}
 #sysBackupDesc{min-height:36px}
 #sysAuthBox[aria-busy="true"]{min-height:196px}
 #sysVersionBox[aria-busy="true"]{min-height:150px}
@@ -1812,7 +1813,8 @@ input[type=search] { padding-left:12px; }
 #ctrlHkCard[aria-busy="true"]{min-height:600px}
 #ctrlMqttBar[aria-busy="true"]{min-height:446px}
 #sysBackupList[aria-busy="true"]{min-height:520px}
-#dashNeeds.needs-pending{min-height:236px}
+#dashNeedsBody{max-height:200px;overflow-y:auto}
+#dashNeeds.needs-pending{min-height:268px}
 #page-config .page-head{min-height:133px}
 .dash-stats .skel-card{min-height:104px}
 }
