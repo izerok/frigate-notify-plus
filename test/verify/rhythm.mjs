@@ -59,7 +59,7 @@ try {
       await page.goto(URL_.replace(/\/?$/,'/') + '#/controls', { waitUntil: 'load' });
       await page.waitForTimeout(1400);
       await probe('toggle column', async () => {
-        const xs = await page.evaluate(() => [...document.querySelectorAll('.ctrl-row .ctrl-toggle')].filter(e=>e.offsetParent).map(e=>Math.round(e.getBoundingClientRect().x)));
+        const xs = await page.evaluate(() => [...document.querySelectorAll('.ctrl-row .qswitch')].filter(e=>e.offsetParent).map(e=>Math.round(e.getBoundingClientRect().x)));
         check('toggle column aligned', xs.length < 2 || Math.max(...xs)-Math.min(...xs) <= 2, JSON.stringify(xs));
       });
       await page.goto(URL_.replace(/\/?$/,'/') + '#/system', { waitUntil: 'load' });

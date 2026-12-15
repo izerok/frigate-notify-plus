@@ -189,6 +189,32 @@ try {
       check('row secondary actions in menu', st.menus > 0, JSON.stringify(st));
       check('active scene not primary', st.activePrimary === 0, JSON.stringify(st));
     });
+
+    // R5 regression: switch geometry. The switch button once also carried
+    // the legacy .ctrl-toggle text-pill class (76px track, knob centre at
+    // 41% when ON / 47% mobile) so on/off was unreadable, row actions sat
+    // at the label block's vertical centre, and the overflow summary's
+    // native title tooltip floated detached. Pin the geometry.
+    await probe('switch geometry desktop', async () => {
+      const st = await page.evaluate(() => [...document.querySelectorAll('#ctrlSwitchList .ctrl-row')].map(row => {
+        const sw = row.querySelector('.qswitch'), name = row.querySelector('.ctrl-name');
+        const menu = row.querySelector('.row-menu > summary');
+        if (!sw) return null;
+        const r = sw.getBoundingClientRect(), nr = name.getBoundingClientRect();
+        const knob = getComputedStyle(sw, '::after');
+        const kl = parseFloat(knob.left), kw = parseFloat(knob.width);
+        return { on: sw.classList.contains('on'), w: r.width, h: r.height,
+          knobPct: 100 * (kl + kw / 2) / r.width, emptyRight: r.width - kl - kw,
+          alignDelta: (r.y + r.height / 2) - (nr.y + nr.height / 2),
+          menuTitle: menu ? menu.getAttribute('title') : 'missing',
+          menuAria: menu ? !!menu.getAttribute('aria-label') : false };
+      }).filter(Boolean));
+      check('switch geometry rows present', st.length > 0, JSON.stringify(st));
+      check('switch track desktop <=48x28', st.every(x => x.w <= 48 && x.h <= 28), JSON.stringify(st));
+      check('switch knob state readable desktop', st.every(x => x.on ? (x.knobPct >= 65 && x.emptyRight <= 6) : x.knobPct <= 35), JSON.stringify(st));
+      check('switch aligned to name line desktop', st.every(x => Math.abs(x.alignDelta) <= 8), JSON.stringify(st));
+      check('overflow summary no native title tooltip', st.every(x => x.menuTitle === null && x.menuAria), JSON.stringify(st));
+    });
     await ctx.close();
   }
 
@@ -210,6 +236,21 @@ try {
       });
       check(`mobile ctrl-sub not vertical ${lang}`, st.minW === -1 || st.minW >= 120, JSON.stringify(st));
       check(`mobile controls no h-overflow ${lang}`, st.overflowX <= 0, JSON.stringify(st));
+    });
+
+    await probe(`mobile switch geometry ${lang}`, async () => {
+      const st = await page.evaluate(() => [...document.querySelectorAll('#ctrlSwitchList .qswitch')].map(sw => {
+        const r = sw.getBoundingClientRect();
+        const knob = getComputedStyle(sw, '::after');
+        const kl = parseFloat(knob.left), kw = parseFloat(knob.width);
+        const menu = sw.closest('.ctrl-row')?.querySelector('.row-menu > summary');
+        return { on: sw.classList.contains('on'), w: r.width, h: r.height,
+          knobPct: 100 * (kl + kw / 2) / r.width, emptyRight: r.width - kl - kw,
+          menuTitle: menu ? menu.getAttribute('title') : 'missing' };
+      }));
+      check(`mobile switch track <=60x44 ${lang}`, st.length > 0 && st.every(x => x.w <= 60 && x.h <= 44), JSON.stringify(st));
+      check(`mobile switch knob state readable ${lang}`, st.every(x => x.on ? (x.knobPct >= 65 && x.emptyRight <= 6) : x.knobPct <= 35), JSON.stringify(st));
+      check(`mobile overflow summary no title tooltip ${lang}`, st.every(x => x.menuTitle === null), JSON.stringify(st));
     });
     await page.goto(base + '#/policy/genai', { waitUntil: 'load' });
     await page.waitForTimeout(1600);
