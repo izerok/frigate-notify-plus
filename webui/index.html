@@ -5520,6 +5520,14 @@ function histTitleText(h){
   }
   return raw;
 }
+// Ledger body text: a summary that merely repeats the (localised)
+// title — signal entries store title as body — is dropped instead of
+// showing the stored-language copy under the localised title.
+function histBodyText(h){
+  const body = h.genai_summary || '';
+  if(body && body === (h.genai_title || '') && histTitleText(h) !== body) return '';
+  return body;
+}
 function ctrlTypeTag(sw){
   if(sw.type==='global') return t('ctrl.typeGlobal');
   if(sw.type==='camera') return t('ctrl.typeCamera');
@@ -7493,7 +7501,7 @@ function copyTopic(btn){
 function copyHistoryText(src, i){
   const h = (src==='page' ? histEntries : lastHistory)[i];
   if(!h) return;
-  const text = [histTitleText(h) || '', h.genai_summary || histDetailText(h) || ''].filter(Boolean).join('\n');
+  const text = [histTitleText(h) || '', histBodyText(h) || histDetailText(h) || ''].filter(Boolean).join('\n');
   const done = ()=>toast(t('hist.copied'));
   if(navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done).catch(()=>toast(t('common.copyFailed')));
   else toast(t('common.copyUnsupported'));
@@ -7529,7 +7537,7 @@ function historyGroupsHtml(picked, src, prevDay){
       + g.rows.map(({h,i})=>{
         const r = histResultOf(h);
         const title = histTitleText(h) || t('hist.fallbackTitle');
-        const body = h.genai_summary || h.description || (h.reason_code ? '' : histDetailText(h));
+        const body = histBodyText(h) || h.description || (h.reason_code ? '' : histDetailText(h));
         const chips = [];
         if(h.camera) chips.push('<span class="meta-chip"><svg class="icon" aria-hidden="true" style="width:11px;height:11px"><use href="#i-camera"></use></svg>'+esc(cameraLabel(h.camera))+'</span>');
         (h.labels||[]).forEach(l=>chips.push('<span class="meta-chip">'+esc(l)+'</span>'));
@@ -7657,7 +7665,7 @@ function renderHistoryList(){  const box = document.getElementById('historyBox')
         const decisionLabel = t('hist.'+decision) === 'hist.'+decision ? r.label : t('hist.'+decision);
         const cls = decision==='partial' ? 'partial' : (decision==='held' ? 'held' : r.cls);
         const title = histTitleText(h) || t('hist.fallbackTitle');
-        const body = h.genai_summary || (h.genai_title ? (h.description||'') : histDetailText(h));
+        const body = histBodyText(h) || (h.genai_title ? (h.description||'') : histDetailText(h));
         const meta = [cameraLabel(h.camera)].concat(h.labels||[]).concat((h.providers||[]).map(providerLabel)).filter(Boolean).join(' · ');
         const fb = (h.review_id && (decision==='sent' || decision==='partial'))
           ? '<div class="recent-fb"><button type="button" class="btn btn-sm" aria-pressed="'+(h.feedback==='useful')+'" onclick="markFeedback(\'dash\','+i+',\'useful\')">'+t('fb.markUseful')+'</button>'
