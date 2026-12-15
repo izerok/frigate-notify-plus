@@ -68,3 +68,17 @@ func TestDiagnosticsBundleRedacts(t *testing.T) {
 		t.Errorf("bundle lost non-secret config:\n%s", bundle)
 	}
 }
+
+func TestDiagnosticsBundle2Sections(t *testing.T) {
+	bundle := diagnosticBundle()
+	for _, want := range []string{
+		"version: " + config.Internal.AppVersion,
+		"timezone:", "config_version:", "frigate_api:", "frigate_mqtt:",
+		"--- channels (this run) ---",
+		"--- recent failed deliveries (newest first, max 20) ---",
+	} {
+		if !strings.Contains(bundle, want) {
+			t.Errorf("bundle missing %q:\n%s", want, bundle)
+		}
+	}
+}

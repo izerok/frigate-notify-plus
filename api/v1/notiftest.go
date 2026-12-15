@@ -17,7 +17,45 @@ import (
 type NotifTestOutput struct {
 	Body struct {
 		Message string `json:"message"`
+		// TestID identifies this exact test dispatch; poll
+		// GET /notif_test?id=<test_id> for its per-channel outcome
+		// instead of inferring from cumulative counters.
+		TestID string `json:"test_id"`
 	}
+}
+
+type NotifTestStatusInput struct {
+	ID string `query:"id" doc:"Test ID returned by POST /notif_test"`
+}
+
+type NotifTestStatusOutput struct {
+	Body struct {
+		TestID     string                         `json:"test_id"`
+		Done       bool                           `json:"done"`
+		Decision   string                         `json:"decision,omitempty"`
+		Reason     string                         `json:"reason,omitempty"`
+		EntryID    string                         `json:"entry_id,omitempty"`
+		Deliveries []notifier.TestDeliveryOutcome `json:"deliveries,omitempty"`
+	}
+}
+
+// GetNotifTestStatus returns the recorded outcome of one test dispatch.
+func GetNotifTestStatus(ctx context.Context, input *NotifTestStatusInput) (*NotifTestStatusOutput, error) {
+	if input.ID == "" {
+		return nil, huma.Error422UnprocessableEntity("id is required")
+	}
+	o, ok := notifier.GetTestOutcome(input.ID)
+	if !ok {
+		return nil, huma.Error404NotFound("unknown or expired test id")
+	}
+	resp := &NotifTestStatusOutput{}
+	resp.Body.TestID = o.ID
+	resp.Body.Done = o.Done
+	resp.Body.Decision = o.Decision
+	resp.Body.Reason = o.Reason
+	resp.Body.EntryID = o.EntryID
+	resp.Body.Deliveries = o.Deliveries
+	return resp, nil
 }
 
 // NotifTestInput accepts an optional target. With no target the test goes to
@@ -56,38 +94,28 @@ func PostNotifTest(ctx context.Context, input *NotifTestInput) (*NotifTestOutput
 		}
 	}
 
+	// Fetch the most recent event synchronously: when Frigate is
+	// unreachable or has no events the test cannot be sent at all, and
+	// that must be said now — the old fire-and-forget goroutine let the
+	// console misdiagnose a connection problem as "a filter blocked it"
+	// after a 15s counter poll.
+	url := config.ConfigData.Frigate.Server + "/api/events?include_thumbnails=0&limit=1"
+	response, err := util.HTTPGet(url, config.ConfigData.Frigate.Insecure, "", config.ConfigData.Frigate.Headers...)
+	if err != nil {
+		log.Error().Err(err).Msgf("Cannot get event from %s", url)
+		return nil, huma.Error502BadGateway("cannot reach Frigate to fetch a test event: " + err.Error())
+	}
+	var events []models.Event
+	if err := json.Unmarshal(response, &events); err != nil || len(events) == 0 {
+		return nil, huma.Error502BadGateway("Frigate returned no events to test with yet; trigger an event first, then test again")
+	}
+
+	testID := notifier.RegisterTestOutcome()
+	go notifier.SendTestAlertTracked(events, input.Provider, index, testID)
+
 	resp := &NotifTestOutput{}
 	resp.Body.Message = "ok"
-
-	go func() {
-		log.Info().Msg("Received request to test notifications")
-
-		// Query frigate API for most recent event
-		var events []models.Event
-		uri := "/api/events"
-		params := "?include_thumbnails=0&limit=1"
-		url := config.ConfigData.Frigate.Server + uri + params
-
-		response, err := util.HTTPGet(url, config.ConfigData.Frigate.Insecure, "", config.ConfigData.Frigate.Headers...)
-		if err != nil {
-			log.Error().
-				Err(err).
-				Msgf("Cannot get event from %s", url)
-			return
-		}
-		json.Unmarshal([]byte(response), &events)
-
-		// Send test notification (targeted or global)
-		if input.Provider != "" {
-			if index != nil {
-				notifier.SendTestAlertTo(events, input.Provider, *index)
-			} else {
-				notifier.SendTestAlertToProvider(events, input.Provider)
-			}
-		} else {
-			notifier.SendTestAlert(events)
-		}
-	}()
+	resp.Body.TestID = testID
 
 	log.Trace().
 		Str("uri", V1_PREFIX+"/notif_test").

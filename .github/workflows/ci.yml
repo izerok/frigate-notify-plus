@@ -29,6 +29,9 @@ jobs:
             exit 1
           fi
 
+      - name: Version literal format
+        run: bash scripts/check-version.sh
+
       # The goolm tag (Matrix support) needs cgo; ubuntu-latest ships gcc.
       - name: Build
         run: go build -tags goolm ./...

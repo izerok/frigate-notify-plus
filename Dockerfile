@@ -11,8 +11,16 @@ RUN go mod download
 
 COPY . /app/
 
+# Release builds pass --build-arg VERSION=vX.Y.Z (the tag); the binary
+# then reports exactly that version. Plain builds keep the fallback
+# literal in config/internal.go (gated by scripts/check-version.sh).
+ARG VERSION=""
 # Tag goolm & ldflags required for matrix support
-RUN go build -tags "goolm" -a -ldflags '-linkmode external -extldflags "-static"' -o /frigate-notify-plus .
+RUN if [ -n "$VERSION" ]; then \
+      go build -tags "goolm" -a -ldflags "-linkmode external -extldflags \"-static\" -X github.com/izerok/frigate-notify-plus/config.Version=$VERSION" -o /frigate-notify-plus .; \
+    else \
+      go build -tags "goolm" -a -ldflags '-linkmode external -extldflags "-static"' -o /frigate-notify-plus .; \
+    fi
 
 FROM alpine:3.24
 

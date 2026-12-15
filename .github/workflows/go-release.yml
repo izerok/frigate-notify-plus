@@ -17,6 +17,9 @@ jobs:
         with:
           fetch-depth: 0
       -
+        name: Version gate (tag must match config.Version fallback)
+        run: bash scripts/check-version.sh "${{ github.ref_name }}"
+      -
         name: Install gcc-aarch64-linux-gnu
         run: sudo apt install -y gcc-aarch64-linux-gnu
       -

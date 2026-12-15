@@ -88,6 +88,14 @@ func PutConfig(ctx context.Context, input *PutConfigInput) (*PutConfigOutput, er
 
 	newConfig := input.Body.Config
 
+	// Anti-spam defaults for a brand-new install whose first channel
+	// arrives outside the wizard (quick add, presets, YAML import):
+	// the wizard already writes cooldown 60s, every other path used
+	// to land on cooldown 0 / hourly cap unlimited / disconnect
+	// alerts off. Only the 0 -> >=1 channel transition is touched;
+	// existing installs are never migrated and explicit values win.
+	applyFirstChannelDefaults(&config.ConfigData, &newConfig)
+
 	// Fast conflict check before validation: editing a stale copy is
 	// the headline problem, field errors on it would mislead. The
 	// authoritative check runs again under the reload lock.
@@ -223,4 +231,44 @@ func reloadCfgChecked(newconfig config.Config, skipSave bool, skipBackup bool, b
 	}
 	log.Info().Msg("Config reload completed")
 	return nil
+}
+
+// channelProfileCount counts configured provider profiles (enabled or
+// not): a profile that exists means the install already made choices.
+func channelProfileCount(a models.Alerts) int {
+	return len(a.AppriseAPI) + len(a.Bark) + len(a.Discord) + len(a.Gotify) +
+		len(a.Matrix) + len(a.Mattermost) + len(a.Ntfy) + len(a.Pushover) +
+		len(a.Signal) + len(a.SMTP) + len(a.Telegram) + len(a.Webhook)
+}
+
+// applyFirstChannelDefaults writes the anti-spam starter values when a
+// config with no channels gains its first one: 60s global cooldown, at
+// most 30 alerts per rolling hour, disconnect alerts on (5 minutes),
+// and no GenAI idle summary (a third ring minutes after the event).
+// Fields the user already set explicitly are left alone; a config that
+// already has channels is returned untouched (zero migration).
+func applyFirstChannelDefaults(oldCfg, newCfg *config.Config) {
+	if channelProfileCount(oldCfg.Alerts) > 0 || channelProfileCount(newCfg.Alerts) == 0 {
+		return
+	}
+	gen := &newCfg.Alerts.General
+	if gen.Cooldown == 0 {
+		gen.Cooldown = 60
+	}
+	if gen.MaxNotificationsPerHour == 0 {
+		gen.MaxNotificationsPerHour = 30
+	}
+	if gen.DisconnectAlerts.Enabled == nil {
+		gen.DisconnectAlerts.Enabled = models.BoolPtr(true)
+	}
+	if gen.DisconnectAlerts.ThresholdMinutes == nil {
+		gen.DisconnectAlerts.ThresholdMinutes = models.IntPtr(5)
+	}
+	// Validate() fills an unset summary_idle_time with the factory 300;
+	// on a brand-new install that 300 is the factory value, not a user
+	// choice, so the idle summary starts off. An explicit other value
+	// (including 0) is respected.
+	if gen.GenAI.SummaryIdleTime == nil || *gen.GenAI.SummaryIdleTime == 300 {
+		gen.GenAI.SummaryIdleTime = models.IntPtr(0)
+	}
 }
