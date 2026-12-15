@@ -18,6 +18,7 @@
 
 | 问题 | 解法 |
 | --- | --- |
+| 总览答不了「现在到底行不行」、不知道它吵了你多少次、渠道差异靠试错、测试失败只有原始报错 | v0.14.0 社区学习落地轮：总览首屏四问条（连接/现在/最近投递/要你处理，每格直达修复面）+ 近 24 小时打扰卡（真实账本：已发送/被拦下/失败+最吵相机，一键看它的通知或调冷却）；渠道页 12 渠道能力矩阵（快照图/按钮/静默优先级/原地更新，降级明说）+ 同屏信任说明（密钥只存本地、打码、日志脱敏、无遥测）；所有测试失败走「发生了什么/什么还安全/下一步点哪」三段式+去修改直达；暂停时账本空状态明说未发送是预期。零新配置键 |
 | 通知只有「有人」和截图 | GenAI 标题/摘要/威胁等级进通知，Telegram 同消息演进图→文→片段 |
 | 同一事件发两条 | 「GenAI 生成后发送」：扣住等 GenAI，只发一条，超时兜底不丢通知 |
 | 刷屏没处静默 | Telegram 内联按钮：静默 1 小时 / 到明早 / 全部静默，可恢复 |
@@ -55,8 +56,8 @@
 docker run -d --name frigate-notify-plus --network host \
   -v /srv/frigate-notify-plus:/data \
   -e TZ=Asia/Shanghai \
-  ghcr.io/izerok/frigate-notify-plus:v0.13.0
-# Docker Hub: zerozzcc/frigate-notify-plus:v0.13.0
+  ghcr.io/izerok/frigate-notify-plus:v0.14.0
+# Docker Hub: zerozzcc/frigate-notify-plus:v0.14.0
 ```
 
 打开 `http://<主机>:8000` 跟首次引导走四步（连 Frigate、选事件来源、配第一个渠道、发测试；完成页可选提醒节奏并提示设控制台密码）。全部状态在挂载的 `/data` 里，升级换镜像 tag 即可。Compose 与离线 tar 包见[安装文档](docs/install.md)。
@@ -64,7 +65,7 @@ docker run -d --name frigate-notify-plus --network host \
 > [!WARNING]
 > 控制台默认无密码、仅限局域网（可选密码可开启）。不要把 8000 端口暴露到公网。
 
-## 控制台地图（v0.13.0）
+## 控制台地图（v0.14.0）
 
 - **监控** — 总览（四数条、需要处理、最近通知、快捷控制）· 投递账本 · 反馈与噪音
 - **控制** — 开关与场景（场景、开关列表、定时静默、移动传感器）
