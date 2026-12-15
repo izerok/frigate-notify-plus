@@ -89,7 +89,7 @@ try {
   await probe('stat card deep-link + clear filters', async () => {
     const cards = await page.locator('button.dash-stat').count();
     check('stat cards are buttons', cards === 4, String(cards));
-    await page.locator('button.dash-stat').nth(1).click();
+    await page.locator('button.dash-stat').nth(3).click(); // r10 KPI row: rate/channels/last/top-held-reason
     await page.waitForTimeout(1400);
     let st = await page.evaluate(() => ({
       page: document.querySelector('section.page.active').id,

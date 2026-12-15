@@ -18,6 +18,7 @@ English | [简体中文](README.zh-CN.md)
 
 | Problem | Solution |
 | --- | --- |
+| It says "system OK" while deliveries fail, the binary reports the wrong version, non-wizard installs flood, tests can fake success | v0.15.0 honesty round: today's failures count as needs-attention and every overview number shares one time window (no fact told twice); the version is a single source of truth injected from the release tag with a CI gate, after v0.14.0 reported v0.13.0; a first channel added by quick add, preset or YAML import gets the wizard's anti-spam starter values (60s cooldown, 30/hour cap, disconnect alerts on, no GenAI idle summary — existing installs untouched); test sends report their own per-channel outcome by test id (partial failures name the channels, Frigate unreachable fails explicitly); the diagnostic bundle carries channel states, last errors and recent failed deliveries, one tap from every error surface; the capability matrix is reachable by anchor chip, search （能力/snapshot/update-in-place) and a wizard capability line; mobile policy leads with real settings, Ask folds its filters. Zero new config keys |
 | Overview never answers "am I OK right now", no idea how much it buzzed you, channel differences learned by trial and error, test failures are raw provider errors | v0.14.0 community-learning round: the overview opens with a four-question strip (connection / right now / last delivery / needs you, each drilling to its fix) and a last-24-hours disturbance card from the real ledger (sent / held back / failed + the noisiest camera, one tap to its alerts or cooldown tuning); the channels page shows a capability matrix for all 12 channels (snapshot / buttons / silent-priority / update-in-place, degradations spelled out) with the trust line beside it (keys stay local, masked, redacted in logs, no telemetry); every test failure follows what happened / what is still safe / next step with a go-fix action; the paused ledger empty state says unsent is expected. Zero new config keys |
 | Notifications are just “person” + snapshot | GenAI title/summary/threat level in the alert; Telegram evolves one message snapshot → text → clip |
 | Two pushes per event | “Send after GenAI” holds the alert and sends once, with a timeout fallback |
@@ -56,8 +57,8 @@ You need Frigate 0.18.x reachable on your LAN and Docker. GenAI features need a 
 docker run -d --name frigate-notify-plus --network host \
   -v /srv/frigate-notify-plus:/data \
   -e TZ=Asia/Shanghai \
-  ghcr.io/izerok/frigate-notify-plus:v0.14.0
-# Docker Hub: zerozzcc/frigate-notify-plus:v0.14.0
+  ghcr.io/izerok/frigate-notify-plus:v0.15.0
+# Docker Hub: zerozzcc/frigate-notify-plus:v0.15.0
 ```
 
 Open `http://<host>:8000` and follow the four-step first-run guide (Frigate address, event source, first channel, test; the completion step offers a reminder pace and a console-password prompt). `--network host` lets the container reach Frigate/MQTT on your LAN and serve the console (8000), HomeKit (51826) and mDNS directly. All state lives in the mounted `/data`; upgrading is an image-tag swap. Compose and offline tarball: see the [install docs](docs/install.md).
@@ -65,7 +66,7 @@ Open `http://<host>:8000` and follow the four-step first-run guide (Frigate addr
 > [!WARNING]
 > The console has no password by default and is LAN-only (an optional password can be enabled). Do not expose port 8000 to the internet.
 
-## Console map (v0.14.0)
+## Console map (v0.15.0)
 
 - **Monitor** — Overview (stat strip, Needs attention, recent alerts, quick controls) · Delivery ledger · Feedback & noise
 - **Control** — Switches & scenes (scenes, switch list, timed mute, motion sensors)
