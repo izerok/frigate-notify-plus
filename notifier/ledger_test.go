@@ -276,4 +276,10 @@ func TestLedgerSummaryCounts(t *testing.T) {
 	if sum.ByReason[ReasonCooldown] != 3 || len(sum.TopReasons) == 0 || sum.TopReasons[0].Reason != ReasonCooldown {
 		t.Errorf("by_reason = %v top = %v", sum.ByReason, sum.TopReasons)
 	}
+	// Disturbance view: only the sent entry counts per camera, the four
+	// suppressed ones do not (by_camera counts every decision).
+	cam := ev.Camera
+	if sum.ByCameraSent[cam] != 1 || sum.ByCamera[cam] != 5 {
+		t.Errorf("by_camera_sent = %v by_camera = %v, want sent 1 of 5 for %q", sum.ByCameraSent, sum.ByCamera, cam)
+	}
 }
