@@ -6098,8 +6098,9 @@ function muteReasonLabel(r){
 }
 function muteReasonOptionsHtml(){
   return '<option value="">' + esc(t('mute.reasonNone')) + '</option>'
-    + ['maintenance','guests','sleep','other'].map(r =>
-      '<option value="' + r + '">' + esc(t('mute.reason' + r[0].toUpperCase() + r.slice(1))) + '</option>').join('');
+    + [['maintenance','mute.reasonMaintenance'],['guests','mute.reasonGuests'],
+       ['sleep','mute.reasonSleep'],['other','mute.reasonOther']].map(r =>
+      '<option value="' + r[0] + '">' + esc(t(r[1])) + '</option>').join('');
 }
 // R13 B1: every quiet-state change re-renders every surface that states
 // it (quick controls, three questions, KPI strip, needs, topbar pill,
