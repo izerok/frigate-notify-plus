@@ -1288,9 +1288,9 @@ pre.tpl-prev { margin:0; padding:0; background: transparent; border: 0; white-sp
 .toast-item.kind-warn { border-left-color: var(--fn-warn); } .toast-item.kind-warn .toast-icon { color: var(--fn-warn); }
 .toast-item.kind-info .toast-icon { color: var(--fn-info); }
 .toast-item .toast-msg { min-width: 0; overflow-wrap: anywhere; }
-.toast-item .toast-action { flex: none; border: 0; background: none; padding:4px 4px; font: inherit; font-weight:600; color: var(--fn-accent); cursor: pointer; border-radius:var(--r-ctl); }
+.toast-item .toast-action { flex: none; border: 0; background: none; padding:8px 12px; min-height:40px; font: inherit; font-weight:600; color: var(--fn-accent); cursor: pointer; border-radius:var(--r-ctl); }
 .toast-item .toast-action:hover { background: var(--fn-accent-soft); }
-.toast-item .toast-close { flex: none; border: 0; background: none; padding:2px; color: var(--fn-text-faint); cursor: pointer; border-radius:var(--r-ctl); line-height: 0; }
+.toast-item .toast-close { flex: none; border: 0; background: none; padding:8px; min-width:36px; min-height:36px; color: var(--fn-text-faint); cursor: pointer; border-radius:var(--r-ctl); line-height: 0; }
 .toast-item .toast-close:hover { color: var(--fn-text); background: var(--fn-surface-3); }
 @media (max-width: 720px) { #toast { bottom: calc(74px + env(safe-area-inset-bottom)); } }
 .is-busy { position: relative; pointer-events: none; opacity: .72; }
@@ -1767,9 +1767,48 @@ input[type=search] { padding-left:12px; }
 
 /* ---------- v0.6.0 WS2 accessibility (P1) ---------- */
 .skel{display:grid;gap:8px;padding:4px 0}
+.skel-block{border:1px solid var(--fn-border);border-radius:var(--r-card);background:linear-gradient(90deg,var(--fn-surface-2) 25%,var(--fn-surface-3,var(--fn-border)) 50%,var(--fn-surface-2) 75%);background-size:200% 100%;animation:fn-skel 1.25s ease-in-out infinite}
+/* v0.8.0 CLS budget: while a container is aria-busy it reserves the
+   height its content will occupy (measured populated heights, capped
+   near one viewport), so data arrival does not shove the page. */
+#dashStats[aria-busy="true"]{min-height:135px}
+#dashHistoryBox[aria-busy="true"]{min-height:440px}
+#dashQuickBody[aria-busy="true"]{min-height:319px}
+#historyBox[aria-busy="true"]{min-height:1000px}
+#feedbackBox[aria-busy="true"]{min-height:534px}
+#configBox[aria-busy="true"]{min-height:900px}
+#ctrlSceneList[aria-busy="true"]{min-height:215px}
+#ctrlSwitchList[aria-busy="true"]{min-height:658px}
+#ctrlSensorList[aria-busy="true"]{min-height:215px}
+#ctrlHkCard[aria-busy="true"]{min-height:411px}
+#ctrlMqttBar[aria-busy="true"]{min-height:215px}
+#sysBackupList[aria-busy="true"]{min-height:300px}
+#sysBackupDesc{min-height:36px}
+#sysAuthBox[aria-busy="true"]{min-height:196px}
+#sysVersionBox[aria-busy="true"]{min-height:150px}
+#tplBox[aria-busy="true"]{min-height:480px}
+#dashNeeds.needs-pending{min-height:191px}
+#dashNeeds.needs-pending #dashNeedsBody{min-height:64px}
+@media (max-width:720px){
+#dashStats[aria-busy="true"]{min-height:231px}
+#dashHistoryBox[aria-busy="true"]{min-height:480px}
+#dashQuickBody[aria-busy="true"]{min-height:345px}
+#historyBox[aria-busy="true"]{min-height:1146px}
+#feedbackBox[aria-busy="true"]{min-height:700px}
+#configBox[aria-busy="true"]{min-height:1000px}
+#ctrlSceneList[aria-busy="true"]{min-height:371px}
+#ctrlSwitchList[aria-busy="true"]{min-height:700px}
+#ctrlSensorList[aria-busy="true"]{min-height:319px}
+#ctrlHkCard[aria-busy="true"]{min-height:600px}
+#ctrlMqttBar[aria-busy="true"]{min-height:446px}
+#sysBackupList[aria-busy="true"]{min-height:520px}
+#dashNeeds.needs-pending{min-height:240px}
+#page-config .page-head{min-height:133px}
+.dash-stats .skel-card{min-height:104px}
+}
 .skel-line{height:13px;border-radius:var(--r-ctl);background:linear-gradient(90deg,var(--fn-surface-2) 25%,var(--fn-surface-3,var(--fn-border)) 50%,var(--fn-surface-2) 75%);background-size:200% 100%;animation:fn-skel 1.25s ease-in-out infinite}
 .skel-line.w60{width:60%}.skel-line.w80{width:80%}.skel-line.w40{width:40%}
-.skel-card{min-height:74px;border:1px solid var(--fn-border);border-radius:var(--r-card);background:var(--fn-surface);padding:12px 16px}
+.skel-card{min-height:119px;border:1px solid var(--fn-border);border-radius:var(--r-card);background:var(--fn-surface);padding:12px 16px}
 @keyframes fn-skel{from{background-position:180% 0}to{background-position:-20% 0}}
 [aria-busy="true"] .skel{opacity:.92}
 .visually-hidden{position:absolute!important;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
@@ -1852,7 +1891,7 @@ button.fb-hour:hover .fb-hour-bar{filter:brightness(1.12)}
   .chip-add,.dir-chip,.tpl-chips .chip,.choice{min-height:44px}
   .prof-enable{display:inline-flex;align-items:center;min-height:44px;min-width:44px;justify-content:center}
 }
-@media (prefers-reduced-motion:reduce){.skel-line,.wiz-attention{animation:none}}
+@media (prefers-reduced-motion:reduce){.skel-line,.skel-block,.wiz-attention{animation:none}}
 
 /* ---------- v0.6.0 WS3 rhythm (P2) ---------- */
 :root{--fn-btn-h:36px;--fn-btn-h-sm:30px;--fn-card-pad:20px 22px;--fn-card-pad-sm:16px 18px}
@@ -2054,6 +2093,7 @@ input[type=checkbox]:checked{ background:var(--fn-accent-fill); }
 
 html,body{ overscroll-behavior-y:contain; }
 .app-main{ margin-left:232px; }
+.ptr-indicator.armed{border-color:var(--fn-accent);color:var(--fn-accent);font-weight:700}
 .ptr-indicator{ position:fixed; top:8px; left:50%; transform:translate(-50%,0); z-index:200;
   background:var(--fn-surface); color:var(--fn-text-muted); border:1px solid var(--fn-border);
   border-radius:var(--r-pill); padding:6px 14px; font-size:var(--t-sub); box-shadow:var(--e-hover); }
@@ -2265,7 +2305,7 @@ label:has(>input[type=checkbox])>input[type=checkbox]{ flex:none; }
             <button type="button" class="btn" onclick="loadStatus(false, this)"><svg class="icon" aria-hidden="true"><use href="#i-refresh"></use></svg><span data-i18n="common.refresh">刷新</span></button>
           </div>
         </div>
-        <div class="card dash-needs" id="dashNeeds" hidden>
+        <div class="card dash-needs needs-pending" id="dashNeeds" aria-busy="true">
           <div class="card-head"><h2 data-i18n="dash.needsTitle">需要处理</h2></div>
           <div id="updateBanner"></div>
           <div id="dashNeedsBody"></div>
@@ -2761,6 +2801,15 @@ Object.assign(I18N.en, {"ui.fixChannel": "Fix it", "ui.testSend": "Send test", "
 /* v0.7.0 i18n additions (zh/en parity) */
 Object.assign(I18N.zh, {"ui.pullRefresh": "松开刷新", "ui.refreshing": "正在刷新…", "ui.refreshed": "已更新"});
 Object.assign(I18N.en, {"ui.pullRefresh": "Release to refresh", "ui.refreshing": "Refreshing…", "ui.refreshed": "Updated"});
+/* v0.8.0 W1 i18n additions (zh/en parity) */
+Object.assign(I18N.zh, {"ui.pullDown": "下拉刷新", "ui.refreshFailed": "刷新失败，显示的可能是旧数据",
+  "test.unsavedTitle": "先保存再测试", "test.unsavedBody": "测试发送用的是已保存的配置，这个渠道还有未保存的更改（或尚未保存）。保存后会自动发送测试。",
+  "test.saveAndTest": "保存并测试", "test.disabledFirst": "这个渠道还没启用：先打开卡头开关，再保存并测试。",
+  "test.emptyField": "先填写{field}，再发送测试。", "test.unsavedStatus": "有未保存更改，尚未发送测试"});
+Object.assign(I18N.en, {"ui.pullDown": "Pull to refresh", "ui.refreshFailed": "Refresh failed; you may be seeing stale data",
+  "test.unsavedTitle": "Save before testing", "test.unsavedBody": "Test sends use the saved configuration, and this channel has unsaved changes (or is not saved yet). The test will send automatically after saving.",
+  "test.saveAndTest": "Save & test", "test.disabledFirst": "This channel is not enabled yet: turn on the switch in the card header, then save and test.",
+  "test.emptyField": "Fill in {field} before sending a test.", "test.unsavedStatus": "Unsaved changes; no test sent yet"});
 function t(k){ const d = I18N[LANG]; if(d && d[k] !== undefined) return d[k]; const z = I18N.zh; return (z && z[k] !== undefined) ? z[k] : k; }
 function secLabel(s){ return (s && s.labelKey) ? t(s.labelKey) : t('nav.config'); }
 function applyStaticI18n(){
@@ -3294,6 +3343,15 @@ function fmtTime(iso, fallback){
   const p = n => String(n).padStart(2, '0');
   return p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
 }
+// Local wall-clock HH:MM for an ISO instant; falls back to now+minutes
+// so a mute toast never shows a blank or a raw UTC string (F1).
+function fmtClock(iso, fallbackMinutes){
+  let d = iso ? new Date(iso) : null;
+  if(!d || isNaN(d.getTime()) || d.getFullYear() < 1970)
+    d = new Date(Date.now() + (fallbackMinutes || 60) * 60000);
+  const p = n => String(n).padStart(2, '0');
+  return p(d.getHours()) + ':' + p(d.getMinutes());
+}
 function fmtDateTime(iso){
   if(!iso) return '—';
   const d = new Date(iso);
@@ -3458,7 +3516,7 @@ function toast(msg, opts){
   if(!kind) kind = /失败|failed|failure|error/i.test(String(msg)) ? 'err' : 'info';
   toastQueue.push({msg:String(msg), kind:kind, actionLabel:opts.actionLabel || '',
     onAction:opts.onAction || null,
-    duration:opts.duration || Math.min(12000, Math.max(opts.actionLabel ? 8000 : (kind==='err' ? 6000 : 4000), 2600 + String(msg).length * 55))});
+    duration:opts.duration || Math.min(16000, Math.max(opts.actionLabel ? 12000 : (kind==='err' ? 6000 : 4000), 2600 + String(msg).length * 55))});
   pumpToasts();
 }
 function pumpToasts(){
@@ -3486,7 +3544,12 @@ function pumpToasts(){
     const arm = ()=>{ clearTimeout(timer); timer = setTimeout(dismiss, item.duration); };
     arm();
     el.addEventListener('mouseenter', ()=>clearTimeout(timer));
-    el.addEventListener('mouseleave', arm);
+    el.addEventListener('mouseleave', ()=>{ if(!el.contains(document.activeElement)) arm(); });
+    // Keyboard users tabbing to the undo button must not have the toast
+    // vanish under focus: pause on focusin, resume on focusout.
+    el.addEventListener('focusin', ()=>clearTimeout(timer));
+    el.addEventListener('focusout', e=>{ if(!el.contains(e.relatedTarget)) arm(); });
+    if(item.actionLabel) el.dataset.toastAction = '1';
     el.querySelector('.toast-close').addEventListener('click', dismiss);
     if(item.actionLabel){
       const btn = el.querySelector('.toast-action');
@@ -3496,6 +3559,15 @@ function pumpToasts(){
     box.appendChild(el);
   }
 }
+// Alt+Z activates the newest visible toast action (undo) from anywhere
+// outside text entry, so undo is reachable without ~50 Tab stops.
+document.addEventListener('keydown', e=>{
+  if(!e.altKey || e.ctrlKey || e.metaKey || (e.key !== 'z' && e.key !== 'Z')) return;
+  const ae = document.activeElement;
+  if(ae && /INPUT|TEXTAREA|SELECT/.test(ae.tagName)) return;
+  const actions = document.querySelectorAll('#toast .toast-item[data-toast-action="1"] .toast-action');
+  if(actions.length){ e.preventDefault(); actions[actions.length-1].click(); }
+});
 // withBusy(key, el, fn): double-submit guard + busy state for core
 // actions. The key guard survives optimistic re-renders that replace
 // the clicked element; el (when given) is disabled + spinnered.
@@ -3535,6 +3607,11 @@ function closeModal(id){
     const entry = modalStack.splice(i, 1)[0];
     if(entry.trigger && entry.trigger.isConnected && entry.trigger.focus){
       try{ entry.trigger.focus(); }catch(_){}
+    }else if(!modalStack.length){
+      // Trigger was re-rendered away while the modal was open (poll):
+      // land on the page heading instead of dropping focus to BODY.
+      const main = document.getElementById('mainContent');
+      if(main) try{ main.focus({preventScroll:true}); }catch(_){}
     }
   }
 }
@@ -3617,21 +3694,41 @@ function errorHtml(err, retry, title){
 // setHtml: replace innerHTML only when it actually changes, so the 5s
 // poll re-rendering an unchanged error/loading box does not detach the
 // retry button under the user's finger or drop keyboard focus.
+const CLS_BOXES = ['dashStats','dashHistoryBox','dashQuickBody','historyBox','feedbackBox','configBox','ctrlSceneList','ctrlSwitchList','ctrlSensorList','ctrlHkCard','ctrlMqttBar','sysBackupList','sysAuthBox','sysVersionBox','tplBox'];
 function setHtml(el, html){
   if(el && el.__fnHtml !== html){ el.__fnHtml = html; el.innerHTML = html; }
-  if(el){ if(html.indexOf('class="skel"')===-1) el.removeAttribute('aria-busy'); else el.setAttribute('aria-busy','true'); }
+  if(!el) return;
+  const busy = html.indexOf('class="skel"') !== -1;
+  if(busy) el.setAttribute('aria-busy','true'); else el.removeAttribute('aria-busy');
+  // Remember each big container's settled height (per viewport class)
+  // and reserve exactly that next load; CSS defaults cover first load.
+  if(el.id && CLS_BOXES.indexOf(el.id) !== -1){
+    const key = 'fn-cls-' + el.id + (window.innerWidth <= 720 ? '-m' : '-d');
+    if(busy){
+      try{ const h = Number(sessionStorage.getItem(key)); if(h > 0) el.style.minHeight = Math.min(h, 1200) + 'px'; }catch(_){}
+    }else{
+      el.style.minHeight = '';
+      requestAnimationFrame(()=>{ try{
+        const h = Math.round(el.getBoundingClientRect().height);
+        if(h > 40) sessionStorage.setItem(key, String(h));
+      }catch(_){} });
+    }
+  }
 }
 // Loading skeleton + aria-busy: containers announce busy while the
 // skeleton (same rough height as content) holds the layout.
-function skeletonHtml(rows){
+// skeletonHtml(rows, rowH): row blocks sized like the real rows they
+// stand in for (ledger row, switch row, stat card), not text lines.
+function skeletonHtml(rows, rowH){
   let out = '<span class="visually-hidden">' + esc(t('common.loadingAria')) + '</span><span class="skel" aria-hidden="true">';
-  for(let i=0;i<(rows||3);i++) out += '<span class="skel-line' + (i%3===0?' w80':(i%3===2?' w60':'')) + '"></span>';
+  if(rowH){ for(let i=0;i<(rows||3);i++) out += '<span class="skel-block" style="height:'+rowH+'px"></span>'; }
+  else for(let i=0;i<(rows||3);i++) out += '<span class="skel-line' + (i%3===0?' w80':(i%3===2?' w60':'')) + '"></span>';
   return out + '</span>';
 }
-function setBusyBox(el, rows){
+function setBusyBox(el, rows, rowH){
   if(!el) return;
   el.setAttribute('aria-busy', 'true');
-  setHtml(el, skeletonHtml(rows));
+  setHtml(el, skeletonHtml(rows, rowH));
   el.setAttribute('aria-busy', 'true');
 }
 function clearBusyBox(el){ if(el) el.removeAttribute('aria-busy'); }
@@ -4204,6 +4301,16 @@ function globalSearchGo(btn){
   closeGlobalSearch(input, box, true);
   toggleMobileSearch(false);
   eval(btn.dataset.searchGo);
+  // Move keyboard focus into the destination page (leaf deep links may
+  // focus their anchor themselves; only claim focus if it is still in
+  // the search box / on BODY after the jump settles).
+  setTimeout(()=>{
+    const ae = document.activeElement;
+    if(!ae || ae === document.body || ae === input){
+      const main = document.getElementById('mainContent');
+      if(main) try{ main.focus({preventScroll:true}); }catch(_){}
+    }
+  }, 120);
 }
 function globalSearchKey(ev, input, boxId){
   const box = searchBoxFor(input, boxId);
@@ -4523,7 +4630,11 @@ function renderNeedsAttention(){
     + (n.actions ? n.actions.map(a=>'<button type="button" class="btn'+(a.primary?' primary':' ghost')+'" onclick="'+a.go+'">'+esc(a.label)+'</button>').join('')
        : (n.btnLabel ? '<button type="button" class="btn" onclick="'+n.go+'">'+esc(n.btnLabel)+'</button>' : ''))
     + '</div>').join('');
+  if(wrap.classList.contains('needs-pending') && !dashNeeds.length && !hasBanner && !window.__dashStatusLoaded) return;
+  wrap.classList.remove('needs-pending');
+  wrap.removeAttribute('aria-busy');
   wrap.hidden = !(dashNeeds.length || hasBanner);
+  try{ sessionStorage.setItem('fn-needs-h', wrap.hidden ? '0' : String(Math.round(wrap.getBoundingClientRect().height))); }catch(_){}
 }
 function sceneForPreset(kind){
   const label = t(kind==='away'?'ctrl.scenePresetAway':kind==='home'?'ctrl.scenePresetHome':'ctrl.scenePresetNight');
@@ -4532,7 +4643,7 @@ function sceneForPreset(kind){
 function renderQuickControls(){
   const box = document.getElementById('dashQuickBody');
   if(!box) return;
-  if(!controlsCache){ setHtml(box, loadErrs.controls ? errorHtml(loadErrs.controls, 'loadControls()') : skeletonHtml(3)); return; }
+  if(!controlsCache){ setHtml(box, loadErrs.controls ? errorHtml(loadErrs.controls, 'loadControls()') : skeletonHtml(4, 62)); return; }
   let h = '';
   if(hkCache && hkCache.homekit_enabled){
     const failed = controlsCache.filter(sw=>sw.hk_sync==='failed');
@@ -4557,7 +4668,7 @@ function renderQuickControls(){
   }).join('');
   if(!common.length) h += '<div class="muted">'+t('ctrl.dirNoSwitches')+'</div>';
   h += dashGlobalMuteUntil
-    ? '<button type="button" class="quick-mute on" onclick="unmuteGlobal(this)">'+esc(t('dash.muteGlobalOn').replace('{time}', dashGlobalMuteUntil.slice(11,16)))+'</button>'
+    ? '<button type="button" class="quick-mute on" onclick="unmuteGlobal(this)">'+esc(t('dash.muteGlobalOn').replace('{time}', fmtClock(dashGlobalMuteUntil, 60)))+'</button>'
     : '<button type="button" class="quick-mute" onclick="muteGlobal1h(this)">'+esc(t('dash.mute1h'))+'</button>';
   box.__fnHtml = null; box.innerHTML = h;
 }
@@ -4565,11 +4676,12 @@ async function muteGlobal1h(btn){
   await withBusy('mute-global', btn, async ()=>{
     const prev = dashGlobalMuteUntil;
     const until = new Date(Date.now() + 60*60000);
-    dashGlobalMuteUntil = '0000-00-00T' + String(until.getHours()).padStart(2,'0') + ':' + String(until.getMinutes()).padStart(2,'0');
+    dashGlobalMuteUntil = until.toISOString();
     renderQuickControls();
     try{
       const r = await api('/api/v1/mute', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({scope:'global', camera:'', minutes:60})});
-      toast(t('dash.muteGlobalToast').replace('{time}', String(r.until||'').slice(11,16)),
+      if(r.until) dashGlobalMuteUntil = r.until;
+      toast(t('dash.muteGlobalToast').replace('{time}', fmtClock(r.until, 60)),
         {kind:'ok', actionLabel:t('common.undo'), onAction:()=>unmuteGlobal()});
       loadMutes();
     }catch(e){
@@ -4584,7 +4696,7 @@ function renderControlsPage(){
   const mqttBar = document.getElementById('ctrlMqttBar');
   const mqttPill = document.getElementById('ctrlMqttPill');
   if(mqttBar){
-    if(!mqttCtlCache){ setHtml(mqttBar, loadErrs.mqtt ? errorHtml(loadErrs.mqtt, 'loadControls()') : skeletonHtml(3)); }
+    if(!mqttCtlCache){ setHtml(mqttBar, loadErrs.mqtt ? errorHtml(loadErrs.mqtt, 'loadControls()') : skeletonHtml(7, 24)); }
     else if(!mqttCtlCache.mqtt_enabled){ mqttBar.__fnHtml = null;
       mqttBar.innerHTML = '<span class="pill bad">'+t('ctrl.mqttDisabled')+'</span><p class="muted" style="margin:8px 0 0">'+t('ctrl.mqttDisabledNote')+'</p>';
     } else { mqttBar.__fnHtml = null;
@@ -4603,7 +4715,7 @@ function renderControlsPage(){
   const hkCard = document.getElementById('ctrlHkCard');
   const hkPill = document.getElementById('ctrlHkPill');
   if(hkCard){
-    if(!hkCache){ setHtml(hkCard, loadErrs.homekit ? errorHtml(loadErrs.homekit, 'loadControls()') : skeletonHtml(3)); }
+    if(!hkCache){ setHtml(hkCard, loadErrs.homekit ? errorHtml(loadErrs.homekit, 'loadControls()') : skeletonHtml(5, 62)); }
     else if(!hkCache.homekit_enabled){ hkCard.__fnHtml = null;
       hkCard.innerHTML = '<span class="pill bad">'+t('ctrl.hkDisabled')+'</span>';
     } else { hkCard.__fnHtml = null;
@@ -4691,7 +4803,7 @@ function renderProfileCard(){
   if(dl && profileCache){
     dl.innerHTML = (profileCache.available||[]).concat(['none']).map(n=>'<option value="'+esc(n)+'">').join('');
   }
-  if(!profileCache){ setHtml(box, loadErrs.profile ? errorHtml(loadErrs.profile, 'loadControls()') : skeletonHtml(3)); return; }
+  if(!profileCache){ setHtml(box, loadErrs.profile ? errorHtml(loadErrs.profile, 'loadControls()') : skeletonHtml(2, 62)); return; }
   const pf = profileCache;
   if(pill) pill.textContent = pf.known ? (pf.active==='none' ? t('prof.none') : pf.active) : '';
   if(pf.source==='disabled'){
@@ -4872,7 +4984,7 @@ async function ctrlRetrySync(slug){
 function renderSwitchList(){
   const list = document.getElementById('ctrlSwitchList');
   if(!list) return;
-  if(!controlsCache){ setHtml(list, loadErrs.controls ? errorHtml(loadErrs.controls, 'loadControls()') : skeletonHtml(3)); }
+  if(!controlsCache){ setHtml(list, loadErrs.controls ? errorHtml(loadErrs.controls, 'loadControls()') : skeletonHtml(6, 96)); }
   else if(!controlsCache.length){ list.innerHTML = '<span class="muted">'+t('ctrl.dirNoSwitches')+'</span>'; }
   else { list.__fnHtml = null; list.innerHTML = controlsCache.map(sw=>switchRowHtml(sw, false)).join(''); }
 }
@@ -4966,7 +5078,7 @@ let sceneMembersSig = '';
 function renderScenes(){
   const list = document.getElementById('ctrlSceneList');
   if(list){
-    if(!scenesCache) setHtml(list, loadErrs.scenes ? errorHtml(loadErrs.scenes, 'loadControls()') : skeletonHtml(3));
+    if(!scenesCache) setHtml(list, loadErrs.scenes ? errorHtml(loadErrs.scenes, 'loadControls()') : skeletonHtml(3, 62));
     else if(!scenesCache.length) list.innerHTML = '<span class="muted">'+t('ctrl.sceneNoScenes')+'</span>';
     else { list.__fnHtml = null; list.innerHTML = scenesCache.map(sceneRowHtml).join(''); }
   }
@@ -5111,7 +5223,7 @@ function sensorRowHtml(sn){
 function renderSensors(){
   const list = document.getElementById('ctrlSensorList');
   if(list){
-    if(!sensorsCache) setHtml(list, loadErrs.sensors ? errorHtml(loadErrs.sensors, 'loadControls()') : skeletonHtml(3));
+    if(!sensorsCache) setHtml(list, loadErrs.sensors ? errorHtml(loadErrs.sensors, 'loadControls()') : skeletonHtml(3, 62));
     else if(!sensorsCache.length) list.innerHTML = '<span class="muted">'+t('ctrl.sensorNoCameras')+'</span>';
     else { list.__fnHtml = null; list.innerHTML = sensorsCache.map(sensorRowHtml).join(''); }
   }
@@ -5251,7 +5363,7 @@ async function loadStatus(light, btn){
     }
     if(feedbackBadgeCount>0)
       needs.push({cls:'warn', text:t('dash.needFeedback').replace('{n}', feedbackBadgeCount), btnLabel:t('dash.needOpenFeedback'), go:"showPage('feedback')"});
-    dashNeeds = needs;
+    dashNeeds = needs; window.__dashStatusLoaded = true;
     dashStats = Object.assign({}, dashStats, {channels:channels, channelsBad:channelsBad,
       lastSent: sideStatus.lastNotif || (dashStats && dashStats.lastSent) || ''});
     if(dashStats.rate===undefined){
@@ -5393,7 +5505,7 @@ async function doMute(camera, minutes){
   const result = await withBusy('mute:' + camera, null, async ()=>{
     try{
       const r = await api('/api/v1/mute', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({camera, minutes})});
-      toast(t('mute.mutedToast') + camera + t('mute.untilInfix') + String(r.until||'').slice(11,16),
+      toast(t('mute.mutedToast') + camera + t('mute.untilInfix') + fmtClock(r.until, minutes),
         {kind:'ok', actionLabel:t('common.undo'), onAction:()=>unmuteCamera(camera)});
       loadMutes();
       return true;
@@ -5456,7 +5568,7 @@ async function loadMutes(){
     }
     box.innerHTML = '<div class="mute-list">' + mutes.map(m=>{
       const rem = (m.remaining_seconds!==undefined && m.remaining_seconds!==null) ? Math.max(0, Math.round(m.remaining_seconds/60)) : remainingMinutes(m.until);
-      const until = m.until ? String(m.until).slice(0,16).replace('T',' ') : '';
+      const until = m.until ? fmtDateTime(m.until) : '';
       const isGlobal = m.scope==='global';
       return '<div class="mute-item"><svg class="icon" aria-hidden="true" style="color:var(--fn-warn)"><use href="#i-mute"></use></svg>'
         + '<b>'+esc(isGlobal ? t('mute.globalLabel') : m.camera)+t('mute.mutingPill')
@@ -5534,7 +5646,7 @@ function fbTableHtml(title, colHead, rows, zoneMode){
 async function loadFeedbackPage(){
   const box = document.getElementById('feedbackBox');
   if(!box) return;
-  if(!box.querySelector('.fb-coverage, .card')) setBusyBox(box, 4); else box.setAttribute('aria-busy','true');
+  if(!box.querySelector('.fb-coverage, .card')) setBusyBox(box, 4, 118); else box.setAttribute('aria-busy','true');
   try{
     const [noise, props] = await Promise.all([
       api('/api/v1/feedback/noise'),
@@ -5741,7 +5853,7 @@ async function loadHistory(){
   // Dashboard mirror: newest 100, unfiltered (the history page filters
   // server-side in loadHistoryPage and keeps its own rows).
   const dashBox0 = document.getElementById('dashHistoryBox');
-  if(dashBox0 && !lastHistory.length) setBusyBox(dashBox0, 3);
+  if(dashBox0 && !lastHistory.length) setBusyBox(dashBox0, 5, 80);
   try{
     const res = await api('/api/v1/history?limit=100');
     lastHistory = Array.isArray(res) ? res : (res.history || []);
@@ -5780,7 +5892,7 @@ async function loadHistoryPage(reset){
   const box = document.getElementById('historyBox');
   if(!box) return;
   syncHistClearBtn();
-  if(reset){ histEntries = []; if(!box.querySelector('.hist-row')) setBusyBox(box, 4); else box.setAttribute('aria-busy','true'); }
+  if(reset){ histEntries = []; if(!box.querySelector('.hist-row')) setBusyBox(box, 8, 117); else box.setAttribute('aria-busy','true'); }
   const p = histQueryParams();
   p.set('limit', String(HIST_PAGE_SIZE));
   p.set('offset', String(histEntries.length));
@@ -6421,7 +6533,7 @@ function resetSection(key){
 }
 async function loadConfig(){
   const cfgBox0 = document.getElementById('configBox');
-  if(cfgBox0 && !cfgOrig) setBusyBox(cfgBox0, 5);
+  if(cfgBox0 && !cfgOrig) setBusyBox(cfgBox0, 6, 140);
   const box = document.getElementById('configBox');
   try{
     const [cfgRes] = await Promise.all([api('/api/v1/config'), loadFrigateMeta(false)]);
@@ -7231,6 +7343,13 @@ function addProfile(key){
   expandedProf = key+'#'+(cfg.alerts[key].length-1);
   cfgSection='providers'; renderConfig(); cfgGo('providers'); updateDirty();
   toast(t('msg.addedPrefix')+key+t('msg.addedProfileSuffix'));
+  // Keyboard: land in the new card's first field, not back at BODY.
+  const card = document.querySelector('#configBox .profile-card[data-profkey="'+expandedProf+'"]');
+  if(card){
+    card.scrollIntoView({block:'center'});
+    const first = card.querySelector('.prof-body input:not([type="checkbox"]), .prof-body select, .prof-body textarea');
+    if(first) setTimeout(()=>{ try{ first.focus(); }catch(_){} }, 60);
+  }
 }
 async function deleteProfile(key, idx){
   const profiles = cfg.alerts && cfg.alerts[key];
@@ -8367,6 +8486,43 @@ async function pollTestResult(provider, index, base, gen){
   return {result:'timeout'};
 }
 async function testProfile(provider, index, btn){
+  // F2 guard: notif_test reads the SAVED config. Testing an unsaved,
+  // edited, disabled or half-filled profile used to report a success
+  // for a channel that does not exist server-side yet.
+  if(cfgOrig){
+    const formProf = ((collectConfig().alerts || {})[provider] || [])[index];
+    const savedProf = ((cfgOrig.alerts || {})[provider] || [])[index];
+    const statusEl = document.getElementById('profTestStatus-'+provider+'-'+index);
+    const cardEl = btn && btn.closest ? btn.closest('.profile-card') : null;
+    if(formProf && !formProf.enabled){
+      if(statusEl){ statusEl.textContent = t('test.disabledFirst'); statusEl.className = 'prof-test-status bad'; }
+      toast(t('test.disabledFirst'), {kind:'warn'});
+      const sw = cardEl && cardEl.querySelector('.prof-enable input');
+      if(sw) setTimeout(()=>{ try{ sw.focus(); }catch(_){} }, 60);
+      return;
+    }
+    const required = (QUICK_ADD_FIELDS[provider] || []).filter(([f, def]) => !(typeof def === 'string' && def));
+    const emptyReq = formProf && required.find(([f]) => {
+      const v = formProf[f];
+      return v === undefined || v === '' || v === 0 || (Array.isArray(v) && !v.length);
+    });
+    if(emptyReq){
+      const msg = t('test.emptyField').replace('{field}', fieldLabel(emptyReq[0]));
+      if(statusEl){ statusEl.textContent = msg; statusEl.className = 'prof-test-status bad'; }
+      toast(msg, {kind:'warn'});
+      const inp = inputForPath('alerts.'+provider+'.'+index+'.'+emptyReq[0]);
+      if(inp) invalidFocus(inp, msg);
+      return;
+    }
+    if(!savedProf || !looseEqual(formProf, savedProf)){
+      if(statusEl){ statusEl.textContent = t('test.unsavedStatus'); statusEl.className = 'prof-test-status'; }
+      if(await confirmDialog({title:t('test.unsavedTitle'), message:t('test.unsavedBody'), confirmLabel:t('test.saveAndTest')})){
+        pendingTestAfterSave = {provider:provider, index:index};
+        saveConfig();
+      }
+      return;
+    }
+  }
   const card = btn && btn.closest ? btn.closest('.profile-card') : null;
   const status = document.getElementById('profTestStatus-'+provider+'-'+index);
   const setStatus = (msg, cls)=>{
@@ -8455,7 +8611,7 @@ function tplSelect(name){
 async function loadTemplates(){
   const box = document.getElementById('tplBox');
   if(!box) return;
-  if(!box.querySelector('[data-tpl]')) setBusyBox(box, 4);
+  if(!box.querySelector('[data-tpl]')) setBusyBox(box, 4, 110);
   // Keep unsaved edits if the page is shown again without saving.
   if(tplDirty && box.querySelector('[data-tpl]')) return;
   try{
@@ -9241,11 +9397,13 @@ function fmtBytes(n){
 }
 async function loadSystem(){
   const list = document.getElementById('sysBackupList');
+  if(list && !list.querySelector('table')) setBusyBox(list, 4, 56);
   try{
     const data = await api('/api/v1/backups');
     document.getElementById('sysBackupDesc').textContent =
       t('sys.backupDesc').replace('{n}', data.retention || 20);
     const rows = (data.backups || []);
+    list.removeAttribute('aria-busy'); list.style.minHeight = '';
     if(!rows.length){ list.innerHTML = '<p class="muted">' + esc(t('sys.empty')) + '</p>'; }
     else list.innerHTML = '<div class="table-scroll" style="overflow-x:auto;max-width:100%"><table style="min-width:600px"><thead><tr><th>' + esc(t('sys.colTime')) +
       '</th><th>' + esc(t('sys.colTrigger')) + '</th><th>' + esc(t('sys.colSize')) + '</th><th>' + esc(t('sys.colFiles')) +
@@ -9260,18 +9418,20 @@ async function loadSystem(){
           '<button type="button" class="btn small danger" onclick="deleteBackup(\'' + esc(b.name) + '\', this)">' + esc(t('sys.deleteBtn')) + '</button>' +
           '</span></td></tr>';
       }).join('') + '</tbody></table></div>';
-  }catch(e){ list.innerHTML = errorHtml(e, 'loadSystem()'); }
+  }catch(e){ list.removeAttribute('aria-busy'); list.style.minHeight = ''; list.innerHTML = errorHtml(e, 'loadSystem()'); }
   renderAuthBox();
   renderVersionBox();
 }
 async function renderAuthBox(){
   const box = document.getElementById('sysAuthBox');
   if(!box) return;
+  if(!box.querySelector('input, .pill')) setBusyBox(box, 3, 42);
   try{
     const st = await api('/api/v1/auth/status');
     sysAuthEnabled = !!st.enabled;
   }catch(e){ box.innerHTML = errorHtml(e, 'renderAuthBox()'); return; }
   const on = sysAuthEnabled;
+  box.removeAttribute('aria-busy'); box.style.minHeight = '';
   box.innerHTML =
     '<p><span class="pill ' + (on ? 'ok' : '') + '">' + esc(t(on ? 'sys.authOn' : 'sys.authOff')) + '</span></p>' +
     (on ? '<div class="field"><label for="sysCurPw">' + esc(t('sys.currentPw')) + '</label>' +
@@ -9453,12 +9613,14 @@ function dismissUpdateBanner(){
 async function renderVersionBox(){
   const box = document.getElementById('sysVersionBox');
   if(!box) return;
+  if(!box.querySelector('input')) setBusyBox(box, 3, 42);
   try{
     const d = await api('/api/v1/config');
     const ver = await api('/api/v1/version').catch(()=>null);
     const g = (((d.config || {}).alerts || {}).general) || {};
     const upd = g.update_check_enabled !== false;
     const met = g.metrics_enabled === true;
+    box.removeAttribute('aria-busy'); box.style.minHeight = '';
     box.innerHTML =
       '<p>' + esc(t('sys.versionCurrent').replace('{version}', (ver && ver.version) || '')) + '</p>' +
       '<div class="field"><label><input type="checkbox" id="sysUpdateCheck"' + (upd ? ' checked' : '') +
@@ -9485,6 +9647,11 @@ async function saveVersionSwitches(){
   }catch(e){ toast(errText(e), {kind:'err'}); renderVersionBox(); }
 }
 
+try{ const nhRaw = sessionStorage.getItem('fn-needs-h'); const nh = nhRaw === null ? -1 : Number(nhRaw);
+  const nw = document.getElementById('dashNeeds');
+  if(nw && nh === 0){ nw.classList.remove('needs-pending'); nw.removeAttribute('aria-busy'); nw.hidden = true; }
+  else if(nw && nh > 0) nw.style.minHeight = nh + 'px';
+}catch(_){}
 renderMainNav(); refreshFeedbackBadge();
 checkAuth();
 loadConfig(); refreshNotifState();
@@ -9496,12 +9663,14 @@ applyInitialRoute();
 </script>
 
 <script>
-/* v0.7.0: pull-to-refresh + foreground refresh (read pages only;
-   never on form pages or with unsaved edits). */
+/* v0.7.0 pull-to-refresh, v0.8.0 defects fixed: the label only says
+   "release" once the pull actually passes the trigger threshold, the
+   "updated" toast waits for the loads to settle, touchcancel resets,
+   and horizontal scrollers / diagonal pulls do not arm it. */
 (function(){
-  const REFRESHABLE = {dashboard:()=>{loadStatus();loadHistory();loadControls();},
-    history:()=>loadHistoryPage(true), feedback:()=>loadFeedbackPage(),
-    controls:()=>{loadControls();loadMutes();}, system:()=>loadSystem()};
+  const REFRESHABLE = {dashboard:()=>[loadStatus(),loadHistory(),loadControls()],
+    history:()=>[loadHistoryPage(true)], feedback:()=>[loadFeedbackPage()],
+    controls:()=>[loadControls(),loadMutes()], system:()=>[loadSystem()]};
   function curPage(){ const a=document.querySelector('section.page.active'); return a?a.id.replace('page-',''):''; }
   function canRefresh(){
     if(!REFRESHABLE[curPage()]) return false;
@@ -9511,10 +9680,21 @@ applyInitialRoute();
     if(ae && /INPUT|SELECT|TEXTAREA/.test(ae.tagName)) return false;
     return true;
   }
-  function doRefresh(){
-    const fn=REFRESHABLE[curPage()]; if(!fn) return;
-    try{ fn(); }catch(_){}
-    if(typeof toast==='function') toast(t('ui.refreshed'));
+  let refreshing = false;
+  async function doRefresh(){
+    const fn=REFRESHABLE[curPage()]; if(!fn || refreshing) return;
+    refreshing = true;
+    ind.hidden=false; ind.textContent=t('ui.refreshing'); ind.classList.add('armed');
+    ind.style.transform='translate(-50%,52px)';
+    let failed = false;
+    try{
+      const results = await Promise.allSettled(fn().map(p=>Promise.resolve(p)));
+      failed = results.some(r=>r.status==='rejected');
+    }catch(_){ failed = true; }
+    refreshing = false;
+    ind.hidden=true; ind.style.transform=''; ind.classList.remove('armed');
+    if(typeof toast==='function')
+      toast(failed ? t('ui.refreshFailed') : t('ui.refreshed'), failed ? {kind:'warn'} : {kind:'ok'});
   }
   let hiddenAt=0;
   document.addEventListener('visibilitychange', ()=>{
@@ -9524,28 +9704,39 @@ applyInitialRoute();
   });
   const ind=document.createElement('div');
   ind.className='ptr-indicator'; ind.hidden=true;
+  ind.setAttribute('role','status');
   document.body.appendChild(ind);
-  let startY=null, dist=0;
+  const ARM_PX = 110; // raw finger travel that arms the refresh
+  let startY=null, startX=null, pull=0;
+  function reset(){
+    startY=null; startX=null; pull=0;
+    if(!refreshing){ ind.hidden=true; ind.style.transform=''; ind.classList.remove('armed'); }
+  }
   document.addEventListener('touchstart', e=>{
-    if(window.scrollY>0 || e.touches.length!==1 || !canRefresh()){ startY=null; return; }
-    if(e.target.closest && e.target.closest('.ledger-chips,.cfg-strip,.hist-toolbar,select,input,textarea')){ startY=null; return; }
-    startY=e.touches[0].clientY; dist=0;
+    if(window.scrollY>0 || e.touches.length!==1 || refreshing || !canRefresh()){ startY=null; return; }
+    if(e.target.closest && e.target.closest('.ledger-chips,.cfg-strip,.hist-toolbar,.table-scroll,.hist-export,select,input,textarea,details')){ startY=null; return; }
+    startY=e.touches[0].clientY; startX=e.touches[0].clientX; pull=0;
   }, {passive:true});
   document.addEventListener('touchmove', e=>{
     if(startY===null) return;
-    dist=(e.touches[0].clientY-startY)*0.45;
-    if(dist>8){ ind.hidden=false; ind.textContent=t('ui.pullRefresh');
-      ind.style.transform='translate(-50%,'+Math.min(dist,72)+'px)'; }
+    const dy=e.touches[0].clientY-startY, dx=e.touches[0].clientX-startX;
+    if(Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > 24){ reset(); return; } // diagonal/horizontal
+    pull=dy;
+    if(pull>10){
+      const armed = pull>=ARM_PX;
+      ind.hidden=false;
+      ind.textContent=t(armed ? 'ui.pullRefresh' : 'ui.pullDown');
+      ind.classList.toggle('armed', armed);
+      ind.style.transform='translate(-50%,'+Math.min(pull*0.45,72)+'px)';
+    }else if(!refreshing){ ind.hidden=true; }
   }, {passive:true});
   document.addEventListener('touchend', ()=>{
-    if(startY!==null && dist>=64 && canRefresh()){
-      ind.textContent=t('ui.refreshing');
-      if(navigator.vibrate) navigator.vibrate(10);
-      doRefresh();
-    }
-    startY=null; dist=0;
-    setTimeout(()=>{ ind.hidden=true; ind.style.transform=''; }, 350);
+    const armed = startY!==null && pull>=ARM_PX && canRefresh();
+    startY=null; startX=null; pull=0;
+    if(armed){ if(navigator.vibrate) navigator.vibrate(10); doRefresh(); }
+    else reset();
   }, {passive:true});
+  document.addEventListener('touchcancel', reset, {passive:true});
 })();
 </script>
 </body>
