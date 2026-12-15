@@ -1926,7 +1926,7 @@ button.fb-hour:hover .fb-hour-bar{filter:brightness(1.12)}
   .topbar-lab{display:block;font-size:var(--t-cap);line-height:1.1;font-weight:600}
   .icon-btn.has-lab{width:auto;min-width:44px;height:48px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:2px 4px}
   .theme-menu summary.has-lab{width:auto;min-width:44px;height:48px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:2px 4px}
-  .bottombar button{font-size:11px;white-space:nowrap}
+  .bottombar button{font-size:var(--t-cap);min-width:0;overflow:hidden}
 }
 .topbar-lab{display:none}
 @media (max-width:720px){
@@ -2864,11 +2864,11 @@ Object.assign(I18N.zh, {"ui.pullDown": "下拉刷新", "ui.refreshFailed": "刷�
   "test.unsavedTitle": "先保存再测试", "test.unsavedBody": "测试发送用的是已保存的配置，这个渠道还有未保存的更改（或尚未保存）。保存后会自动发送测试。",
   "test.saveAndTest": "保存并测试", "test.disabledFirst": "这个渠道还没启用：先打开卡头开关，再保存并测试。",
   "test.emptyField": "先填写{field}，再发送测试。", "test.unsavedStatus": "有未保存更改，尚未发送测试"});
-Object.assign(I18N.zh, {"diff.enabledOn": "已启用", "diff.enabledOff": "未启用", "diff.filled": "已填",
+Object.assign(I18N.zh, {"nav.feedbackShort": "反馈", "nav.controlsShort": "开关", "diff.enabledOn": "已启用", "diff.enabledOff": "未启用", "diff.filled": "已填",
   "diff.itemsN": "{n} 项", "diff.ruleName": "规则「{name}」", "save.savedUndo": "已保存",
   "hist.moreFilters": "更多筛选", "sys.filesN": "{n} 项", "nav.subAnomaly": "{n} 个异常",
   "shell.sendTestShort": "测试", "shell.modeShort": "深浅", "shell.themeShort": "主题", "shell.searchShort": "搜索"});
-Object.assign(I18N.en, {"diff.enabledOn": "enabled", "diff.enabledOff": "disabled", "diff.filled": "filled",
+Object.assign(I18N.en, {"nav.feedbackShort": "Feedback", "nav.controlsShort": "Switches", "diff.enabledOn": "enabled", "diff.enabledOff": "disabled", "diff.filled": "filled",
   "diff.itemsN": "{n} items", "diff.ruleName": "rule “{name}”", "save.savedUndo": "Saved",
   "hist.moreFilters": "More filters", "sys.filesN": "{n} items", "nav.subAnomaly": "{n} failing",
   "shell.sendTestShort": "Test", "shell.modeShort": "Mode", "shell.themeShort": "Theme", "shell.searchShort": "Search"});
@@ -9553,8 +9553,8 @@ function renderMainNav(){
     const items = [
       {key:'dashboard', icon:'i-activity', labelKey:'page.dashboard', go:"showPage('dashboard')"},
       {key:'history', icon:'i-clock', labelKey:'nav.historyShort', go:"showPage('history')"},
-      {key:'feedback', icon:'i-check', labelKey:'page.feedback', go:"showPage('feedback')"},
-      {key:'controls', icon:'i-toggle', labelKey:'page.controls', go:"showPage('controls')"},
+      {key:'feedback', icon:'i-check', labelKey:'nav.feedbackShort', go:"showPage('feedback')"},
+      {key:'controls', icon:'i-toggle', labelKey:'nav.controlsShort', go:"showPage('controls')"},
       {key:'confighome', icon:'i-sliders', labelKey:'page.confighome', go:"showPage('confighome')"},
     ];
     bb.innerHTML = items.map(it=>
@@ -9774,7 +9774,7 @@ function renderRehearse(report, pending){
       : t('sys.rehearseNoSections')) + '</p>' +
     (r.config && r.config.valid ? '<p class="muted">' + esc(t('sys.rehearseConfigValid')) + '</p>' : '') +
     '<p>' + esc(t('sys.rehearseSwitches')
-      .replace('{before}', sw.before.switches || 0).replace('{after}', sw.after.switches || 0)
+      .replace('{before}', (sw.before || {}).switches || 0).replace('{after}', (sw.after || {}).switches || 0)
       .replace('{scenesBefore}', sw.before.scenes || 0).replace('{scenesAfter}', sw.after.scenes || 0)
       .replace('{sensorsBefore}', sw.before.sensors || 0).replace('{sensorsAfter}', sw.after.sensors || 0)) + '</p>' +
     '<p>' + esc(t('sys.rehearseVersion')
