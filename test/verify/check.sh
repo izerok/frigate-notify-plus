@@ -2143,4 +2143,11 @@ code=$(curl -s -o /dev/null -w '%{http_code}' -H "If-None-Match: $etag" $API/)
 gzip -dc /tmp/ui.html.gz | grep -qF 'navHref' || { echo "FAIL: gzipped console body wrong"; exit 1; }
 echo "round4 W3 phase ok"
 
+echo "== round5 phase (37): CLS settle markers =="
+curl -fsS $API/ -o /tmp/ui.html
+for needle in '__dashFeedbackLoaded' "key:'feedback'" '#historyBox>.skel{margin-top:16px}' '.ledger-chips { display: flex; gap:4px; flex-wrap: wrap; align-items: center; padding-bottom:12px; min-height:34px'; do
+  grep -qF -- "$needle" /tmp/ui.html || { echo "FAIL: round5 marker missing: $needle"; exit 1; }
+done
+echo "round5 phase ok"
+
 echo "ALL CHECKS PASSED"

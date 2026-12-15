@@ -1017,6 +1017,9 @@ input[type=checkbox] { accent-color: var(--fn-accent-fill); width: 16px; height:
 .search-wrap input { padding-left:32px; min-height: 32px; font-size:var(--t-sub); }
 .hist-summary { margin-left:auto; font-size:var(--t-cap); color: var(--fn-text-faint); font-variant-numeric: tabular-nums; }
 .hist-group { margin-top:16px; }
+/* Round 5: skeleton carries the same top offset as the first date
+   group, else rows land 12px below the skeleton (CLS 0.032). */
+#historyBox>.skel{margin-top:16px}
 .hist-date { display: flex; align-items: center; gap:8px; margin:0 0 8px; font-size:var(--t-cap); font-weight:600; letter-spacing: .04em; color: var(--fn-text-faint); }
 .hist-date::after { content: ""; flex: 1; height: 1px; background: var(--fn-border); }
 .hist-date .count { font-size:var(--t-cap); font-weight: 500; letter-spacing: 0; color: var(--fn-text-faint); border: 1px solid var(--fn-border); border-radius:var(--r-pill); padding:0 4px; line-height:1.6; }
@@ -1028,7 +1031,7 @@ input[type=checkbox] { accent-color: var(--fn-accent-fill); width: 16px; height:
 .hist-row.filtered { border-left-color: var(--fn-filtered); }
 .hist-row.partial { border-left-color: var(--fn-warn); }
 .hist-row.held { border-left-color: var(--fn-accent); }
-.ledger-chips { display: flex; gap:4px; flex-wrap: wrap; align-items: center; padding-bottom:12px; }
+.ledger-chips { display: flex; gap:4px; flex-wrap: wrap; align-items: center; padding-bottom:12px; min-height:34px; box-sizing:border-box; }
 .ledger-chip { font-size:var(--t-cap); border: 1px solid var(--fn-border); border-radius:var(--r-pill); padding:2px 8px; color: var(--fn-text-muted); background: var(--fn-surface-2); font-variant-numeric: tabular-nums; }
 .ledger-chip b { color: var(--fn-text); font-weight:600; }
 .ledger-chip.bad b { color: var(--fn-danger); }
@@ -5287,7 +5290,14 @@ function renderNeedsAttention(){
     + (n.actions ? n.actions.map(a=>'<button type="button" class="btn'+(a.primary?' primary':' ghost')+'" onclick="'+a.go+'">'+esc(a.label)+'</button>').join('')
        : (n.btnLabel ? '<button type="button" class="btn" onclick="'+n.go+'">'+esc(n.btnLabel)+'</button>' : ''))
     + '</div>').join('');
-  if(wrap.classList.contains('needs-pending') && !dashNeeds.length && !hasBanner && !window.__dashStatusLoaded) return;
+  // Round 5: hold the pending reserve until BOTH status and the
+  // feedback badge have settled — shrinking to the status-only row
+  // count then growing when the feedback row lands was a double
+  // 62px shift (cold CLS 0.047 vs 0.0006 pre-lazy-init).
+  if(wrap.classList.contains('needs-pending') && !(window.__dashStatusLoaded && window.__dashFeedbackLoaded)){
+    if(dashNeeds.length || hasBanner) wrap.hidden = false;
+    return;
+  }
   wrap.classList.remove('needs-pending');
   wrap.removeAttribute('aria-busy');
   wrap.hidden = !(dashNeeds.length || hasBanner);
@@ -6113,7 +6123,7 @@ async function loadStatus(light, btn){
         needs.push({cls:'warn', text:t('dash.needMqttDown'), btnLabel:t('dash.needOpenFrigate'), go:"cfgGo('frigate'); showPage('config')"});
     }
     if(feedbackBadgeCount>0)
-      needs.push({cls:'warn', text:t('dash.needFeedback').replace('{n}', feedbackBadgeCount), btnLabel:t('dash.needOpenFeedback'), go:"showPage('feedback')"});
+      needs.push({key:'feedback', cls:'warn', text:t('dash.needFeedback').replace('{n}', feedbackBadgeCount), btnLabel:t('dash.needOpenFeedback'), go:"showPage('feedback')"});
     dashNeeds = needs; window.__dashStatusLoaded = true;
     dashStats = Object.assign({}, dashStats, {channels:channels, channelsBad:channelsBad,
       lastSent: sideStatus.lastNotif || (dashStats && dashStats.lastSent) || ''});
@@ -6393,6 +6403,13 @@ async function refreshFeedbackBadge(){
     const res = await api('/api/v1/feedback/proposals');
     updateFeedbackBadge((res.proposals || []).length);
   }catch(_){}
+  window.__dashFeedbackLoaded = true;
+  // Sync the feedback need row now (status may have rendered before
+  // the badge count was known) so the needs card settles in one step.
+  dashNeeds = dashNeeds.filter(n=>n.key!=='feedback');
+  if(feedbackBadgeCount>0)
+    dashNeeds.push({key:'feedback', cls:'warn', text:t('dash.needFeedback').replace('{n}', feedbackBadgeCount), btnLabel:t('dash.needOpenFeedback'), go:"showPage('feedback')"});
+  renderNeedsAttention();
 }
 function fbPct(f){ return Math.round((f || 0) * 100) + '%'; }
 function fbTableHtml(title, colHead, rows, zoneMode){

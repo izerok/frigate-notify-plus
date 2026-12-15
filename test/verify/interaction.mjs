@@ -56,6 +56,21 @@ try {
     }
   }
 
+  // Round 5: cold-start CLS budget tightened — needs card must settle
+  // in one step (status + feedback badge), ledger skeleton must carry
+  // the date-group offset. Regression was 0.047 dashboard / 0.044 ledger.
+  for (const [name, hash] of [['dashboard', '#/dashboard'], ['history', '#/history']]) {
+    const { ctx, page } = await newPage({});
+    await page.addInitScript(() => { window.__cls = 0;
+      new PerformanceObserver(l => { for (const e of l.getEntries()) if (!e.hadRecentInput) window.__cls += e.value; })
+        .observe({ type: 'layout-shift', buffered: true }); });
+    await page.goto(base + hash, { waitUntil: 'load' });
+    await page.waitForTimeout(3600);
+    const cls = await page.evaluate(() => window.__cls);
+    check(`R5 cold CLS ${name} < 0.02`, cls < 0.02, cls.toFixed(4));
+    await ctx.close();
+  }
+
   // PTR label states + touchcancel (mobile).
   {
     const { ctx, page } = await newPage({ mobile: true });
