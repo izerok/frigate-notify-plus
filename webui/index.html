@@ -2315,6 +2315,7 @@ input[type=checkbox]{ border:1px solid var(--fn-text-faint); }
   .toc-chip{ min-height:44px; }
   .topic-copy{ min-height:44px; min-width:44px; }
   .note-fold>summary{ min-height:44px; }
+  .rec-btn{ min-height:44px; min-width:44px; padding:2px 12px; }
 }
 </style>
 </head>
@@ -7143,7 +7144,7 @@ function recHintHtml(path, current){
   if(same) return '';
   const shown = typeof d==='boolean' ? (d?t('common.on'):t('common.off')) : String(d);
   const val = typeof d==='boolean' ? (d?'true':'false') : String(d);
-  return t('field.recHint')+esc(shown)+' <button type="button" class="btn" style="padding:2px 8px" data-rec-path="'+esc(path)+'" data-rec-val="'+esc(val)+'" data-rec-bool="'+(typeof d==='boolean'?'1':'0')+t('field.useRecommended');
+  return t('field.recHint')+esc(shown)+' <button type="button" class="btn rec-btn" data-rec-path="'+esc(path)+'" data-rec-val="'+esc(val)+'" data-rec-bool="'+(typeof d==='boolean'?'1':'0')+'">'+t('field.useRecommended')+'</button>';
 }
 function applyRecommended(btn){
   const inp = inputForPath(btn.dataset.recPath);

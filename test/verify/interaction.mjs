@@ -444,7 +444,8 @@ try {
         wiz.step = 3; wiz.provider = 'bark'; wiz.profileSel = 'new'; wiz.fieldsCache = {};
         wizResetFields(); renderSetup();
         const barkVisible = [...document.querySelectorAll('#setupBox .field')]
-          .filter(f => f.offsetParent && !f.closest('details:not([open])'))
+          .filter(f => f.offsetParent && !f.closest('details:not([open])')
+            && f.querySelector('[id^="wizf_"]'))
           .map(f => f.querySelector('label')?.textContent);
         document.getElementById('wizf_device_key').value = 'k1';
         wiz.fields.device_key = 'k1';
@@ -465,7 +466,7 @@ try {
         st.derived.server === 'http://192.0.2.10:5000' && st.derived.mqtt === '192.0.2.10:1883' && st.derived.auto,
         JSON.stringify(st.derived));
       check('wizard Bark required-only visible fields',
-        st.barkVisible.length <= 3 && st.barkVisible.some(x => x.includes('密钥') || x.toLowerCase().includes('key')),
+        st.barkVisible.length <= 2 && st.barkVisible.some(x => x.includes('密钥') || x.toLowerCase().includes('key')),
         JSON.stringify(st.barkVisible));
       check('wizard chatid empty + BotFather help; provider switch preserves fields',
         st.tg.chatid === '' && st.tg.help && st.backBark === 'k1'
