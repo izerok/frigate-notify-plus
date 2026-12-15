@@ -403,12 +403,15 @@ func decisionForDeliveries(deliveries []Delivery) string {
 // digest facts) are additive; threat keys are "0"/"1"/"2" for known
 // GenAI threat levels and "unknown" when routing never saw one.
 type LedgerSummary struct {
-	WindowSeconds   int64          `json:"window_seconds"`
-	Total           int            `json:"total"`
-	ByDecision      map[string]int `json:"by_decision"`
-	ByReason        map[string]int `json:"by_reason"`
-	TopReasons      []ReasonCount  `json:"top_reasons"`
-	ByCamera        map[string]int `json:"by_camera"`
+	WindowSeconds int64          `json:"window_seconds"`
+	Total         int            `json:"total"`
+	ByDecision    map[string]int `json:"by_decision"`
+	ByReason      map[string]int `json:"by_reason"`
+	TopReasons    []ReasonCount  `json:"top_reasons"`
+	ByCamera      map[string]int `json:"by_camera"`
+	// ByCameraSent counts only sent/partial entries per camera (the
+	// disturbance view: which camera actually buzzed the phone).
+	ByCameraSent    map[string]int `json:"by_camera_sent"`
 	ByThreat        map[string]int `json:"by_threat"`
 	Acked           int            `json:"acked"`
 	ChannelFailures int            `json:"channel_failures"`
@@ -445,11 +448,12 @@ func summarizeLedgerRangeFiltered(from, to time.Time, keep func(HistoryEntry) bo
 	historyMu.Lock()
 	defer historyMu.Unlock()
 	sum := LedgerSummary{
-		ByDecision: map[string]int{},
-		ByReason:   map[string]int{},
-		ByCamera:   map[string]int{},
-		ByThreat:   map[string]int{},
-		Retention:  historyRetention,
+		ByDecision:   map[string]int{},
+		ByReason:     map[string]int{},
+		ByCamera:     map[string]int{},
+		ByCameraSent: map[string]int{},
+		ByThreat:     map[string]int{},
+		Retention:    historyRetention,
 	}
 	for _, e := range historyEntries {
 		if e.Time.Before(from) || e.Time.After(to) {
@@ -466,6 +470,9 @@ func summarizeLedgerRangeFiltered(from, to time.Time, keep func(HistoryEntry) bo
 		}
 		if e.Camera != "" {
 			sum.ByCamera[e.Camera] += n
+			if d := DecisionOf(e); d == DecisionSent || d == DecisionPartial {
+				sum.ByCameraSent[e.Camera] += n
+			}
 		}
 		if e.Routing != nil && e.Routing.ThreatKnown {
 			sum.ByThreat[fmt.Sprintf("%d", e.Routing.Threat)] += n
