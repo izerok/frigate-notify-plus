@@ -127,6 +127,16 @@ func Registerv1Routes(api huma.API) {
 		DefaultStatus: http.StatusAccepted,
 	}, PostNotifTest)
 
+	// GET /notif_test?id= — outcome of one test dispatch (round 10)
+	huma.Register(api, huma.Operation{
+		OperationID: "get-notiftest-status",
+		Method:      http.MethodGet,
+		Path:        V1_PREFIX + "/notif_test",
+		Summary:     V1_PREFIX + "/notif_test",
+		Description: "Per-channel outcome of a test dispatch by test_id",
+		Tags:        []string{"Control"},
+	}, GetNotifTestStatus)
+
 	// POST /genai_summarize/run
 	huma.Register(api, huma.Operation{
 		OperationID:   "post-genai_summarize-run",

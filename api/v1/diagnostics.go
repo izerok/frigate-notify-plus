@@ -12,6 +12,8 @@ import (
 
 	"github.com/izerok/frigate-notify-plus/backup"
 	"github.com/izerok/frigate-notify-plus/config"
+	"github.com/izerok/frigate-notify-plus/models"
+	"github.com/izerok/frigate-notify-plus/notifier"
 	"github.com/izerok/frigate-notify-plus/util"
 )
 
@@ -117,17 +119,95 @@ func GetDiagnostics(ctx context.Context, input *struct{}) (*DiagnosticsOutput, e
 	return resp, nil
 }
 
-// diagnosticBundle builds the plain-text bug-report bundle: version /
-// health / paths, the redacted config, and the redacted log tail.
+// channelStatusLines renders one line per configured profile from the
+// live status counters: enabled, state, sent/failed this run and the
+// last error (redacted). A maintainer reading the bundle should not
+// have to ask "which channel, what error" as a follow-up round.
+func channelStatusLines() []string {
+	n := config.Internal.Status.Notifications
+	groups := []struct {
+		name string
+		list []models.NotifierStatus
+	}{
+		{"apprise_api", n.AppriseAPI}, {"bark", n.Bark}, {"discord", n.Discord},
+		{"gotify", n.Gotify}, {"matrix", n.Matrix}, {"mattermost", n.Mattermost},
+		{"ntfy", n.Ntfy}, {"pushover", n.Pushover}, {"signal", n.Signal},
+		{"smtp", n.SMTP}, {"telegram", n.Telegram}, {"webhook", n.Webhook},
+	}
+	var out []string
+	for _, g := range groups {
+		for i, p := range g.list {
+			line := fmt.Sprintf("%s#%d enabled=%v status=%s sent=%d failed=%d",
+				g.name, i, p.Enabled, p.Status, p.Sent, p.Failed)
+			if p.LastError != "" {
+				line += " last_error=" + redactLogLine(p.LastError)
+			}
+			out = append(out, line)
+		}
+	}
+	return out
+}
+
+// recentFailureLines renders the newest failed/partial ledger entries
+// (at most 20) with their per-channel errors, redacted.
+func recentFailureLines() []string {
+	entries := notifier.History()
+	var out []string
+	for i := len(entries) - 1; i >= 0 && len(out) < 20; i-- {
+		e := entries[i]
+		dec := notifier.DecisionOf(e)
+		if dec != notifier.DecisionFailed && dec != notifier.DecisionPartial {
+			continue
+		}
+		line := fmt.Sprintf("%s camera=%s decision=%s kind=%s",
+			e.Time.Format(time.RFC3339), e.Camera, dec, notifier.KindOf(e))
+		for _, d := range e.Deliveries {
+			if d.Status == notifier.DeliveryFailed {
+				line += fmt.Sprintf(" %s#%d failed: %s", d.Provider, d.Index, redactLogLine(d.Error))
+			}
+		}
+		out = append(out, line)
+	}
+	return out
+}
+
+// diagnosticBundle builds the plain-text bug-report bundle (2.0):
+// version / health / clock+timezone / connection state / config
+// version, per-channel status with last errors, the recent failed
+// ledger entries, the redacted config, and the redacted log tail.
 func diagnosticBundle() string {
 	var b strings.Builder
+	now := time.Now()
+	zone, offset := now.Zone()
 	fmt.Fprintf(&b, "Frigate Notify Plus diagnostics\n")
-	fmt.Fprintf(&b, "generated: %s\n", time.Now().Format(time.RFC3339))
+	fmt.Fprintf(&b, "generated: %s\n", now.Format(time.RFC3339))
+	fmt.Fprintf(&b, "timezone: %s (UTC%+03d:%02d)\n", zone, offset/3600, (offset%3600)/60)
 	fmt.Fprintf(&b, "version: %s\n", config.Internal.AppVersion)
 	fmt.Fprintf(&b, "health: %s\n", config.Internal.Status.Health)
+	fmt.Fprintf(&b, "config_version: %s\n", config.CurrentVersion())
+	fmt.Fprintf(&b, "frigate_api: %s\n", config.Internal.Status.Frigate.API)
+	fmt.Fprintf(&b, "frigate_mqtt: %s\n", config.Internal.Status.Frigate.MQTT)
+	fmt.Fprintf(&b, "last_event: %s\n", config.Internal.Status.LastEvent.Format(time.RFC3339))
+	fmt.Fprintf(&b, "last_notification: %s\n", config.Internal.Status.LastNotification.Format(time.RFC3339))
 	fmt.Fprintf(&b, "data_dir: %s\n", config.DataDir)
 	fmt.Fprintf(&b, "config_file: %s\n", config.ConfigFile)
 	fmt.Fprintf(&b, "log_path: %s\n", LogFilePath())
+	b.WriteString("\n--- channels (this run) ---\n")
+	if lines := channelStatusLines(); len(lines) > 0 {
+		for _, l := range lines {
+			b.WriteString(l + "\n")
+		}
+	} else {
+		b.WriteString("(no channels configured)\n")
+	}
+	b.WriteString("\n--- recent failed deliveries (newest first, max 20) ---\n")
+	if lines := recentFailureLines(); len(lines) > 0 {
+		for _, l := range lines {
+			b.WriteString(l + "\n")
+		}
+	} else {
+		b.WriteString("(none recorded)\n")
+	}
 	b.WriteString("\n--- config.yml (secrets redacted) ---\n")
 	if raw, err := os.ReadFile(config.ConfigFile); err == nil {
 		if redacted, _, err := backup.RedactConfigYAML(raw); err == nil {

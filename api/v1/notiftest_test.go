@@ -1,6 +1,7 @@
 package apiv1
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
@@ -153,5 +154,71 @@ func TestPostNotifTestDisabledProfile(t *testing.T) {
 	time.Sleep(300 * time.Millisecond)
 	if got := hits[1].Load(); got != 0 {
 		t.Errorf("disabled profile hits = %d, want 0", got)
+	}
+}
+
+// The test outcome is recorded per dispatch: POST returns a test_id
+// and GET reports exactly which profiles this test sent to.
+func TestNotifTestOutcomeByID(t *testing.T) {
+	setupNotifTest(t)
+	_, api := humatest.New(t)
+	Registerv1Routes(api)
+
+	resp := api.Post("/api/v1/notif_test?provider=webhook&index=1")
+	if resp.Code != http.StatusAccepted {
+		t.Fatalf("expected HTTP 202, got %d: %s", resp.Code, resp.Body.String())
+	}
+	var posted struct {
+		TestID string `json:"test_id"`
+	}
+	if err := json.Unmarshal(resp.Body.Bytes(), &posted); err != nil || posted.TestID == "" {
+		t.Fatalf("no test_id in response: %s", resp.Body.String())
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		r := api.Get("/api/v1/notif_test?id=" + posted.TestID)
+		if r.Code != http.StatusOK {
+			t.Fatalf("status poll: HTTP %d: %s", r.Code, r.Body.String())
+		}
+		var st struct {
+			Done       bool   `json:"done"`
+			Decision   string `json:"decision"`
+			Deliveries []struct {
+				Provider string `json:"provider"`
+				Index    int    `json:"index"`
+				Status   string `json:"status"`
+			} `json:"deliveries"`
+		}
+		if err := json.Unmarshal(r.Body.Bytes(), &st); err != nil {
+			t.Fatal(err)
+		}
+		if st.Done {
+			if st.Decision != "sent" || len(st.Deliveries) != 1 ||
+				st.Deliveries[0].Provider != "webhook" || st.Deliveries[0].Index != 1 ||
+				st.Deliveries[0].Status != "sent" {
+				t.Fatalf("outcome wrong: %+v", st)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("test outcome never completed")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if r := api.Get("/api/v1/notif_test?id=test-nope"); r.Code != http.StatusNotFound {
+		t.Fatalf("unknown id: HTTP %d, want 404", r.Code)
+	}
+}
+
+// Frigate unreachable must fail the test request explicitly instead of
+// vanishing into a goroutine and being misdiagnosed as a filter block.
+func TestNotifTestFrigateUnreachable(t *testing.T) {
+	setupNotifTest(t)
+	config.ConfigData.Frigate.Server = "http://127.0.0.1:1"
+	_, api := humatest.New(t)
+	Registerv1Routes(api)
+	resp := api.Post("/api/v1/notif_test?provider=webhook&index=0")
+	if resp.Code != http.StatusBadGateway {
+		t.Fatalf("expected HTTP 502, got %d: %s", resp.Code, resp.Body.String())
 	}
 }

@@ -26,6 +26,8 @@ builds:
       - darwin
     tags:
       - goolm
+    ldflags:
+      - -X github.com/izerok/frigate-notify-plus/config.Version={{ .Tag }}
 
   - id: linux
     env:
@@ -37,7 +39,7 @@ builds:
     tags:
       - goolm
     ldflags:
-      - -linkmode external -extldflags "-static"
+      - -linkmode external -extldflags "-static" -X github.com/izerok/frigate-notify-plus/config.Version={{ .Tag }}
 
   - id: linux-arm
     env:
@@ -50,7 +52,7 @@ builds:
     tags:
       - goolm
     ldflags:
-      - -linkmode external -extldflags "-static"
+      - -linkmode external -extldflags "-static" -X github.com/izerok/frigate-notify-plus/config.Version={{ .Tag }}
 
 archives:
   - formats: [ 'zip' ]

@@ -73,6 +73,9 @@ type sendOptions struct {
 	// rule naming the trigger may send it, whatever no_match says, so a
 	// trigger never double-notifies next to the review alert.
 	isTrigger bool
+	// testID, when set, records this dispatch's per-channel outcome
+	// in the test registry (see test_outcome.go).
+	testID string
 }
 
 // SendAlert forwards alert information to all enabled alerting methods.
@@ -191,7 +194,8 @@ func sendAlert(events []models.Event, opts sendOptions) {
 	suppress := func(reason string, args map[string]string, detail string) {
 		entry.Gates = gates
 		entry.Deliveries = skipped
-		recordSuppressedEntry(entry, reason, args, detail)
+		id := recordSuppressedEntry(entry, reason, args, detail)
+		completeTestOutcome(opts.testID, id, DecisionSuppressed, reason, skipped)
 	}
 
 	// Only alerts with at least one eligible destination can consume a cooldown.
@@ -502,7 +506,8 @@ func sendAlert(events []models.Event, opts sendOptions) {
 			} else {
 				entry.DetailCode = "providers"
 			}
-			recordDispatch(entry, all)
+			id := recordDispatch(entry, all)
+			completeTestOutcome(opts.testID, id, decisionForDeliveries(results), "", all)
 		} else if len(heldSenders) == 0 && len(heldKeys) == 0 {
 			// Unreachable given the empty-senders return above, kept as a
 			// guard so a dispatch can never vanish unrecorded.
