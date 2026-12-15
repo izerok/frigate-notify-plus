@@ -1,5 +1,11 @@
 # Changelog
 
+## [v0.17.0](https://github.com/izerok/frigate-notify-plus/releases/tag/v0.17.0) - Dec 16 2026
+
+「一次到访一条」第十二轮：防刷屏合并、为什么没发、静默哨兵、首屏三问四件套。同相机同标签静默窗内重复合并为一条、停下后一条汇总（持续时长+次数），策略页安静/均衡/灵敏/不合并三档代替秒数（洪泛模拟 10 分钟 20 条→均衡 1+1）；已设冷却的存量配置节奏不变、合并暂不启用并明示，选档后两门叠加。账本顶部「最近为什么没发」聚合条（24h 主要抑制原因×次数+失败数，一点过滤），逐条修复补齐合并抑制。静默哨兵：断连监控改常观察（告警仍按原开关），总览 Frigate/MQTT/相机/渠道绿黄红一义+断联时长。首屏三问置顶：要处理吗/静默状态/最近发了什么。新增可选键 `alerts.general.visit_merge`，存量零迁移。好用仍待真机确认，不宣称完成。
+
+"One visit, one alert" round 12: visit merging, why-not, silent-failure sentinel and first-screen three questions. Repeat alerts for the same camera and label inside a quiet window merge into one, followed by a single summary (duration + count) when activity stops; Quiet / Balanced / Sensitive / Off on the policy page replaces tuning seconds (flood simulation: 20 alerts in 10 minutes → 1 + 1 summary on Balanced). Existing configs with a cooldown keep their exact rhythm with merging off and clearly labelled, until a level is chosen and both gates stack. The ledger gains a "why not lately" aggregate strip (top held-back reasons of 24h with counts plus failures, one tap to filter) and a fix shortcut for visit-merged rows. The sentinel watches disconnects continuously (alerts still follow the existing switch) and shows Frigate / MQTT / cameras / channels in one green-yellow-red language with downtime. Three questions top the overview: anything to handle, mute state, last sent. One new optional key `alerts.general.visit_merge`, zero migration. Good-to-use still awaits real-device confirmation; not claimed complete.
+
 ## [v0.16.0](https://github.com/izerok/frigate-notify-plus/releases/tag/v0.16.0) - Dec 16 2026
 
 「只说一遍」第十一轮：社区学习审计 + 四旅程找茬的排名项落地。诚实链此前已强，这一轮治「说得多、重复说」与假预选：向导节奏卡真预选（不点完成也写冷却 60+上限 30，预选态从已保存配置推导、存量不改写）、总览去重（需要处理 3→1、最近投递 2→0、今日失败 4→2、页高 1313→1219px）、问通知一下直开、过期/未知中性灰不假绿+首载全断单一错误卡、策略页冷却/上限首屏、移动删除弹窗取消在上、切语言关菜单回焦点、行菜单第二下不被吞、Review/Alert 人话、标题位置在前一键模板。零新配置键、存量零迁移。好用仍待真机确认，不宣称完成。

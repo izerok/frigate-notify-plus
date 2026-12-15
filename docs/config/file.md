@@ -194,6 +194,9 @@ All alert providers (Discord, Gotify, etc) also support optional filters & the a
     - Map Frigate camera names to cooldowns in seconds (non-negative integers)
     - Omitted cameras and values of `0` have no camera-specific cooldown
     - Both the global and camera cooldowns must elapse before another notification is sent
+- **visit_merge** (Optional - Default: unset)
+    - One visit, one alert: repeat alerts for the same camera and label inside a quiet window are merged into the first alert, and when the activity stops a single summary reports roughly how long it lasted and how many times it fired. Values: `quiet` (10 min window), `balanced` (5 min), `sensitive` (2 min), `off` (never merge). Suppressed repeats are recorded in the ledger as `visit_merged`
+    - Unset means `balanced` — unless a global or camera cooldown is already configured, in which case merging stays off and the existing cooldown keeps governing alone (the policy page says so) until a level is chosen explicitly; then both gates stack, cooldown first, with cooldown semantics unchanged
 - **title** (Optional - Default: `Frigate Alert`)
     - Env: `FN_ALERTS__GENERAL__TITLE`
     - Title of alert messages that are generated (Email subject, etc)
