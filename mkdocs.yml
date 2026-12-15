@@ -49,6 +49,12 @@ nav:
      - Alert Profiles & Filters: config/profilesandfilters.md
      - Templates: config/templates.md
      - Sample Config: config/sample.md
+  - Console: console.md
+  - Delivery Ledger: ledger.md
+  - Action Buttons: actions.md
+  - Digest & Feedback: digest-feedback.md
+  - Ask the Notifications: ask.md
+  - Profiles & Signals: profiles.md
   - API: api.md
   - Changelog: changelog.md 
   

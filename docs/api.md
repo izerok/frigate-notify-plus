@@ -98,6 +98,8 @@ OpenAPI spec available at `:8000/openapi.json` or `:8000/openapi.yaml`.
      - Human-approved application: recompute-validate the proposal still holds (409 when stale), validate the patched config, take a state backup, reload, verify, roll back wholesale on failure. Report-only proposals are refused (422)
  - (POST) `/api/v1/feedback/proposals/{id}/dismiss`
      - Dismiss one proposal for 30 days
+ - (POST) `/api/v1/feedback/proposals/{id}/undismiss` (v0.6.0)
+     - Undo a dismissal (the toast Undo action)
 
 ### Ask the notifications (v0.4.0)
 
