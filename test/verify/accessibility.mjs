@@ -93,14 +93,14 @@ try {
     await page.waitForTimeout(1400);
     let st = await page.evaluate(() => ({
       page: document.querySelector('section.page.active').id,
-      result: document.getElementById('histFilterResult').value,
+      result: histResultFilter,
       clear: !document.getElementById('histClearFilters').hidden,
     }));
     check('suppressed stat -> filtered ledger', st.page === 'page-history' && st.result === 'suppressed' && st.clear, JSON.stringify(st));
     await page.click('#histClearFilters');
     await page.waitForTimeout(1000);
     st = await page.evaluate(() => ({
-      result: document.getElementById('histFilterResult').value,
+      result: histResultFilter,
       clear: !document.getElementById('histClearFilters').hidden,
     }));
     check('clear filters resets', st.result === '' && !st.clear, JSON.stringify(st));
@@ -111,8 +111,14 @@ try {
     check('ledger chips are filter buttons', await chip.count() === 1);
     await chip.click();
     await page.waitForTimeout(1100);
-    const result = await page.evaluate(() => document.getElementById('histFilterResult').value);
+    const result = await page.evaluate(() => histResultFilter);
     check('chip filters ledger', result === 'sent', result);
+    await chip.click();
+    await page.waitForTimeout(1100);
+    const result2 = await page.evaluate(() => histResultFilter);
+    check('active chip click clears result filter', result2 === '', result2);
+    await chip.click();
+    await page.waitForTimeout(1100);
     await page.click('#histClearFilters');
     await page.waitForTimeout(1000);
     const rows = await page.locator('#historyBox .hist-row').count();
@@ -229,9 +235,11 @@ try {
     await mp.waitForTimeout(1400);
     await mp.click('#histFilterToggle');
     await mp.waitForTimeout(300);
+    await mp.click('#histMoreFiltersBtn');
+    await mp.waitForTimeout(300);
     const st2 = await mp.evaluate(() => {
       const inp = document.getElementById('histSearch');
-      const sel = document.getElementById('histFilterResult');
+      const sel = document.getElementById('histFilterProvider');
       return { inputFont: parseFloat(getComputedStyle(inp).fontSize), inputH: inp.getBoundingClientRect().height,
         selectFont: parseFloat(getComputedStyle(sel).fontSize), selectH: sel.getBoundingClientRect().height };
     });

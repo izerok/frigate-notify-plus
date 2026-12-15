@@ -82,9 +82,14 @@ try {
     await probe('mobile silence first screen', async () => {
       const st = await page.evaluate(() => {
         const b = document.querySelector('.quick-mute');
-        return b ? Math.round(b.getBoundingClientRect().bottom + scrollY) : -1;
+        const h = id => { const el = document.getElementById(id); return el ? Math.round(el.getBoundingClientRect().height) : -1; };
+        const banner = document.querySelector('.update-banner,.banner');
+        return { bottom: b ? Math.round(b.getBoundingClientRect().bottom + scrollY) : -1,
+          needs: h('dashNeeds'), stats: h('dashStats'), quick: h('dashQuickBody'),
+          banner: banner ? Math.round(banner.getBoundingClientRect().height) : 0,
+          needsRows: document.querySelectorAll('#dashNeedsBody > *').length };
       });
-      check('mobile silence within first screen', st === -1 || st <= 844, 'bottom=' + st);
+      check('mobile silence within first screen', st.bottom === -1 || st.bottom <= 844, JSON.stringify(st));
     });
     await ctx.close();
   }

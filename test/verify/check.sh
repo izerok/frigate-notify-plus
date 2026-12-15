@@ -711,13 +711,13 @@ echo "== v0.1.7 phase (8): layout cleanup markers in served UI =="
 # static strings in the served page (the nav itself renders from NAV_ITEMS
 # at boot, so the rendered buttons are checked by Playwright, not here).
 for needle in 'data-theme-set="yexun"' 'data-theme-set="carbon"' ':root[data-theme="yexun"]' '[data-mode="dark"]' 'frigate-notify-mode' 'id="modeToggleBtn"' 'theme.yexun' 'mode.auto' 'id="sbNav"' 'id="sbCollapseBtn"' 'ctrl-pair' 'id="histMuteModal"' 'id="guardModal"' '[data-density="compact"]' 'common.moreActions' 'cfg.hintSlim' 'dash.autoRefresh' 'loadStatus(true)' 'NAV_ITEMS' 'id="tplSaveBtn"' 'save.keysHint' 'yaml.previewNote'; do
-  grep -Fq "$needle" /tmp/ui.html || { echo "FAIL: served UI lacks $needle"; exit 1; }
+  grep -Fq -- "$needle" /tmp/ui.html || { echo "FAIL: served UI lacks $needle"; exit 1; }
 done
 # Removed in v0.1.7: the templates sidebar row, the setup link, the
 # sidebar-bottom language switch, the dashboard result filter, and the
 # one dead CSS rule (F18 withdrawn).
 for gone in 'sb-setup-link' 'lang-switch block' 'id="dashHistFilterResult"' 'prof-actions .btn-sm span'; do
-  grep -Fq "$gone" /tmp/ui.html && { echo "FAIL: served UI still has $gone"; exit 1; }
+  grep -Fq -- "$gone" /tmp/ui.html && { echo "FAIL: served UI still has $gone"; exit 1; }
 done
 grep -qF "'templates'" /tmp/ui.html || { echo "FAIL: templates not in nav tree"; exit 1; }
 echo "v0.1.7 markers ok: theme x appearance axes, single nav tree, collapsible rail, control pairs, mute/guard modals, global density, 30s light poll"
@@ -769,8 +769,8 @@ echo "== v0.1.8 phase (10): review-fix markers in served UI =="
 # defined per theme but no longer the small-text colour); dir-chip
 # hover/match are standalone rules re-asserted by the polish layer;
 # maofan was removed, 夜巡/Night Watch is the default theme label.
-for needle in 'a { color: var(--fn-accent)' '.dir-chip:hover {' '.dir-chip.match{' '>夜巡</button>' 'Night Watch' 'yamlOrig' 'yamlDirty' 'yaml.stillUnsaved' 'testGen' 'viewAllHistory' 'margin-left .18s ease-out'; do
-  grep -Fq "$needle" /tmp/ui.html || { echo "FAIL: served UI lacks $needle"; exit 1; }
+for needle in 'a { color: var(--fn-accent)' '.dir-chip:hover {' '.dir-chip.match{' '>夜巡</button>' 'Night Watch' 'yamlOrig' 'yamlDirty' 'yaml.stillUnsaved' 'testGen' 'viewAllHistory' 'margin-left var(--motion-med)' '--motion-fast' '--motion-med'; do
+  grep -Fq -- "$needle" /tmp/ui.html || { echo "FAIL: served UI lacks $needle"; exit 1; }
 done
 grep -Fq 'data-theme-set="maofan"' /tmp/ui.html && { echo "FAIL: served UI still offers maofan"; exit 1; }
 echo "v0.1.8 markers ok: accent small text, chip states, default theme label, YAML tracking, test generation, view-all carry, rail transition"
@@ -778,7 +778,7 @@ echo "v0.1.8 markers ok: accent small text, chip states, default theme label, YA
 echo "== homekit hide phase (11): hide/show a switch (v0.1.9) =="
 # The served UI must carry the hide affordance + badge/note strings.
 for needle in 'ctrl.hkHideBtn' 'ctrl.hkShowBtn' 'ctrl.hkHiddenBadge' 'ctrl.hkHiddenNote' 'homekit-hidden' 'ctrl-tag hk-hidden' 'histMuteMinutes' 'WIZ_REQUIRED_FIELDS'; do
-  grep -Fq "$needle" /tmp/ui.html || { echo "FAIL: served UI lacks $needle"; exit 1; }
+  grep -Fq -- "$needle" /tmp/ui.html || { echo "FAIL: served UI lacks $needle"; exit 1; }
 done
 # A dedicated custom switch so the counts are unambiguous.
 curl -fsS -X POST -H 'Content-Type: application/json' -d '{"name":"Verify Hide","slug":"verify_hide","target":{"kind":"all","id":""}}' $API/api/v1/controls -o /tmp/ctrl-hide.json -w '%{http_code}' | grep -q '^201$'

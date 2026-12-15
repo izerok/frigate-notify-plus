@@ -1,5 +1,52 @@
 # Changelog
 
+## [v0.8.0](https://github.com/izerok/frigate-notify-plus/releases/tag/v0.8.0) - Dec 15 2026
+
+「交互体验」第三轮：旅程走查（8 条）与交互质量审计的全部排名项逐项修复。纯控制台改动：后端 API 与配置格式零迁移，旧 hash 路由别名保留，七主题×深浅与中英双语对等保留。
+
+"Interaction experience" round 3: every ranked item from the journey walkthrough (8 journeys) and the interaction-quality audit, fixed one by one. Console-only: zero backend/config migration, old hash-route aliases kept, seven themes × light/dark and zh/en parity kept.
+
+### 加载与刷新 Loading & refresh
+
+ - 骨架屏按容器实测内容定高（行块骨架 + aria-busy 预留高度 + 会话高度缓存）：CLS 账本 0.501→0.017、开关 0.311→0、备份 0.249→0.051、移动总览 0.517→0.032，桌面/移动 14 组合全 <0.1。
+ - 下拉刷新三缺陷修复：文案只在真过 110px 触发阈值后才说「松开刷新」；「已更新」等数据真回来才发；touchcancel 复位；斜拉/横滑容器不误触发。
+ - Skeletons are sized to the content they stand in for (row blocks + reserved heights + session height cache): CLS ledger 0.501→0.017, controls 0.311→0, backup 0.249→0.051, mobile dashboard 0.517→0.032; all 14 page×form-factor combinations under 0.1.
+ - Pull-to-refresh: the label only says "release" past the real 110px threshold, "updated" waits for the loads to settle, touchcancel resets, diagonal/horizontal pulls disarm.
+
+### 反馈与保存 Feedback & saving
+
+ - 静默 toast 与内联到期统一本地时间（不再空白、不再 UTC 原始串）；撤销可达性：toast 焦点暂停计时、Alt+Z 撤销、目标加大。
+ - 未保存/未启用/必填为空的渠道点「发送测试」不再报假成功：未启用提示先启用，必填定位字段，未保存走「保存并测试」。
+ - 保存 diff 人话化（新增渠道显示启用状态与服务器地址，密钥只说已填，不再露截断 JSON/英文路径）；单字段低风险改动直接保存 + 撤销 toast，免确认一步。
+ - Mute toasts and inline expiry show local time (never blank, never raw UTC); undo is reachable: toast timers pause on focus, Alt+Z undoes, targets are bigger.
+ - Testing an unsaved/disabled/half-filled channel no longer fakes success: enable first, fill the named field, or save-then-test.
+ - The save diff reads like a sentence (enabled state, server address, secrets as "filled" — no truncated JSON or English paths); a single low-risk field saves immediately with an undo toast.
+
+### 键盘、校验与竞态 Keyboard, validation & races
+
+ - 焦点全程不丢：添加渠道落新卡首字段、搜索跳转落目标页、确认框触发元素被替换时回落页面、去修落地进出错字段；文本输入（含搜索框）焦点环可见。
+ - 校验 blur 触发 + aria-describedby 关联 + 打字复检 + 提交一次标全所有问题。
+ - 双击守卫全覆盖：api 层相同在飞变更去重 + 36 个变更入口 withBusy；反馈标记乐观更新三连击只发一次；确认框并发排队不再悬死 Promise；toast 不再压住底部保存条。
+ - Focus never drops: add-channel lands in the new card, search jumps land in the page, detached confirm triggers fall back to the page, fix-it lands on the failing field; text inputs (search included) show a real focus ring.
+ - Validation on blur with aria-describedby, revalidation while typing, and all problems marked at once on submit.
+ - Double-submit guards everywhere: identical in-flight mutations dedupe in the API layer, 36 mutation entry points are busy-guarded, feedback marking is optimistic (triple-click = one POST), concurrent confirms queue instead of stranding a promise, toasts clear the save dock.
+
+### 移动与信息架构 Mobile & IA
+
+ - 移动总览：静默键进首屏（场景行下），四数卡/需要处理压缩，开关恢复正常尺寸，顶栏图标带文字标签，策略页小目标大幅减少。
+ - 搜索排序去噪：冷却→发送规则、主题→应用与外观、密码→控制台密码，去重且无无关结果。
+ - 账本汇总 chip 即结果筛选（再点取消），次级筛选收进「更多筛选」；备份行只留预演、其余进 ⋯，内容列改项数；侧栏渠道副标显示异常数。
+ - 向导/快速添加常用渠道靠前、字段带示例 placeholder、克隆渠道预填官方服务器；动效收敛为两个时长令牌，JS 平滑滚动尊重 reduced-motion。
+ - Mobile dashboard: silence sits under the scenes inside the first screen, stat/needs cards compress, switches return to normal size, topbar icons are labeled, small targets on the policy page drop sharply.
+ - Search ranking de-noised (cooldown → Sending rules, theme → App & appearance, password → Console password), deduplicated, no unrelated hits.
+ - Ledger summary chips are the result filter (tap again to clear) with secondary filters folded away; backup rows keep only Rehearse visible with the rest in the overflow menu and contents as a count; the sidebar channel subtitle shows the failing count.
+ - Wizard/quick-add list common channels first with example placeholders and official server defaults; motion collapses to two duration tokens and JS smooth scrolling respects reduced-motion.
+
+### 升级注意 Upgrade notes
+
+ - 纯控制台版本：配置与后端零迁移，旧书签 hash 路由别名继续有效。单字段保存不再弹确认（toast 可撤销）；多字段/结构/密钥改动仍走确认预览。
+ - Console-only release: zero config/backend migration, old hash-route bookmarks keep working. Single-field saves skip the confirm modal (undo in the toast); multi-field, structural and secret changes still preview first.
+
 ## [v0.7.0](https://github.com/izerok/frigate-notify-plus/releases/tag/v0.7.0) - Dec 15 2026
 
 「彻底优化」第二轮：布局允许重构。设计令牌收敛、说明墙拆解、总览/渠道/搜索重构、移动与平板补齐。纯控制台改动：后端 API 与配置格式零迁移，旧 hash 路由别名保留，七主题×深浅与中英双语对等保留。
