@@ -140,6 +140,7 @@ type RenderTemplateInput struct {
 	Body struct {
 		Name string `json:"name"`
 		Text string `json:"text,omitempty"`
+		Lang string `json:"lang,omitempty"`
 	}
 }
 
@@ -159,7 +160,7 @@ func PostRenderTemplate(ctx context.Context, input *RenderTemplateInput) (*Rende
 		Str("method", "POST").
 		Msg("Received API request")
 
-	rendered, err := notifier.RenderTemplatePreview(input.Body.Name, input.Body.Text)
+	rendered, err := notifier.RenderTemplatePreviewLang(input.Body.Name, input.Body.Text, input.Body.Lang)
 	if err != nil {
 		return nil, huma.Error422UnprocessableEntity(err.Error())
 	}

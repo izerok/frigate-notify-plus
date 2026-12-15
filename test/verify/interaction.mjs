@@ -348,6 +348,199 @@ try {
     });
     await ctx.close();
   }
+
+  // Round 4 W2: search battery (audit C), touch census, contrast,
+  // wizard shortening, PTR defects.
+  {
+    const { ctx, page } = await newPage();
+    await page.goto(base + '#/dashboard', { waitUntil: 'load' });
+    await page.waitForTimeout(1600);
+    await probe('search battery W2', async () => {
+      const st = await page.evaluate(() => {
+        const battery = ['历史','向导','恢复','导出','导入','统计','日报','周报','免打扰','勿扰','黑名单','白名单',
+          '区域','标签','快照','截图','图片','视频','按钮','确认','稍后','测试','发送测试','添加渠道','微信',
+          '钉钉','飞书','邮件','短信','声音','铃声','夜间','在家','离家','布防','太吵','吵','关掉通知','删除渠道',
+          '快捷键','帮助','文档','更新','检查更新','ntfy','gotify','pushover','discord','matrix','smtp','apprise',
+          'mattermost','prometheus','jingmo','jm','qudao','qd','shexiangtou','sxt','xiangji','wubao','mima','beifen',
+          'zhuti','lengque','changjing','kaiguan','lishi','zhangben','fankui','zhaiyao','duankou','yuyan','luyou',
+          'weixie','guolv','dingshi','chuanganqi','peidui','yanshi','xiangdao','tongzhi','guize','miyao','lianjie',
+          'fuwuqi','huifu','daochu','tongji','queren','ceshi','youjian','shengyin','yejian','anjing','mm','ls','ly',
+          '摄象头','误保','密玛','备分','主提','冷确','场影','开光','历使','帐本','反溃','摘药','端囗','语颜','路有',
+          '威协','过虑','定是','chanel','mutee','passwrod','bakcup','cooldwon','theem','camra','histroy','ledgr',
+          'feedbak','scne','swith','quiettt','silence','do not disturb','dnd','night','ledger','overview','config',
+          'notification','alert','digest','stats','restore','export','import','test','snapshot','image','video',
+          'false alarm','spam','noise','label','zone','person','detection','model','confidence','threshold',
+          'wechat','email','sms','sound','merge','dedupe','frequency','interval','arm','disarm','away',
+          '静默 1小时','渠道 telegram','备份 恢复','密码 修改','摄像头 静默','通知 太多','send test','home mode'];
+        const miss = battery.filter(q => !searchQuery(q).hits.length);
+        const top = q => (searchQuery(q).hits[0] || {}).id || '';
+        return { total: battery.length, miss,
+          tops: { mute: top('静默'), timed: top('定时'), cam: top('摄像头'), settings: top('设置'),
+            upgrade: top('升级'), mm: top('mm'), ntfy: top('ntfy') },
+          pinyinNote: searchQuery('jingmo').note, fuzzyNote: searchQuery('chanel').note };
+      });
+      check('search battery hit rate >= 85%', st.miss.length <= st.total * 0.15,
+        (st.total - st.miss.length) + '/' + st.total + ' miss=' + st.miss.join(','));
+      check('search intent Top1 (静默/定时/摄像头/设置/升级)',
+        st.tops.mute === 'leaf:controls:mute' && st.tops.timed === 'leaf:controls:mute'
+        && st.tops.cam === 'nav:controls' && st.tops.settings === 'settings'
+        && st.tops.upgrade === 'leaf:system:version', JSON.stringify(st.tops));
+      check('search pinyin mm -> password, ntfy entity, notes',
+        st.tops.mm === 'leaf:system:auth' && (st.tops.ntfy === 'chan:ntfy' || st.tops.ntfy === 'leaf:providers:ntfy')
+        && st.pinyinNote === 'pinyin' && st.fuzzyNote === 'fuzzy', JSON.stringify(st));
+      const chips = await page.evaluate(() => {
+        const input = document.getElementById('globalSearch');
+        input.value = 'zzzz不存在'; globalSearchInput(input);
+        return [...document.querySelectorAll('#globalSearchResults .search-suggest .chip')].map(b => b.textContent.trim());
+      });
+      check('search no-result suggestion chips', chips.length === 5, JSON.stringify(chips));
+    });
+    await probe('contrast W2', async () => {
+      const rows = await page.evaluate(() => {
+        const lum = rgb => { const m = rgb.match(/[\d.]+/g).map(Number);
+          const c = m.slice(0, 3).map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); });
+          return .2126 * c[0] + .7152 * c[1] + .0722 * c[2]; };
+        const ratio = (a, b) => { const [l1, l2] = [lum(a), lum(b)].sort((x, y) => y - x); return +((l1 + .05) / (l2 + .05)).toFixed(2); };
+        const tmp = document.createElement('div'); document.body.appendChild(tmp);
+        const rgb = v => { tmp.style.color = v; return getComputedStyle(tmp).color; };
+        const out = [];
+        for (const theme of ['yexun','carbon','zhiting','wugang','classic','green','argon']) {
+          for (const mode of ['light','dark']) {
+            document.documentElement.dataset.theme = theme;
+            document.documentElement.dataset.mode = mode;
+            const cs = getComputedStyle(document.documentElement);
+            const v = n => cs.getPropertyValue(n).trim();
+            const badge = document.createElement('span'); badge.className = 'sb-badge'; badge.textContent = '1';
+            document.body.appendChild(badge);
+            const bcs = getComputedStyle(badge);
+            out.push({ theme, mode, badge: ratio(bcs.color, bcs.backgroundColor),
+              faint: ratio(rgb(v('--fn-text-faint')), rgb(v('--fn-surface'))),
+              faintBg: ratio(rgb(v('--fn-text-faint')), rgb(v('--fn-bg'))),
+              disabled: ratio(rgb(v('--fn-text-muted')), rgb(v('--fn-surface-3'))) });
+            badge.remove();
+          }
+        }
+        tmp.remove();
+        document.documentElement.dataset.theme = 'carbon';
+        document.documentElement.dataset.mode = 'light';
+        return out;
+      });
+      const badBadge = rows.filter(r => r.badge < 4.5);
+      const badFaint = rows.filter(r => ['classic','green','argon'].includes(r.theme) && r.mode === 'light'
+        && (r.faint < 4.5 || r.faintBg < 4.5));
+      const badSwitch = rows.filter(r => r.faint < 3);
+      const badDisabled = rows.filter(r => r.disabled < 4.5);
+      check('contrast badge >= 4.5 all 14 combos', !badBadge.length, JSON.stringify(badBadge));
+      check('contrast faint classic/green/argon light >= 4.5', !badFaint.length, JSON.stringify(badFaint));
+      check('contrast switch-off border >= 3 all combos', !badSwitch.length, JSON.stringify(badSwitch));
+      check('contrast disabled primary pair >= 4.5', !badDisabled.length, JSON.stringify(badDisabled));
+    });
+    await probe('wizard shortening W2', async () => {
+      const st = await page.evaluate(() => {
+        showPage('setup');
+        wiz.server = '192.0.2.10'; wiz.mqttServer = ''; wiz.mqttAuto = false;
+        wiz.server = wizNormalizeServer(wiz.server); wizDeriveMqtt();
+        const derived = { server: wiz.server, mqtt: wiz.mqttServer, auto: wiz.mqttAuto };
+        wiz.step = 3; wiz.provider = 'bark'; wiz.profileSel = 'new'; wiz.fieldsCache = {};
+        wizResetFields(); renderSetup();
+        const barkVisible = [...document.querySelectorAll('#setupBox .field')]
+          .filter(f => f.offsetParent && !f.closest('details:not([open])')
+            && f.querySelector('[id^="wizf_"]'))
+          .map(f => f.querySelector('label')?.textContent);
+        document.getElementById('wizf_device_key').value = 'k1';
+        wiz.fields.device_key = 'k1';
+        wizProviderChanged('telegram');
+        const tg = { chatid: document.getElementById('wizf_chatid')?.value,
+          help: document.getElementById('setupBox').textContent.includes('BotFather') };
+        wiz.fields.chatid = '123'; wiz.fields.token = 't1';
+        wizProviderChanged('bark');
+        const backBark = document.getElementById('wizf_device_key')?.value;
+        wizProviderChanged('telegram');
+        const backTg = { chatid: document.getElementById('wizf_chatid')?.value,
+          token: document.getElementById('wizf_token')?.value };
+        wiz.step = 1; wiz.checked = false; renderSetup();
+        const nextBtn = [...document.querySelectorAll('#setupBox .wizard-actions .btn')].pop();
+        return { derived, barkVisible, tg, backBark, backTg, nextDisabled: !!nextBtn.disabled };
+      });
+      check('wizard MQTT derived from Frigate host + server normalised',
+        st.derived.server === 'http://192.0.2.10:5000' && st.derived.mqtt === '192.0.2.10:1883' && st.derived.auto,
+        JSON.stringify(st.derived));
+      check('wizard Bark required-only visible fields',
+        st.barkVisible.length <= 2 && st.barkVisible.some(x => x.includes('密钥') || x.toLowerCase().includes('key')),
+        JSON.stringify(st.barkVisible));
+      check('wizard chatid empty + BotFather help; provider switch preserves fields',
+        st.tg.chatid === '' && st.tg.help && st.backBark === 'k1'
+        && st.backTg.chatid === '123' && st.backTg.token === 't1', JSON.stringify(st));
+      check('wizard Next enabled before check (check merges into Next)', !st.nextDisabled, JSON.stringify(st));
+    });
+    await ctx.close();
+  }
+  {
+    const { ctx, page } = await newPage({ mobile: true });
+    await page.goto(base + '#/dashboard', { waitUntil: 'load' });
+    await page.waitForTimeout(1600);
+    await probe('touch census W2 = 0', async () => {
+      const pages = [['dashboard',"showPage('dashboard')"],['history',"showPage('history')"],
+        ['feedback',"showPage('feedback')"],['controls',"showPage('controls')"],
+        ['channels',"cfgGo('providers');showPage('config')"],['policy',"cfgGo('routing');showPage('config')"],
+        ['frigate',"cfgGo('frigate');showPage('config')"],['app',"cfgGo('app');showPage('config')"],
+        ['templates',"showPage('templates')"],['system',"showPage('system')"],
+        ['confighome',"showPage('confighome')"],['setup',"showPage('setup')"]];
+      let total = 0; const detail = {};
+      for (const [name, js] of pages) {
+        await page.evaluate(j => eval(j), js);
+        await page.waitForTimeout(700);
+        const items = await page.evaluate(() => {
+          const els = [...document.querySelectorAll('button,a[href],input,select,textarea,summary,[role="button"],[role="switch"],[role="tab"],label.choice,label.switch')];
+          const out = [];
+          for (const e of els) {
+            const r = e.getBoundingClientRect(), cs = getComputedStyle(e);
+            if (cs.display === 'none' || cs.visibility === 'hidden' || !r.width || !r.height) continue;
+            const pg = e.closest('section.page');
+            if (pg && !pg.classList.contains('active')) continue;
+            if (e.classList && e.classList.contains('skip-link')) continue;
+            if (r.width >= 44 && r.height >= 44) continue;
+            const lab = e.closest('label');
+            if (lab) { const lr = lab.getBoundingClientRect(); if (lr.width >= 44 && lr.height >= 44) continue; }
+            out.push(e.tagName + '.' + String(e.className).slice(0, 30) + ' ' + Math.round(r.width) + 'x' + Math.round(r.height) + ' ' + (e.textContent||'').trim().slice(0,24));
+          }
+          return out;
+        });
+        detail[name] = items; total += items.length;
+      }
+      check('touch census effective sub-44 = 0 (12 surfaces)', total === 0, JSON.stringify(detail));
+    });
+    await probe('PTR defects W2', async () => {
+      await page.evaluate(() => { showPage('dashboard'); window.scrollTo(0, 0); });
+      await page.waitForTimeout(600);
+      const st = await page.evaluate(() => {
+        const ind = document.querySelector('.ptr-indicator');
+        const sec = document.querySelector('section.page.active');
+        const fire = (type, x, y) => { const t = new Touch({ identifier: 1, target: document.body, clientX: x, clientY: y });
+          document.dispatchEvent(new TouchEvent(type, { touches: (type === 'touchend' || type === 'touchcancel') ? [] : [t],
+            changedTouches: [t], bubbles: true, cancelable: true })); };
+        // pull 150: content follows, pill below header
+        fire('touchstart', 195, 300); fire('touchmove', 195, 450);
+        const follow = sec.style.transform;
+        const pillTop = Math.round(ind.getBoundingClientRect().top);
+        const armedLabel = ind.textContent;
+        // retreat to 30: cancel, no scroll
+        fire('touchmove', 195, 330);
+        fire('touchend', 195, 330);
+        const afterRetreat = { scrollY: window.scrollY };
+        // diagonal 120x140 must not arm
+        fire('touchstart', 100, 300); fire('touchmove', 220, 440);
+        const diag = { hidden: ind.hidden, transform: sec.style.transform };
+        fire('touchend', 220, 440);
+        return { follow, pillTop, armedLabel, afterRetreat, diag };
+      });
+      check('PTR content follows + pill below header + armed label',
+        st.follow.includes('translateY') && st.pillTop >= 56 && st.armedLabel === '松开刷新', JSON.stringify(st));
+      check('PTR retreat-cancel ends scrollY=0', st.afterRetreat.scrollY === 0, JSON.stringify(st));
+      check('PTR diagonal does not arm', st.diag.hidden && !st.diag.transform, JSON.stringify(st));
+    });
+    await ctx.close();
+  }
 } finally {
   await browser.close();
 }

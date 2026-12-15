@@ -11,7 +11,13 @@ import (
 
 // SamplePreviewEvent returns the fixed sample event used to preview message
 // templates: a person at the front door, with GenAI data attached.
-func SamplePreviewEvent() models.Event {
+func SamplePreviewEvent() models.Event { return SamplePreviewEventLang("zh") }
+
+// SamplePreviewEventLang is SamplePreviewEvent with the GenAI sample
+// copy in the UI language (round 4 W2, audit C P5: the English UI
+// previewed a Chinese sample). Unknown languages fall back to zh,
+// the historical sample.
+func SamplePreviewEventLang(lang string) models.Event {
 	event := models.Event{
 		ID:           "preview",
 		Camera:       "front_door",
@@ -24,10 +30,16 @@ func SamplePreviewEvent() models.Event {
 		Zones:        []string{"yard"},
 		CurrentZones: []string{"yard"},
 	}
-	event.Extra.GenAITitle = "有人在门口"
-	event.Extra.GenAISummary = "门口站着一个人，正在按门铃。"
+	if lang == "en" {
+		event.Extra.GenAITitle = "Someone at the front door"
+		event.Extra.GenAISummary = "A person is standing at the door, ringing the bell."
+		event.Extra.GenAIObservations = []string{"One person standing at the door"}
+	} else {
+		event.Extra.GenAITitle = "有人在门口"
+		event.Extra.GenAISummary = "门口站着一个人，正在按门铃。"
+		event.Extra.GenAIObservations = []string{"一个人站在门口"}
+	}
 	event.Extra.GenAIThreatLevel = "Suspicious"
-	event.Extra.GenAIObservations = []string{"一个人站在门口"}
 	event.Extra.GenAIConfidence = "90%"
 	return setExtras([]models.Event{event})
 }
@@ -64,7 +76,13 @@ func ValidateTemplate(name, text string) error {
 // execute failures are returned as errors (with the engine's field/line
 // detail) so the UI can show exactly what is wrong.
 func RenderTemplatePreview(name, text string) (string, error) {
-	event := SamplePreviewEvent()
+	return RenderTemplatePreviewLang(name, text, "zh")
+}
+
+// RenderTemplatePreviewLang renders against the sample event in the
+// given UI language.
+func RenderTemplatePreviewLang(name, text, lang string) (string, error) {
+	event := SamplePreviewEventLang(lang)
 
 	var tmpl *template.Template
 	var err error
