@@ -2333,6 +2333,13 @@ input[type=checkbox]{ border:1px solid var(--fn-text-faint); }
 /* round 4 W3: offscreen rows skip layout/paint until near viewport */
 .hist-row,.ctrl-row,.fb-proposal{content-visibility:auto;contain-intrinsic-size:auto 118px}
 .ctrl-row{contain-intrinsic-size:auto 96px}
+/* content-visibility:auto implies paint containment, which clips any
+   absolutely-positioned dropdown that overflows the row box (the switch
+   row "..." menu was cut at the row's bottom edge, next row's toggle
+   painting through — user real-device report 2026-12-15). While a menu
+   is open the row must leave containment and stack above following rows. */
+.hist-row:has(details[open]),.ctrl-row:has(details[open]),.fb-proposal:has(details[open]){
+  content-visibility:visible;position:relative;z-index:40}
 .skel-row{display:block;padding:var(--s2) var(--s3);margin-bottom:var(--s2);border-radius:var(--r-ctl);background:var(--fn-surface)}
 .skel-row .skel-line{display:block}
 a.sb-item{text-decoration:none}

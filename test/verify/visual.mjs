@@ -215,6 +215,31 @@ try {
       check('switch aligned to name line desktop', st.every(x => Math.abs(x.alignDelta) <= 8), JSON.stringify(st));
       check('overflow summary no native title tooltip', st.every(x => x.menuTitle === null && x.menuAria), JSON.stringify(st));
     });
+    // R6 regression: rows use content-visibility:auto (paint containment),
+    // which clipped the absolutely-positioned "..." dropdown at the row's
+    // bottom edge on the user's real device (menu cut mid-item, next row's
+    // toggle painting through). Opening a menu must drop containment.
+    // elementFromPoint alone does NOT catch this (hit-testing ignores the
+    // paint clip), so pin the computed style + stacking.
+    await probe('row menu not clipped by containment', async () => {
+      const st = await page.evaluate(() => {
+        const rows = [...document.querySelectorAll('#ctrlSwitchList .ctrl-row')];
+        let target = rows[0], max = 0;
+        rows.forEach(r => { const n = r.querySelectorAll('.row-menu-items .btn').length;
+          if (n > max) { max = n; target = r; } });
+        if (!target) return null;
+        target.scrollIntoView({ block: 'center' });
+        target.querySelector('.row-menu > summary').click();
+        const items = target.querySelector('.row-menu-items');
+        const ir = items.getBoundingClientRect(), rr = target.getBoundingClientRect();
+        const cs = getComputedStyle(target);
+        return { items: max, cv: cs.contentVisibility, z: cs.zIndex,
+          overflowBelowRow: Math.round(ir.bottom - rr.bottom) };
+      });
+      check('row menu opens with items', !!st && st.items >= 2, JSON.stringify(st));
+      check('open-menu row leaves paint containment', !!st && st.cv === 'visible', JSON.stringify(st));
+      check('open-menu row stacks above following rows', !!st && parseInt(st.z, 10) >= 1, JSON.stringify(st));
+    });
     await ctx.close();
   }
 
