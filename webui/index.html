@@ -1807,7 +1807,12 @@ input[type=search] { padding-left:12px; }
 #sysAuthBox[aria-busy="true"]{min-height:196px}
 #sysVersionBox[aria-busy="true"]{min-height:150px}
 #tplBox[aria-busy="true"]{min-height:480px}
-#dashNeeds.needs-pending{min-height:191px}
+#dashNeeds.needs-pending{min-height:199px}
+/* Round 5: cap the needs list at two rows (scrolls beyond) so the
+   card height is settle-invariant for >=2 rows — a third row (update
+   banner + problem + feedback) grew the card 62px after paint and
+   shifted the whole grid (real-backend cold CLS 0.060). */
+#dashNeedsBody{max-height:124px;overflow-y:auto}
 #dashNeeds.needs-pending #dashNeedsBody{min-height:64px}
 @media (max-width:720px){
 #dashStats{min-height:231px}
