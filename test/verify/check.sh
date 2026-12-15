@@ -2297,4 +2297,56 @@ if fail:
 print(f'i18n static ok: dict {len(zh)}={len(en)} parity, {len(refs)} refs, setLang full re-render, code channels present')
 PY
 
+echo "--- phase 41: learning cost + mobile (round 6 W3) ---"
+python3 - <<'PY'
+import re, sys
+html = open('webui/index.html', encoding='utf-8').read()
+fail = []
+# Search symptom layer: problem phrases route to the fix, both languages.
+for marker in ("'没收到','symptom:missed'", "'刷屏','symptom:flood'",
+               "'晚上别发','symptom:night'", "'问通知','ask'",
+               "'no notification','symptom:missed'", "'quiet at night','symptom:night'",
+               "'免打扰','sec:quiet'", "'现在别发','leaf:controls:mute'", 'jngm',
+               "add('symptom:missed'", "add('ask', t('ask.title')"):
+    if marker not in html:
+        fail.append(f'search symptom marker missing: {marker}')
+# Wizard step 4 completion state.
+for marker in ('wizSavedChannelLabel', 'wizTestHint', 'wiz.testSentAt',
+               'wiz.finishGoDash', 'wiz.moreSetup', "kind:'sent', at:Date.now()"):
+    if marker not in html:
+        fail.append(f'wizard completion marker missing: {marker}')
+if "esc(providerLabel(wiz.savedProvider))+' #'+wiz.savedIndex" in html:
+    fail.append('wizard still leaks the internal profile index')
+if '检查 token / chatid' in html or 'Check the token / chatid' in html:
+    fail.append('wizard test hint still uses the generic token/chatid copy')
+# First real alert waiting state (test entries never complete it).
+for marker in ('renderFirstReal', 'fn-first-real', "h.kind!=='test'",
+               'dash.firstTitle', 'dash.firstDoneTitle'):
+    if marker not in html:
+        fail.append(f'first-real marker missing: {marker}')
+# Ledger reason -> fix direct.
+for marker in ('histFixHtml', 'hist.fixCooldown', 'hist.fixUnmute',
+               'hist.fixQuiet', 'hist.fixChannel'):
+    if marker not in html:
+        fail.append(f'ledger fix marker missing: {marker}')
+# Mobile: quick controls before stats, needs cap, pill undo + paused
+# needs row, ask presets without auto keyboard.
+for marker in ('dash-quick-card', 'dash-recent-card', '__needsExpanded',
+               'dash.pausedNeed', 'askPreset', 'ask.presetNight',
+               'mute.disambigCtrl', 'mute.disambigQuiet', 'dash.muteDisambig'):
+    if marker not in html:
+        fail.append(f'mobile/disambiguation marker missing: {marker}')
+if "window.innerWidth>720" not in html.split('function goAsk()')[1].split('function askPreset')[0]:
+    fail.append('goAsk may auto-focus (soft keyboard) on mobile')
+# Channels fresh dedupe + directory renamed + required/default marks.
+for marker in ('anyConfigured', 'req-mark', 'default-badge', 'wiz.requiredMark'):
+    if marker not in html:
+        fail.append(f'channels/required marker missing: {marker}')
+if "replace('<details','<details open')" in html:
+    fail.append('unconfigured channels still default-open on a fresh page')
+if fail:
+    print('FAIL phase 41:'); [print(' ', x) for x in fail[:20]]; sys.exit(1)
+print('round6 W3 markers ok: symptom search, wizard completion, first-real, ledger fix, mobile, dedupe')
+PY
+
 echo "ALL CHECKS PASSED"
