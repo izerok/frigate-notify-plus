@@ -72,6 +72,9 @@ func newRouter(webuiFS fs.FS) *http.ServeMux {
 	// History export download (plain handler: huma has no file body type).
 	router.HandleFunc("GET /api/v1/history/export", apiv1.GetHistoryExport)
 
+	// Diagnostic bundle download (plain handler: file body; redacted).
+	router.HandleFunc("GET /api/v1/diagnostics/download", apiv1.GetDiagnosticsDownload)
+
 	// State backup download/import (plain handlers: file bodies).
 	router.HandleFunc("GET /api/v1/backups/download", apiv1.GetBackupDownload)
 	router.HandleFunc("POST /api/v1/backups/import", apiv1.PostBackupImport)

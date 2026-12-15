@@ -415,6 +415,48 @@ try {
       check('backdrop click cancels confirm + unlocks scroll',
         after.open === 'none' && !after.lock && after.result === false, JSON.stringify(after));
     });
+    // Round 8 W2: diagnostics card, backup contents, cooldown presets.
+    await page.goto(base + '#/system', { waitUntil: 'load' });
+    await page.waitForTimeout(2000);
+    await probe('diagnostics card + backup contents', async () => {
+      const st = await page.evaluate(() => ({
+        diag: !!document.getElementById('sysDiagCard'),
+        diagText: (document.getElementById('sysDiagBox') || {}).innerText?.slice(0, 120) || '',
+        download: !!document.querySelector('a[href="/api/v1/diagnostics/download"]'),
+        contents: [...document.querySelectorAll('#sysBackupList tbody td:nth-child(4)')]
+          .map(e => e.textContent.trim()),
+        versionText: (document.getElementById('sysVersionBox') || {}).innerText || '',
+      }));
+      check('diagnostics card renders with bundle download', st.diag && st.download && st.diagText.length > 10, JSON.stringify(st).slice(0, 300));
+      check('backup contents are plain words, not N items',
+        st.contents.every(c => !/^\d+ (项|items)/.test(c)), JSON.stringify(st.contents));
+      check('version card shows check state + check-now',
+        /立即检查|Check now/.test(st.versionText), st.versionText.slice(0, 200));
+    });
+    await probe('ops search aliases land', async () => {
+      const st = await page.evaluate(() => ({
+        log: searchQuery('日志').hits[0]?.id,
+        migrate: searchQuery('迁移').hits[0]?.id,
+        mqtt: searchQuery('MQTT 设置').hits[0]?.id,
+        exp: searchQuery('导出').hits.slice(0, 2).map(h => h.id),
+      }));
+      check('search 日志→diagnostics, 迁移→backup, MQTT 设置→frigate conn',
+        st.log === 'leaf:system:diagnostics' && st.migrate === 'leaf:system:backup'
+        && st.mqtt === 'leaf:frigate:conn', JSON.stringify(st));
+      check('search 导出 gives backup + ledger', st.exp.includes('export-ledger'), JSON.stringify(st));
+    });
+    await page.goto(base + '#/policy/rules', { waitUntil: 'load' });
+    await page.waitForTimeout(2000);
+    await probe('cooldown minute presets', async () => {
+      const st = await page.evaluate(() => {
+        const chip = document.querySelector('[data-cooldown-preset="600"]');
+        if (!chip) return { missing: true };
+        chip.click();
+        return { value: document.querySelector('[data-path="alerts.general.cooldown"]').value,
+          pressed: chip.getAttribute('aria-pressed') };
+      });
+      check('cooldown 10-min preset sets 600s', st.value === '600' && st.pressed === 'true', JSON.stringify(st));
+    });
     await ctx.close();
   }
 } finally {

@@ -41,6 +41,7 @@ type updateCheckState struct {
 	releaseURL string
 	checkedAt  time.Time
 	nextCheck  time.Time
+	lastErr    string
 }
 
 var (
@@ -91,23 +92,39 @@ func fetchLatestRelease(ctx context.Context, url string) (tag, htmlURL string, e
 // checkForUpdate returns the cached state, refreshing it when due.
 // The mutex is held across the fetch: checks are rare (6h TTL) and
 // this keeps concurrent console loads from stampeding the feed.
+// forceMinInterval rate-limits the console's "check now" button so a
+// held-down click cannot hammer the releases feed.
+const forceMinInterval = 30 * time.Second
+
 func checkForUpdate(ctx context.Context) updateCheckState {
+	return checkForUpdateForce(ctx, false)
+}
+
+func checkForUpdateForce(ctx context.Context, force bool) updateCheckState {
 	updateMu.Lock()
 	defer updateMu.Unlock()
 	now := updateNow()
-	if now.Before(updateState.nextCheck) {
+	if force {
+		if !updateState.checkedAt.IsZero() && now.Sub(updateState.checkedAt) < forceMinInterval {
+			return updateState
+		}
+	} else if now.Before(updateState.nextCheck) {
 		return updateState
 	}
 	tag, htmlURL, err := updateFetch(ctx, releasesURL())
 	updateState.checkedAt = now
 	if err != nil {
 		// Silent failure: keep the last known answer, retry later.
+		// lastErr lets the console distinguish "check failed" from
+		// "already on the latest version".
 		log.Debug().Err(err).Msg("Update check failed; will retry later")
+		updateState.lastErr = err.Error()
 		updateState.nextCheck = now.Add(updateCheckRetryTTL)
 		return updateState
 	}
 	updateState.latest = tag
 	updateState.releaseURL = htmlURL
+	updateState.lastErr = ""
 	updateState.nextCheck = now.Add(updateCheckTTL)
 	return updateState
 }
@@ -119,6 +136,10 @@ func ResetUpdateCheckForTest() {
 	updateState = updateCheckState{}
 }
 
+type VersionCheckInput struct {
+	Force bool `query:"force" doc:"Bypass the 6h cache and check now (rate-limited to once per 30s)"`
+}
+
 type VersionCheckOutput struct {
 	Body struct {
 		Current         string    `json:"current"`
@@ -127,22 +148,24 @@ type VersionCheckOutput struct {
 		UpdateAvailable bool      `json:"update_available"`
 		ReleaseURL      string    `json:"release_url,omitempty"`
 		CheckedAt       time.Time `json:"checked_at,omitempty"`
+		CheckError      string    `json:"check_error,omitempty"`
 	}
 }
 
 // GetVersionCheck reports whether a newer release exists. With the
 // check disabled it answers enabled:false and makes no outbound call.
-func GetVersionCheck(ctx context.Context, input *struct{}) (*VersionCheckOutput, error) {
+func GetVersionCheck(ctx context.Context, input *VersionCheckInput) (*VersionCheckOutput, error) {
 	resp := &VersionCheckOutput{}
 	resp.Body.Current = config.Internal.AppVersion
 	resp.Body.Enabled = config.ConfigData.Alerts.General.UpdateCheckOn()
 	if !resp.Body.Enabled {
 		return resp, nil
 	}
-	state := checkForUpdate(ctx)
+	state := checkForUpdateForce(ctx, input != nil && input.Force)
 	resp.Body.Latest = state.latest
 	resp.Body.ReleaseURL = state.releaseURL
 	resp.Body.CheckedAt = state.checkedAt
+	resp.Body.CheckError = state.lastErr
 	resp.Body.UpdateAvailable = state.latest != "" &&
 		util.CompareVersions(state.latest, resp.Body.Current) > 0
 	return resp, nil
