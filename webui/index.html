@@ -2409,9 +2409,14 @@ a.sb-item{box-sizing:border-box}
   #dashFirstReal{order:2}
   #page-dashboard .dash-main-grid{display:contents}
   #page-dashboard .dash-quick-card{order:3}
-  #dashStats{order:4}
-  #page-dashboard .dash-recent-card{order:5}
-  #dashTips{order:6}
+  /* r10: four-question + disturbance after quick controls so the
+     silence buttons stay in the first mobile screen even with a
+     today-failures needs row; reserve their heights for CLS. */
+  #dashFour{order:4;min-height:186px}
+  #dashDisturb{order:5;min-height:176px}
+  #dashStats{order:6}
+  #page-dashboard .dash-recent-card{order:7}
+  #dashTips{order:8}
   #dashQuickBody .mute-disambig{order:2}
 }
 .dash-tips{margin-bottom:14px}.dash-tips ul{margin:8px 0;padding-left:20px;line-height:1.7}
