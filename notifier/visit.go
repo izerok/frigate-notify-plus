@@ -75,7 +75,7 @@ func (t *visitTracker) check(camera, label string, settings models.General, now 
 	t.visits[key] = &visitState{camera: camera, label: label, first: now, last: now, window: window}
 	t.mu.Unlock()
 	if expired != nil {
-		dispatchVisitSummary(expired)
+		visitSummaryDispatch(expired)
 	}
 	return false, level, 0
 }
@@ -96,7 +96,7 @@ func (t *visitTracker) flushExpired(now time.Time) []*visitState {
 	}
 	t.mu.Unlock()
 	for _, v := range done {
-		dispatchVisitSummary(v)
+		visitSummaryDispatch(v)
 	}
 	return done
 }
@@ -112,6 +112,10 @@ func StartVisitMergeMonitor() {
 		}
 	}()
 }
+
+// visitSummaryDispatch is the summary sender; tests stub it so unit
+// tests never deliver through real configured channels.
+var visitSummaryDispatch = dispatchVisitSummary
 
 // dispatchVisitSummary sends the one closing summary for a visit. Like
 // disconnect alerts it respects the global switch only and bypasses

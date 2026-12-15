@@ -10,7 +10,17 @@ import (
 // Audit A1 acceptance: 20 same-label triggers in 10 minutes at the
 // default (balanced) level produce at most 2 notifications — the first
 // alert plus one closing summary — and the three levels are monotonic.
+func stubVisitDispatch(t *testing.T) *[]*visitState {
+	t.Helper()
+	var got []*visitState
+	old := visitSummaryDispatch
+	visitSummaryDispatch = func(v *visitState) { got = append(got, v) }
+	t.Cleanup(func() { visitSummaryDispatch = old })
+	return &got
+}
+
 func TestVisitMergeFloodSimulation(t *testing.T) {
+	stubVisitDispatch(t)
 	base := time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC)
 	for _, tc := range []struct {
 		level string
@@ -56,6 +66,7 @@ func TestVisitMergeFloodSimulation(t *testing.T) {
 // A new visit after a quiet gap notifies immediately; different
 // camera/label pairs never fold into each other.
 func TestVisitMergeNewVisitAndKeys(t *testing.T) {
+	stubVisitDispatch(t)
 	base := time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC)
 	tr := &visitTracker{}
 	settings := models.General{VisitMerge: "sensitive"} // 2m window
