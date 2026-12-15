@@ -2514,6 +2514,37 @@ body.dash-first-error #connBanner{display:none}
 /* r11 B3: the toggle already names the panel; don't repeat the title. */
 #page-history.ask-open .ask-head{display:none}
 .title-preset-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:-2px 0 10px}
+
+/* ---- round 13: honest state ---- */
+/* B3/B1: pill never green when nothing can send / everything muted */
+.notif-pill.setup{background:var(--fn-surface-3);color:var(--fn-text-muted)}
+.notif-pill.muted{background:var(--fn-warn-soft);color:var(--fn-warn)}
+/* B2: menus flip up instead of opening past the viewport bottom */
+details.menu-up>.menu-items,details.menu-up>.prof-menu-items,details.menu-up>.row-menu-items,details.menu-up>.theme-pop{top:auto;bottom:calc(100% + 5px)}
+/* C3: save button grades by dirty state (clean = quiet, dirty = primary) */
+#saveBtn:not(.has-changes),#tplSaveBtn:not(.has-changes){background:var(--fn-surface-3);color:var(--fn-text-muted);box-shadow:none}
+#saveBtn.has-changes,#tplSaveBtn.has-changes{box-shadow:0 0 0 2px color-mix(in srgb,var(--fn-accent-fill) 45%,transparent)}
+/* B6/what-if preview blocks */
+.threat-preview,.whatif-box{grid-column:1/-1;margin-top:12px;border:1px solid var(--fn-border);border-radius:var(--r-card);padding:12px 16px;background:var(--fn-surface-2)}
+.threat-preview h3,.whatif-box h3{margin:0 0 8px;font-size:var(--t-card)}
+.threat-preview .tp-row{display:flex;flex-wrap:wrap;gap:4px 14px;padding:4px 0;font-size:var(--t-body)}
+.threat-preview .tp-chan{font-weight:600;min-width:96px}
+.threat-preview .tp-band{color:var(--fn-text-muted)}
+.whatif-box .whatif-result{margin:8px 0 0;font-size:var(--t-body)}
+.mute-reason{color:var(--fn-warn);font-weight:600}
+/* B5: mobile tap targets — the controls themselves reach 32px+ */
+@media (max-width:720px){
+  input[type=checkbox]{width:48px;height:32px}
+  input[type=checkbox]::after{top:4px;left:4px;width:24px;height:24px}
+  input[type=checkbox]:checked::after{transform:translateX(16px)}
+  .chip input[type=checkbox]{width:32px;height:32px}
+  .prof-enable input[type=checkbox]{width:48px;height:32px}
+  .prof-enable input[type=checkbox]::after{top:4px;left:4px;width:24px;height:24px}
+  .prof-enable input[type=checkbox]:checked::after{transform:translateX(16px)}
+  .scene-member input[type=checkbox]{width:48px;height:32px}
+  .threat-check{display:inline-flex;align-items:center;min-height:44px;min-width:44px;justify-content:center}
+  .field>label:has(>input[type=checkbox]){display:flex;align-items:center;gap:8px;min-height:44px}
+}
 </style>
 </head>
 <body>
@@ -2675,6 +2706,7 @@ body.dash-first-error #connBanner{display:none}
                   <option value="480" data-i18n="mute.dur8h">8 小时</option>
                   <option value="custom" data-i18n="mute.durCustom">自定义…</option>
                 </select>
+                <select id="muteReason" aria-label="静默原因（可选）" data-i18n-aria="mute.ariaReason"><option value="" data-i18n="mute.reasonNone">不填原因</option><option value="maintenance" data-i18n="mute.reasonMaintenance">维护</option><option value="guests" data-i18n="mute.reasonGuests">家里有客人</option><option value="sleep" data-i18n="mute.reasonSleep">睡觉休息</option><option value="other" data-i18n="mute.reasonOther">其他</option></select>
                 <input type="number" id="muteCustom" min="1" max="10080" value="120" aria-label="自定义分钟数" data-i18n-aria="mute.ariaCustomMinutes" style="display:none;max-width:120px">
                 <button type="button" class="btn primary" onclick="setMute(muteMinutes())"><svg class="icon" aria-hidden="true"><use href="#i-mute"></use></svg><span data-i18n="mute.muteBtn">静默</span></button>
               </div>
@@ -2886,6 +2918,7 @@ body.dash-first-error #connBanner{display:none}
               <option value="480" data-i18n="mute.dur8h">8 小时</option>
               <option value="custom" data-i18n="mute.durCustom">自定义…</option>
             </select>
+            <select id="ctrlMuteReason" aria-label="静默原因（可选）" data-i18n-aria="mute.ariaReason"><option value="" data-i18n="mute.reasonNone">不填原因</option><option value="maintenance" data-i18n="mute.reasonMaintenance">维护</option><option value="guests" data-i18n="mute.reasonGuests">家里有客人</option><option value="sleep" data-i18n="mute.reasonSleep">睡觉休息</option><option value="other" data-i18n="mute.reasonOther">其他</option></select>
             <input type="number" id="ctrlMuteCustom" min="1" max="10080" value="120" aria-label="自定义分钟数" data-i18n-aria="mute.ariaCustomMinutes" style="display:none;max-width:120px">
             <button type="button" class="btn primary" onclick="ctrlSetMute()"><svg class="icon" aria-hidden="true"><use href="#i-mute"></use></svg><span data-i18n="mute.muteBtn">静默</span></button>
             <button type="button" class="btn" onclick="muteGlobal1h(this)" data-i18n="ctrl.muteGlobalBtn">全部静默 1 小时</button>
@@ -3085,6 +3118,7 @@ body.dash-first-error #connBanner{display:none}
     </div>
     <div class="modal-body">
       <div class="field"><label data-i18n="mute.dialogCamera">相机</label><div class="mono" id="histMuteCamera"></div></div>
+      <div class="field"><label data-i18n="mute.reasonLabel">原因（可选）</label><select id="histMuteReason" aria-label="静默原因（可选）" data-i18n-aria="mute.ariaReason"><option value="" data-i18n="mute.reasonNone">不填原因</option><option value="maintenance" data-i18n="mute.reasonMaintenance">维护</option><option value="guests" data-i18n="mute.reasonGuests">家里有客人</option><option value="sleep" data-i18n="mute.reasonSleep">睡觉休息</option><option value="other" data-i18n="mute.reasonOther">其他</option></select></div>
       <div class="field"><label data-i18n="mute.dialogDuration">时长</label><select id="histMuteMinutes" aria-label="静默时长" data-i18n-aria="mute.ariaDuration"><option value="30" data-i18n="mute.dur30">30 分钟</option><option value="60" selected data-i18n="mute.dur1h">1 小时</option><option value="180" data-i18n="mute.dur3h">3 小时</option><option value="480" data-i18n="mute.dur8h">8 小时</option></select></div>
     </div>
     <div class="modal-foot">
@@ -3276,6 +3310,8 @@ Object.assign(I18N.zh, {"cfg.mqttPort": "MQTT 端口", "wiz.mqttUserLabel": "MQT
 Object.assign(I18N.en, {"cfg.mqttPort": "MQTT port", "wiz.mqttUserLabel": "MQTT username (optional)", "wiz.mqttPassLabel": "MQTT password (optional)", "wiz.mqttAuthHelp": "Fill these only if your Frigate MQTT broker requires a login; otherwise leave them empty.", "wiz.mqttBadPort": "The MQTT port looks wrong — use host:port, e.g. 192.168.1.10:1883.", "wiz.mqttAuthHalf": "Enter both the MQTT username and password, or leave both empty.", "dash.needFrigateImpactWebapi": "New events will not trigger notifications; ones already sent are unaffected.", "dash.needFrigateImpactMqtt": "New events still arrive over MQTT, but snapshots, details and AI descriptions may be missing.", "dash.needMqttImpact": "New events will not trigger notifications, and AI descriptions and switch sync are paused too.", "dash.needLastEvent": "Last event received {time} (about {ago} ago)", "dash.needNoEventYet": "No event has been received since this run started", "dash.needDownSince": "first noticed by this page about {ago} ago", "dash.agoJustNow": "a moment", "dash.agoMin": "{n} min", "dash.agoHour": "{n} h", "dash.agoDay": "{n} d", "notif.pillOnConnBad": "Notifications on · connection problem", "notif.pillOnConnBadShort": "On · problem", "dash.statRateRun": "Delivery rate (this run)", "dash.statFailedRun": "{n} failed (this run)", "fb.markedFalseToast": "Marked as a false alarm", "fb.markedUsefulToast": "Marked as useful", "fb.unmarkedToast": "Mark removed", "ctrl.sceneActivatedNamed": "Scene “{name}” is now active", "sys.loginExpiredTitle": "Your session expired", "sys.loginExpiredBody": "Sign in again — your unsaved edits stay on this page and can still be saved.", "sys.confirmPw": "Enter the new password again", "sys.pwMismatch": "The two passwords do not match. Please re-enter them.", "chan.addTopBtn": "Add a channel", "chan.addTopHint": "Add a new kind of channel (e.g. ntfy, Bark) without scrolling to the bottom."});
 Object.assign(I18N.zh, {"dash.qTitle": "首屏三问", "dash.qHandle": "现在要处理吗", "dash.qHandleNone": "不用处理，一切正常", "dash.qHandleN": "有 {n} 项要处理", "dash.qHandleUnknown": "状态未知，先刷新看看", "dash.qSilence": "静默状态", "dash.qSilenceOn": "正常提醒中", "dash.qSilencePaused": "已暂停，不会提醒", "dash.qSilenceMuted": "全部静默到 {time}", "dash.qLast": "最近一条发了什么", "dash.qLastNone": "还没发过通知", "dash.qLastAt": "{camera} · {time} 发的", "sentinel.title": "连接哨兵", "sentinel.frigate": "Frigate", "sentinel.mqtt": "MQTT", "sentinel.channels": "通知渠道", "sentinel.cameras": "相机", "sentinel.ok": "正常", "sentinel.down": "已断开 {dur}", "sentinel.unknown": "未知", "sentinel.badChannels": "{n} 个渠道最近失败", "sentinel.durMin": "{n} 分钟", "sentinel.durHour": "{h} 小时 {m} 分钟", "sentinel.durSec": "不到 1 分钟", "hist.whyNot": "最近为什么没发", "hist.whyNotNone": "最近 24 小时没有被拦下或失败的通知", "hist.whyNotLine": "{reason} ×{n}", "hist.whyNotFix": "去处理", "hist.fixVisit": "改合并强度", "hist.reason.visit_merged": "同一次到访已合并（防刷屏）", "hist.title.visitSummary": "{camera} · {label} 持续活动", "hist.detail.visitSummary": "到访汇总：持续约 {minutes} 分钟，共 {total} 次，重复提醒已合并", "cfg.visitMerge": "一次到访一条（防刷屏）", "cfg.visitQuiet": "安静", "cfg.visitBalanced": "均衡", "cfg.visitSensitive": "灵敏", "cfg.visitOff": "不合并", "cfg.visitHint": "同一相机同一对象短时间内反复触发只发第一条，活动停下来后再发一条汇总。安静合并得最久，灵敏最快再提醒。", "cfg.visitLegacy": "你已设了冷却时间，现有节奏保持不变、合并暂未启用；选一档后合并与冷却一起生效。", "cfg.visitDefault": "当前是默认「均衡」档；选一档即固定下来。", "hist.gate.visit_merge": "到访合并"});
 Object.assign(I18N.en, {"dash.qTitle": "At a glance", "dash.qHandle": "Anything to handle?", "dash.qHandleNone": "Nothing — all clear", "dash.qHandleN": "{n} item(s) need attention", "dash.qHandleUnknown": "Status unknown — refresh to check", "dash.qSilence": "Quiet state", "dash.qSilenceOn": "Alerting normally", "dash.qSilencePaused": "Paused — no alerts will fire", "dash.qSilenceMuted": "All muted until {time}", "dash.qLast": "Last alert sent", "dash.qLastNone": "No alert sent yet", "dash.qLastAt": "{camera} · {time} sent", "sentinel.title": "Connection sentinel", "sentinel.frigate": "Frigate", "sentinel.mqtt": "MQTT", "sentinel.channels": "Channels", "sentinel.cameras": "Cameras", "sentinel.ok": "OK", "sentinel.down": "down for {dur}", "sentinel.unknown": "unknown", "sentinel.badChannels": "{n} channel(s) failing recently", "sentinel.durMin": "{n} min", "sentinel.durHour": "{h} h {m} min", "sentinel.durSec": "under a minute", "hist.whyNot": "Why recent alerts did not send", "hist.whyNotNone": "Nothing was held back or failed in the last 24 hours", "hist.whyNotLine": "{reason} ×{n}", "hist.whyNotFix": "Fix it", "hist.fixVisit": "Tune merging", "hist.reason.visit_merged": "Merged into the same visit (anti-flood)", "hist.title.visitSummary": "{camera} · {label} still active", "hist.detail.visitSummary": "Visit summary: active about {minutes} min, {total} triggers, repeats merged", "cfg.visitMerge": "One alert per visit (anti-flood)", "cfg.visitQuiet": "Quiet", "cfg.visitBalanced": "Balanced", "cfg.visitSensitive": "Sensitive", "cfg.visitOff": "No merging", "cfg.visitHint": "Repeat triggers for the same camera and label send only the first alert, then one summary when activity stops. Quiet merges longest; Sensitive re-alerts soonest.", "cfg.visitLegacy": "You already set a cooldown, so your current rhythm is unchanged and merging stays off until you pick a level; then both apply together.", "cfg.visitDefault": "Currently the default Balanced level; picking a level pins it.", "hist.gate.visit_merge": "Visit merge"});
+Object.assign(I18N.zh, {"notif.pillMuted": "全部静默到 {time}", "notif.pillMutedShort": "静默中", "notif.pillNoChannel": "未配置渠道", "notif.pillNoChannelShort": "待配置", "sentinel.ok": "现在正常", "sentinel.recoveredToday": "现在正常 · 今日失败 {n}", "dash.statChannelsOk": "{total} 个渠道 · 现在全部正常", "dash.qSilenceMutedR": "全部静默到 {time} · {reason}", "mute.reasonLabel": "原因（可选）", "mute.reasonNone": "不填原因", "mute.reasonMaintenance": "维护", "mute.reasonGuests": "家里有客人", "mute.reasonSleep": "睡觉休息", "mute.reasonOther": "其他", "mute.autoResume": "到期自动恢复", "mute.ariaReason": "静默原因（可选）", "save.clean": "已保存", "save.dirtyN": "保存并重载 · {n} 处修改", "threat.previewTitle": "打断预览：各威胁等级在你的渠道上会怎样", "threat.previewNone": "还没有已启用的渠道；配好渠道后这里会按渠道列出普通 / 可疑 / 严重分别会不会响。", "threat.previewQuiet": "静默时段 {start}–{end} 内全部压下，不分威胁等级。", "threat.priUrgent": "最高优先，会响", "threat.priHigh": "高优先，会响", "threat.priDefault": "普通优先", "threat.priLow": "低优先，不响", "threat.priMin": "最低优先，不响", "threat.gotifyPri": "优先 {n}（越大越打断）", "threat.poEmergency": "紧急：重复响直到确认", "threat.poHigh": "高优先：穿透静音", "threat.poNormal": "普通", "threat.poQuiet": "安静送达，不响", "threat.poNone": "只记账，不通知", "threat.tgSilent": "静默送达（不响）", "threat.tgAudible": "会响", "threat.barkPassive": "静默送达，不响", "threat.barkActive": "会响", "threat.barkTimeSensitive": "时效性：穿透专注模式", "threat.barkDefault": "默认，会响", "threat.sameAll": "三档一样：{level}", "threat.noMap": "不分威胁等级，三档一样", "whatif.title": "改参预演（用昨天真实账本回放）", "whatif.btn": "用昨天数据预演", "whatif.loading": "正在回放昨天…", "whatif.result": "昨天实际发出 {n} 条；按当前页面参数（冷却 {cd} 秒 · 每小时上限 {cap} · 合并 {merge}）回放约 {m} 条。", "whatif.note": "粗略预演：只回放昨天已发出的记录，被拦下的不会因放宽参数补算进来。保存前先看方向，真实效果以账本为准。", "whatif.none": "昨天没有已发送记录，没法回放。正常用一天后再来预演。", "whatif.fail": "预演失败：拿不到昨天账本。", "whatif.capNone": "不限"});
+Object.assign(I18N.en, {"notif.pillMuted": "All muted until {time}", "notif.pillMutedShort": "Muted", "notif.pillNoChannel": "No channels yet", "notif.pillNoChannelShort": "Setup", "sentinel.ok": "OK now", "sentinel.recoveredToday": "OK now · {n} failed today", "dash.statChannelsOk": "{total} channels · all healthy now", "dash.qSilenceMutedR": "All muted until {time} · {reason}", "mute.reasonLabel": "Reason (optional)", "mute.reasonNone": "No reason", "mute.reasonMaintenance": "Maintenance", "mute.reasonGuests": "Guests over", "mute.reasonSleep": "Sleeping", "mute.reasonOther": "Other", "mute.autoResume": "resumes automatically", "mute.ariaReason": "Mute reason (optional)", "save.clean": "Saved", "save.dirtyN": "Save & reload · {n} change(s)", "threat.previewTitle": "Interrupt preview: what each threat level does on your channels", "threat.previewNone": "No enabled channels yet — once configured, this lists per channel whether Normal / Suspicious / Critical will make a sound.", "threat.previewQuiet": "During quiet hours {start}–{end} everything is held back, whatever the threat level.", "threat.priUrgent": "urgent priority, sounds", "threat.priHigh": "high priority, sounds", "threat.priDefault": "default priority", "threat.priLow": "low priority, silent", "threat.priMin": "min priority, silent", "threat.gotifyPri": "priority {n} (higher interrupts more)", "threat.poEmergency": "emergency: repeats until acknowledged", "threat.poHigh": "high: bypasses silent mode", "threat.poNormal": "normal", "threat.poQuiet": "quiet delivery, no sound", "threat.poNone": "logged only, no notification", "threat.tgSilent": "silent delivery (no sound)", "threat.tgAudible": "sounds", "threat.barkPassive": "passive delivery, no sound", "threat.barkActive": "sounds", "threat.barkTimeSensitive": "time-sensitive: breaks through Focus", "threat.barkDefault": "default, sounds", "threat.sameAll": "same for all bands: {level}", "threat.noMap": "same for all threat levels", "whatif.title": "What-if preview (replay yesterday's ledger)", "whatif.btn": "Preview with yesterday's data", "whatif.loading": "Replaying yesterday…", "whatif.result": "Yesterday {n} alerts actually sent; replaying with the values on this page (cooldown {cd}s · cap {cap}/h · merge {merge}) gives about {m}.", "whatif.note": "Rough preview: only yesterday's sent entries are replayed; held-back ones are not re-added when you loosen values. Check the direction before saving; the ledger is the truth.", "whatif.none": "Nothing was sent yesterday, so there is nothing to replay yet. Use it for a day, then preview.", "whatif.fail": "Preview failed: could not load yesterday's ledger.", "whatif.capNone": "none"});
 function t(k){ const d = I18N[LANG]; if(d && d[k] !== undefined) return d[k]; const z = I18N.zh; return (z && z[k] !== undefined) ? z[k] : k; }
 function secLabel(s){ return (s && s.labelKey) ? t(s.labelKey) : t('nav.config'); }
 function applyStaticI18n(){
@@ -5992,6 +6028,7 @@ let dashTodaySent = null;
 let dashStats = null;   // {sent, suppressed, topReason, topCount, failed, rate, channels, channelsBad, lastSent}
 let dashNeeds = [];     // [{cls, text, btnLabel, go}]
 let dashGlobalMuteUntil = '';
+let dashGlobalMuteReason = '';
 function dashTrendSvg(){
   const now = Date.now(), buckets = new Array(24).fill(0);
   (lastHistory||[]).forEach(h=>{
@@ -6054,6 +6091,26 @@ function sentinelDurText(since){
   if(mins < 60) return t('sentinel.durMin').replace('{n}', mins);
   return t('sentinel.durHour').replace('{h}', Math.floor(mins/60)).replace('{m}', mins%60);
 }
+function muteReasonLabel(r){
+  const map = {maintenance:'mute.reasonMaintenance', guests:'mute.reasonGuests',
+    sleep:'mute.reasonSleep', other:'mute.reasonOther'};
+  return map[r] ? t(map[r]) : '';
+}
+function muteReasonOptionsHtml(){
+  return '<option value="">' + esc(t('mute.reasonNone')) + '</option>'
+    + ['maintenance','guests','sleep','other'].map(r =>
+      '<option value="' + r + '">' + esc(t('mute.reason' + r[0].toUpperCase() + r.slice(1))) + '</option>').join('');
+}
+// R13 B1: every quiet-state change re-renders every surface that states
+// it (quick controls, three questions, KPI strip, needs, topbar pill,
+// sidebar) in the same tick — never a 30s false-green after muting.
+function refreshQuietSurfaces(){
+  renderQuickControls();
+  renderThreeQ();
+  renderDashStats();
+  renderNeedsAttention();
+  renderSideStatus();
+}
 function renderThreeQ(){
   const box = document.getElementById('dashThreeQ');
   const sbox = document.getElementById('dashSentinel');
@@ -6063,8 +6120,9 @@ function renderThreeQ(){
     ? {cls:'warn', val:t('dash.qHandleUnknown')}
     : (needsN ? {cls:'bad', val:t('dash.qHandleN').replace('{n}', needsN)}
               : {cls:'ok', val:t('dash.qHandleNone')});
+  const muteReason = muteReasonLabel(dashGlobalMuteReason);
   const silence = sideNotifOn===false ? {cls:'bad', val:t('dash.qSilencePaused')}
-    : (dashGlobalMuteUntil ? {cls:'warn', val:t('dash.qSilenceMuted').replace('{time}', fmtTime(dashGlobalMuteUntil,'').slice(0,5))}
+    : (dashGlobalMuteUntil ? {cls:'warn', val:(muteReason ? t('dash.qSilenceMutedR').replace('{reason}', muteReason) : t('dash.qSilenceMuted')).replace('{time}', fmtTime(dashGlobalMuteUntil,'').slice(0,5))}
                            : {cls:'ok', val:t('dash.qSilenceOn')});
   const lastSent = (lastHistory||[]).find(h=>histDecisionOf(h)==='sent' || histDecisionOf(h)==='partial');
   const last = lastSent
@@ -6096,7 +6154,10 @@ function renderThreeQ(){
   else if(sent.some(x=>x.key.indexOf('camera:')===0)) h += item(t('sentinel.cameras'), 'ok', t('sentinel.ok'));
   h += d.channelsBad
     ? item(t('sentinel.channels'), 'warn', t('sentinel.badChannels').replace('{n}', d.channelsBad))
-    : item(t('sentinel.channels'), d.channels ? 'ok' : 'warn', d.channels ? t('sentinel.ok') : t('sentinel.unknown'));
+    : (!d.channels ? item(t('sentinel.channels'), 'warn', t('sentinel.unknown'))
+      : (dashTodayFailed > 0
+          ? item(t('sentinel.channels'), 'warn', t('sentinel.recoveredToday').replace('{n}', dashTodayFailed))
+          : item(t('sentinel.channels'), 'ok', t('sentinel.ok'))));
   sbox.innerHTML = h + '</div>';
 }
 function renderDashStats(){
@@ -6336,18 +6397,21 @@ function renderQuickControls(){
 async function muteGlobal1h(btn){
   await withBusy('mute-global', btn, async ()=>{
     const prev = dashGlobalMuteUntil;
+    const prevReason = dashGlobalMuteReason;
     const until = new Date(Date.now() + 60*60000);
     dashGlobalMuteUntil = until.toISOString();
-    renderQuickControls();
+    dashGlobalMuteReason = '';
+    refreshQuietSurfaces();
     focusQuickMute();
     try{
       const r = await api('/api/v1/mute', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({scope:'global', camera:'', minutes:60})});
       if(r.until) dashGlobalMuteUntil = r.until;
+      refreshQuietSurfaces();
       toast(t('dash.muteGlobalToast').replace('{time}', fmtClock(r.until, 60)),
         {kind:'ok', actionLabel:t('common.undo'), onAction:()=>unmuteGlobal()});
       loadMutes();
     }catch(e){
-      dashGlobalMuteUntil = prev; renderQuickControls();
+      dashGlobalMuteUntil = prev; dashGlobalMuteReason = prevReason; refreshQuietSurfaces();
       toastErr(t('mute.failedPrefix'), e, {});
     }
   });
@@ -7211,7 +7275,7 @@ async function loadStatus(light, btn){
           actions:[{label:t('dash.viewFailedToday'), primary:true, go:"goLedgerFilter({result:'failed',today:true})"},
                    {label:t('err.diagDownload'), go:"location.href='/api/v1/diagnostics/download'"}]});
       if(failed===0) dashNeeds = dashNeeds.filter(n=>n.key!=='today-failed');
-      renderDashStats(); renderNeedsAttention(); renderSideStatus(); updateNavSubtitles();
+      renderDashStats(); renderNeedsAttention(); renderSideStatus(); updateNavSubtitles(); renderThreeQ();
     }catch(_){ /* stat strip keeps status-derived numbers */ }
     try{
       dashDisturb = await api('/api/v1/ledger/summary?window=24h');
@@ -7305,7 +7369,8 @@ async function ctrlSetMute(){
     const n = parseInt(dur.value, 10);
     minutes = (isFinite(n) && n>0) ? n : 60;
   }
-  await doMute(camera, minutes);
+  const rs = document.getElementById('ctrlMuteReason');
+  await doMute(camera, minutes, rs ? rs.value : '');
 }
 function muteCameraSelChanged(){
   const sel = document.getElementById('muteCameraSel');
@@ -7335,7 +7400,7 @@ function muteMinutes(){
   const n = parseInt(sel.value, 10);
   return (isFinite(n) && n>0) ? n : 60;
 }
-async function doMute(camera, minutes){
+async function doMute(camera, minutes, reason){
   const result = await withBusy('mute:' + camera, null, async ()=>{
     // Optimistic preview: the mute row appears before the POST lands;
     // loadMutes() reconciles, failure removes it again.
@@ -7350,7 +7415,7 @@ async function doMute(camera, minutes){
       else b.innerHTML = '<div class="mute-list">' + row + '</div>';
     });
     try{
-      const r = await api('/api/v1/mute', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({camera, minutes})});
+      const r = await api('/api/v1/mute', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({camera, minutes, reason: reason || ''})});
       toast(t('mute.mutedToast') + camera + t('mute.untilInfix') + fmtClock(r.until, minutes),
         {kind:'ok', actionLabel:t('common.undo'), onAction:()=>unmuteCamera(camera)});
       loadMutes();
@@ -7367,7 +7432,8 @@ async function doMute(camera, minutes){
 async function setMute(minutes){
   const camera = muteCameraValue();
   if(!camera){ toast(t('mute.needCamera')); return; }
-  await doMute(camera, minutes);
+  const rs = document.getElementById('muteReason');
+  await doMute(camera, minutes, rs ? rs.value : '');
 }
 // v0.1.7 (F11): muting from history stays on the history page — a small
 // dialog instead of jumping to the dashboard to prefill its mute form.
@@ -7396,7 +7462,8 @@ async function confirmHistMute(){
   const btn = document.getElementById('histMuteConfirmBtn');
   if(btn) btn.disabled = true;
   try{
-    if(await doMute(camera, minutes)) closeHistMuteModal();
+    const rs = document.getElementById('histMuteReason');
+    if(await doMute(camera, minutes, rs ? rs.value : '')) closeHistMuteModal();
   }finally{ if(btn) btn.disabled = false; }
 }
 function remainingMinutes(until){
@@ -7412,7 +7479,8 @@ async function loadMutes(){
     const mutes = (res.mutes||[]).filter(m=>m && (m.camera || m.scope==='global'));
     const gm = mutes.find(m=>m.scope==='global');
     dashGlobalMuteUntil = gm ? (gm.until||'') : '';
-    renderQuickControls();
+    dashGlobalMuteReason = gm ? (gm.reason||'') : '';
+    refreshQuietSurfaces();
     if(!mutes.length){
       box.innerHTML = t('mute.noneActive');
       return;
@@ -7421,22 +7489,26 @@ async function loadMutes(){
       const rem = (m.remaining_seconds!==undefined && m.remaining_seconds!==null) ? Math.max(0, Math.round(m.remaining_seconds/60)) : remainingMinutes(m.until);
       const until = m.until ? fmtDateTime(m.until) : '';
       const isGlobal = m.scope==='global';
+      const reason = muteReasonLabel(m.reason);
       return '<div class="mute-item"><svg class="icon" aria-hidden="true" style="color:var(--fn-warn)"><use href="#i-mute"></use></svg>'
         + '<b>'+esc(isGlobal ? t('mute.globalLabel') : m.camera)+t('mute.mutingPill')
+        + (reason ? '<span class="mute-reason">' + esc(reason) + '</span> ' : '')
         + t('mute.remaining')+rem+t('mute.minutesSuffix')
-        + (until ? t('mute.untilPrefix')+esc(until)+'</span>' : '')
+        + (until ? t('mute.untilPrefix')+esc(until)+' · '+esc(t('mute.autoResume'))+'</span>' : '')
         + (isGlobal
           ? '<button type="button" class="btn btn-sm" onclick="unmuteGlobal(this)">'+t('mute.unmuteGlobalBtn')+'</button></div>'
           : '<button type="button" class="btn btn-sm" data-camera="'+esc(m.camera)+t('mute.unmuteBtn'));
     }).join('') + '</div>';
   }catch(e){ box.innerHTML = errorHtml(e, 'loadMutes()'); }
-  renderQuickControls();
+  refreshQuietSurfaces();
 }
 async function unmuteGlobal(btn){
   await withBusy('mute-global', btn, async ()=>{
     const prev = dashGlobalMuteUntil;
+    const prevReason = dashGlobalMuteReason;
     dashGlobalMuteUntil = '';
-    renderQuickControls();
+    dashGlobalMuteReason = '';
+    refreshQuietSurfaces();
     focusQuickMute();
     try{
       await api('/api/v1/mute?scope=global', {method:'DELETE'});
@@ -7444,7 +7516,7 @@ async function unmuteGlobal(btn){
         {kind:'ok', actionLabel:t('common.undo'), onAction:()=>muteGlobal1h()});
       loadMutes();
     }catch(e){
-      dashGlobalMuteUntil = prev; renderQuickControls();
+      dashGlobalMuteUntil = prev; dashGlobalMuteReason = prevReason; refreshQuietSurfaces();
       toastErr(t('mute.unmuteFailed'), e, {});
     }
   });
@@ -8700,6 +8772,112 @@ function scrollToCapMatrix(){
       el.classList.add('cap-flash'); setTimeout(()=>el.classList.remove('cap-flash'), 1600); }
   }, 80);
 }
+// R13 B6: what each threat band actually does on the user's own
+// enabled channels (priority/silent/level semantics per provider),
+// read from the form values so edits preview before saving.
+function threatPreviewHtml(al){
+  const gen = (al && al.general) || {};
+  const tp = gen.threat_priority || {};
+  const tpVal = (k, d)=> (tp[k]===undefined || tp[k]===null) ? d : tp[k];
+  const bands = [['normal', t('threat.normal')], ['suspicious', t('threat.suspicious')], ['critical', t('threat.critical')]];
+  const ntfyWord = v => t(v>=5 ? 'threat.priUrgent' : v===4 ? 'threat.priHigh' : v===3 ? 'threat.priDefault' : v===2 ? 'threat.priLow' : 'threat.priMin');
+  const poWord = v => t(v>=2 ? 'threat.poEmergency' : v===1 ? 'threat.poHigh' : v===0 ? 'threat.poNormal' : v===-1 ? 'threat.poQuiet' : 'threat.poNone');
+  const bandText = (provider, prof, band) => {
+    if(provider==='ntfy') return ntfyWord(Number(tpVal('ntfy_'+band, TP_DEFAULTS['ntfy_'+band])));
+    if(provider==='gotify') return t('threat.gotifyPri').replace('{n}', prof.priority || tpVal('gotify_'+band, TP_DEFAULTS['gotify_'+band]));
+    if(provider==='pushover') return poWord(Number(prof.priority || tpVal('pushover_'+band, TP_DEFAULTS['pushover_'+band])));
+    if(provider==='telegram') return t(tpVal('telegram_silent_'+band, TP_DEFAULTS['telegram_silent_'+band]) ? 'threat.tgSilent' : 'threat.tgAudible');
+    return null;
+  };
+  const rows = [];
+  PROVIDERS.forEach(k=>{
+    (Array.isArray(al[k]) ? al[k] : []).forEach((prof, i)=>{
+      if(!prof || prof.enabled===false) return;
+      let cells;
+      if(k==='bark'){
+        const lv = prof.level || '';
+        const word = t(lv==='passive' ? 'threat.barkPassive' : lv==='active' ? 'threat.barkActive'
+          : lv==='timeSensitive' ? 'threat.barkTimeSensitive' : 'threat.barkDefault');
+        cells = '<span class="tp-band">' + esc(t('threat.sameAll').replace('{level}', word)) + '</span>';
+      }else if(bandText(k, prof, 'normal') !== null){
+        cells = bands.map(b=>'<span class="tp-band">' + esc(b[1]) + ' = ' + esc(bandText(k, prof, b[0])) + '</span>').join('');
+      }else{
+        cells = '<span class="tp-band">' + esc(t('threat.noMap')) + '</span>';
+      }
+      rows.push('<div class="tp-row"><span class="tp-chan">' + esc(providerLabel(k) + ' #' + i) + '</span>' + cells + '</div>');
+    });
+  });
+  const q = al.quiet || {};
+  return '<div class="threat-preview" id="threatPreview"><h3>' + esc(t('threat.previewTitle')) + '</h3>'
+    + (rows.length ? rows.join('') : '<p class="muted" style="margin:0">' + esc(t('threat.previewNone')) + '</p>')
+    + (q.start && q.end ? '<p class="muted" style="margin:8px 0 0">' + esc(t('threat.previewQuiet').replace('{start}', q.start).replace('{end}', q.end)) + '</p>' : '')
+    + '</div>';
+}
+function refreshThreatPreview(){
+  const box = document.getElementById('threatPreview');
+  if(!box || !cfg) return;
+  const next = collectConfig();
+  box.outerHTML = threatPreviewHtml(next.alerts || {});
+}
+// R13 B4: what-if replay — yesterday's sent ledger entries re-run
+// through the cooldown/cap/visit-merge values currently on the page.
+function whatIfHtml(){
+  return '<div class="whatif-box" id="whatIfBox"><h3>' + esc(t('whatif.title')) + '</h3>'
+    + '<button type="button" class="btn" id="whatIfBtn" onclick="runWhatIf(this)">' + esc(t('whatif.btn')) + '</button>'
+    + '<p class="whatif-result" id="whatIfResult" aria-live="polite"></p>'
+    + '<p class="muted" style="margin:4px 0 0">' + esc(t('whatif.note')) + '</p></div>';
+}
+async function runWhatIf(btn){
+  const out = document.getElementById('whatIfResult');
+  if(!out) return;
+  out.textContent = t('whatif.loading');
+  if(btn) btn.disabled = true;
+  try{
+    const res = await api('/api/v1/history?limit=500');
+    const now = new Date();
+    const y0 = new Date(now.getFullYear(), now.getMonth(), now.getDate()-1).getTime();
+    const y1 = y0 + 86400e3;
+    const sent = (res.history || [])
+      .filter(h=>{ const ms = new Date(h.time).getTime();
+        return ms>=y0 && ms<y1 && (histDecisionOf(h)==='sent' || histDecisionOf(h)==='partial'); })
+      .sort((a,b)=>new Date(a.time)-new Date(b.time));
+    if(!sent.length){ out.textContent = t('whatif.none'); return; }
+    const num = path => { const el = document.querySelector('[data-path="' + path + '"]');
+      return el ? (parseInt(el.value, 10) || 0) : 0; };
+    const cd = num('alerts.general.cooldown') * 1000;
+    const cap = num('alerts.general.max_notifications_per_hour');
+    const mergeEl = document.querySelector('[data-path="alerts.general.visit_merge"]');
+    // Effective level mirrors visitMergeHtml: unset + cooldown = legacy
+    // (merging off), unset + no cooldown = default balanced.
+    const merge = (mergeEl && mergeEl.value) ? mergeEl.value : (cd ? 'off' : 'balanced');
+    const mergeWin = {quiet:600e3, balanced:300e3, sensitive:120e3}[merge] || 0;
+    let m = 0, lastSent = -Infinity;
+    const hourCount = {}, visitLast = {}, mergedVisits = new Set();
+    sent.forEach(h=>{
+      const ms = new Date(h.time).getTime();
+      const vkey = (h.camera||'') + '|' + ((h.labels||[])[0] || '');
+      if(mergeWin && visitLast[vkey] !== undefined && ms - visitLast[vkey] < mergeWin){
+        visitLast[vkey] = ms; mergedVisits.add(vkey); return;
+      }
+      if(cd && ms - lastSent < cd) return;
+      const hour = Math.floor(ms/3600e3);
+      if(cap && (hourCount[hour]||0) >= cap) return;
+      hourCount[hour] = (hourCount[hour]||0) + 1;
+      lastSent = ms; visitLast[vkey] = ms; m++;
+    });
+    m += mergedVisits.size; // one visit summary per merged visit
+    const mergeLabel = merge ? t({quiet:'cfg.visitQuiet',balanced:'cfg.visitBalanced',sensitive:'cfg.visitSensitive',off:'cfg.visitOff'}[merge] || 'cfg.visitOff')
+      : t('cfg.visitBalanced');
+    out.textContent = t('whatif.result')
+      .replace('{n}', sent.length).replace('{m}', m)
+      .replace('{cd}', cd/1000).replace('{cap}', cap || t('whatif.capNone'))
+      .replace('{merge}', mergeLabel);
+  }catch(e){
+    out.textContent = t('whatif.fail');
+  }finally{
+    if(btn) btn.disabled = false;
+  }
+}
 function capMatrixHtml(){
   const cell = v => v==='yes' ? esc(t('cap.yes')) : (v==='no' ? esc(t('cap.no')) : esc(t('cap.'+v)));
   const rows = WIZ_PROVIDER_ORDER.map(k=>{
@@ -8782,6 +8960,7 @@ function renderConfig(){
     + cooldownPresetsHtml(gen.cooldown)
     + fieldHtml('alerts.general.max_notifications_per_hour',t('cfg.hourlyCap'), gen.max_notifications_per_hour, 'number')
     + t('cfg.hourlyCapNote')
+    + whatIfHtml()
     + fieldHtml('alerts.general.camera_cooldown',t('cfg.cameraCooldown'), cameraCooldownText(gen.camera_cooldown))
     + fieldHtml('alerts.general.recheck_delay',t('cfg.recheckDelay'), gen.recheck_delay, 'number')
     + fieldHtml('alerts.general.notify_once',t('cfg.notifyOnce'), gen.notify_once)
@@ -8836,7 +9015,7 @@ function renderConfig(){
     + '<div id="sub-genai-schedules">' + scheduleHtml(gn) + '</div>', 'alerts.general.genai', t('cfg.genaiIntro')) + '</div>';
   html += '<div class="cfg-section" data-cfgsec="threat">' + sectionHtml(t('cfg.threatTitle'),
     t('cfg.threatTableHead') + tpRows + '</table></div>'
-    + t('cfg.threatNote'), 'alerts.general.threat_priority', t('cfg.threatIntro')) + '</div>';
+    + t('cfg.threatNote') + threatPreviewHtml(al), 'alerts.general.threat_priority', t('cfg.threatIntro')) + '</div>';
   html += '<div class="cfg-section" data-cfgsec="providers">' + presetHtml
     + '<div class="cap-anchor-row"><button type="button" class="btn small" onclick="scrollToCapMatrix()">' + esc(t('cap.anchorChip')) + ' ↓</button></div>'
     + sectionHtml(t('cfg.providersTitle'), providerHtml(al), 'alerts', t('cfg.providersIntro')) + capMatrixHtml() + '</div>';
@@ -10472,7 +10651,14 @@ function updateDirty(){
   const cnt = document.getElementById('dirtyCount');
   if(cnt) cnt.textContent = dirty ? ('· ' + diff.length + t('dirty.changesSuffix')) : '';
   const saveBtn = document.getElementById('saveBtn');
-  if(saveBtn){ saveBtn.classList.toggle('has-changes', dirty); saveBtn.disabled = !dirty; }
+  if(saveBtn){
+    saveBtn.classList.toggle('has-changes', dirty);
+    saveBtn.disabled = !dirty;
+    const lab = saveBtn.querySelector('[data-i18n]');
+    if(lab) lab.textContent = dirty
+      ? t('save.dirtyN').replace('{n}', diff.length)
+      : t('save.clean');
+  }
   document.querySelectorAll('[data-section-badge]').forEach(b=>{
     const on = badgeDirty(b.dataset.sectionBadge, next);
     b.style.display = on ? 'inline-flex' : 'none';
@@ -10519,6 +10705,10 @@ document.getElementById('configBox').addEventListener('input', scheduleDirty);
 document.getElementById('configBox').addEventListener('input', clearFieldErrors);
 document.getElementById('configBox').addEventListener('input', (e)=>{ if(e.target && e.target.dataset && e.target.dataset.path) syncChipsFor(e.target); });
 document.getElementById('configBox').addEventListener('change', scheduleDirty);
+document.getElementById('configBox').addEventListener('input', (e)=>{
+  if(e.target && e.target.dataset && /^alerts\.general\.threat_priority\./.test(e.target.dataset.path || ''))
+    refreshThreatPreview();
+});
 document.getElementById('configBox').addEventListener('change', (e)=>{
   const cb = e.target && e.target.closest ? e.target.closest('.rule-target') : null;
   if(cb) syncRuleTargets(cb.closest('.rule-card, .escalation-card, .schedule-card'));
@@ -10536,12 +10726,30 @@ function clampMenu(d){
   const items = d.querySelector('.menu-items, .prof-menu-items, .row-menu-items, .theme-pop');
   if(!items) return;
   items.style.transform = '';
-  const r = items.getBoundingClientRect();
+  items.style.maxHeight = '';
+  items.style.overflowY = '';
+  d.classList.remove('menu-up');
   const vw = document.documentElement.clientWidth;
-  let dx = 0;
+  const vh = document.documentElement.clientHeight;
+  let r = items.getBoundingClientRect();
+  // R13 B2: a menu opened near the bottom (ledger row menu on mobile)
+  // flips above its trigger instead of opening past the viewport.
+  if(r.bottom > vh - 8){
+    d.classList.add('menu-up');
+    r = items.getBoundingClientRect();
+    if(r.top < 8){
+      // Taller than the space above too: cap height and scroll inside.
+      items.style.maxHeight = (vh - 16) + 'px';
+      items.style.overflowY = 'auto';
+      r = items.getBoundingClientRect();
+    }
+  }
+  let dx = 0, dy = 0;
   if(r.left < 8) dx = 8 - r.left;
   else if(r.right > vw - 8) dx = (vw - 8) - r.right;
-  if(dx) items.style.transform = 'translateX(' + Math.round(dx) + 'px)';
+  if(r.top < 8) dy = 8 - r.top;
+  else if(r.bottom > vh - 8) dy = (vh - 8) - r.bottom;
+  if(dx || dy) items.style.transform = 'translate(' + Math.round(dx) + 'px,' + Math.round(dy) + 'px)';
 }
 document.addEventListener('toggle', (e)=>{
   const d = e.target;
@@ -11295,7 +11503,10 @@ function renderSideStatus(){
   const mini = document.getElementById('sbMiniText');
   const box = document.getElementById('sbMiniStatus');
   const sysTxt = lastHealth ? (lastHealth==='ok' ? (dashTodayFailed>0 ? t('dash.sysDegradedToday').replace('{n}', dashTodayFailed) : t('dash.sysOk')) : (lastHealth==='setup' ? t('dash.sysSetup') : t('dash.sysBad'))) : '—';
-  const notifTxt = sideNotifOn===null ? '—' : (sideNotifOn ? t('notif.pillOn') : t('common.paused'));
+  const notifTxt = sideNotifOn===null ? '—' : (!sideNotifOn ? t('common.paused')
+    : (dashGlobalMuteUntil && new Date(dashGlobalMuteUntil) > new Date()
+        ? t('notif.pillMuted').replace('{time}', fmtTime(dashGlobalMuteUntil,'').slice(0,5))
+        : ((lastHealth==='setup' || (dashStats && dashStats.channels===0)) ? t('notif.pillNoChannel') : t('notif.pillOn'))));
   if(mini) mini.textContent = connDown ? t('conn.sideDown')
     : (lastHealth==='setup' ? sysTxt
     : ((!lastHealth && sideNotifOn===null) ? t('shell.loadingEllipsis') : (sysTxt + ' · ' + notifTxt)));
@@ -11361,19 +11572,30 @@ async function refreshNotifState(){
 function syncNotifPillText(on){
   const txt = document.querySelector('.notif-pill .notif-text');
   if(!txt) return;
-  const pill0 = document.querySelector('.notif-pill');
+  const pill = document.querySelector('.notif-pill');
   if(connDown){
-    if(pill0){ pill0.classList.add('unknown'); pill0.classList.remove('conn-bad'); }
+    if(pill){ pill.classList.add('unknown'); pill.classList.remove('conn-bad','muted','setup'); }
     txt.textContent = t('notif.unknownPill');
     return;
   }
-  if(pill0) pill0.classList.remove('unknown');
-  const bad = !!(on && connBad());
-  const pill = document.querySelector('.notif-pill');
-  if(pill) pill.classList.toggle('conn-bad', bad);
-  txt.textContent = (window.innerWidth<=720)
-    ? (on ? t(bad ? 'notif.pillOnConnBadShort' : 'notif.pillOnShort') : t('notif.pillOffShort'))
-    : (on ? t(bad ? 'notif.pillOnConnBad' : 'notif.pillOn') : t('common.paused'));
+  if(pill) pill.classList.remove('unknown');
+  const small = window.innerWidth<=720;
+  // R13 B3: nothing configured yet — never a green "notifications on".
+  const noChannel = lastHealth==='setup' || (dashStats && dashStats.channels===0);
+  const muted = !!(on && dashGlobalMuteUntil && new Date(dashGlobalMuteUntil) > new Date());
+  const bad = !!(on && !muted && !noChannel && connBad());
+  if(pill){
+    pill.classList.toggle('conn-bad', bad);
+    pill.classList.toggle('muted', muted);
+    pill.classList.toggle('setup', !!(on && noChannel && !muted));
+    pill.classList.toggle('off', !on);
+  }
+  txt.textContent = !on ? (small ? t('notif.pillOffShort') : t('common.paused'))
+    : muted ? (small ? t('notif.pillMutedShort')
+        : t('notif.pillMuted').replace('{time}', fmtTime(dashGlobalMuteUntil,'').slice(0,5)))
+    : noChannel ? t(small ? 'notif.pillNoChannelShort' : 'notif.pillNoChannel')
+    : (small ? t(bad ? 'notif.pillOnConnBadShort' : 'notif.pillOnShort')
+             : t(bad ? 'notif.pillOnConnBad' : 'notif.pillOn'));
 }
 let notifResizeTimer = null;
 window.addEventListener('resize', ()=>{
@@ -11610,19 +11832,19 @@ function renderSetup(){
       html += t('wiz.testIntro')+esc(wizSavedChannelLabel())+t('wiz.testIntroSuffix')
         + t('wiz.testCard')+esc(wizTestHint())+'</div></div><span id="wizTestMsg">'+wizTestResultHtml()+'</span></div>'
         + wizTestExtraHtml()
-        // Pace/security do not compete with the test: folded until
-        // the test lands, then shown in full (still reachable folded
-        // for users who skip the test).
-        + (sent ? wizPaceHtml() + wizSecurityHtml()
-                : '<details class="wiz-more"><summary>' + esc(t('wiz.moreSetup')) + '</summary>'
-                  + wizPaceHtml() + wizSecurityHtml() + '</details>')
         + '<div class="wizard-actions"><button type="button" class="btn" onclick="wizPrev()">' + esc(t('wiz.prev')) + '</button>'
         + (sent
             ? '<button type="button" class="btn" onclick="wizTest(this)">' + esc(t('wiz.testAgain')) + '</button>'
               + '<span class="spacer"></span><button type="button" class="btn primary" onclick="wizFinish()">' + esc(t('wiz.finishGoDash')) + '</button>'
             : '<button type="button" class="btn primary" onclick="wizTest(this)">' + esc(t('ui.testSend')) + '</button>'
               + '<span class="spacer"></span><button type="button" class="btn ghost" onclick="wizFinish()">' + esc(t('wiz.skipFinish')) + '</button>')
-        + '</div>';
+        + '</div>'
+        // R13 C1: pace/security sit after the test actions and stay
+        // folded until the test lands — the test is the one primary
+        // action on this step (still reachable folded when skipping).
+        + (sent ? wizPaceHtml() + wizSecurityHtml(true)
+                : '<details class="wiz-more"><summary>' + esc(t('wiz.moreSetup')) + '</summary>'
+                  + wizPaceHtml() + wizSecurityHtml(false) + '</details>');
     }
   }
   html += '</div>';
@@ -11960,7 +12182,7 @@ async function wizPace(pace, btn){
     toast(t('wiz.paceApplied'));
   }catch(e){ toastErr(t('save.failedPrefix'), e, {ctx:'save'}); }
 }
-function wizSecurityHtml(){
+function wizSecurityHtml(sent){
   if(wizAuthEnabled===null){
     api('/api/v1/auth/status').then(r=>{ wizAuthEnabled = !!(r && r.enabled); if(wiz.step===4) renderSetup(); })
       .catch(()=>{ wizAuthEnabled = false; });
@@ -11971,7 +12193,7 @@ function wizSecurityHtml(){
   return '<div class="wiz-done-card" id="wizSecCard"><h3>'+esc(t('wiz.secTitle'))+'</h3>'
     + '<p class="muted" style="margin:0">'+esc(t('wiz.secBody'))+'</p>'
     + '<div class="row" style="gap:8px;margin-top:10px;flex-wrap:wrap">'
-    + '<button type="button" class="btn primary" onclick="wizGoPassword()">'+esc(t('wiz.secSetPassword'))+'</button>'
+    + '<button type="button" class="btn' + (sent ? ' primary' : '') + '" onclick="wizGoPassword()">'+esc(t('wiz.secSetPassword'))+'</button>'
     + '<button type="button" class="btn" onclick="wizSecAcked=true;renderSetup()">'+esc(t('wiz.secAck'))+'</button></div></div>';
 }
 function wizGoPassword(){

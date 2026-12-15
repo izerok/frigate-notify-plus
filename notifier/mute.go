@@ -22,12 +22,26 @@ type MuteEntry struct {
 	Camera           string    `json:"camera"`
 	Until            time.Time `json:"until"`
 	RemainingSeconds int64     `json:"remaining_seconds"`
+	// Reason is an optional why (maintenance/guests/sleep/other), shown
+	// wherever the mute is listed so a quiet house explains itself.
+	Reason string `json:"reason,omitempty"`
+}
+
+// ValidMuteReason reports whether r is an accepted mute reason.
+func ValidMuteReason(r string) bool {
+	switch r {
+	case "", "maintenance", "guests", "sleep", "other":
+		return true
+	}
+	return false
 }
 
 var (
-	muteMu     sync.RWMutex
-	mutes      map[string]time.Time
-	globalMute time.Time // zero = no global timed mute
+	muteMu           sync.RWMutex
+	mutes            map[string]time.Time
+	muteReasons      map[string]string
+	globalMute       time.Time // zero = no global timed mute
+	globalMuteReason string
 )
 
 // muteFilePath is mute.json next to the config file.
@@ -38,20 +52,37 @@ func muteFilePath() string {
 // muteFile is the on-disk shape. The pre-v0.2.0 file was a flat
 // camera->until map; LoadMutes still reads that shape.
 type muteFile struct {
-	Cameras     map[string]time.Time `json:"cameras,omitempty"`
-	GlobalUntil *time.Time           `json:"global_until,omitempty"`
+	Cameras      map[string]time.Time `json:"cameras,omitempty"`
+	GlobalUntil  *time.Time           `json:"global_until,omitempty"`
+	Reasons      map[string]string    `json:"reasons,omitempty"`
+	GlobalReason string               `json:"global_reason,omitempty"`
 }
 
 // MuteCamera mutes a camera until the given time and persists best-effort.
 func MuteCameraUntil(camera string, until time.Time) error {
+	return muteCameraUntilReason(camera, until, "")
+}
+
+func muteCameraUntilReason(camera string, until time.Time, reason string) error {
 	if camera == "" {
 		return fmt.Errorf("camera must not be empty")
+	}
+	if !ValidMuteReason(reason) {
+		return fmt.Errorf("invalid mute reason %q", reason)
 	}
 	muteMu.Lock()
 	if mutes == nil {
 		mutes = make(map[string]time.Time)
 	}
+	if muteReasons == nil {
+		muteReasons = make(map[string]string)
+	}
 	mutes[camera] = until
+	if reason == "" {
+		delete(muteReasons, camera)
+	} else {
+		muteReasons[camera] = reason
+	}
 	muteMu.Unlock()
 	saveMutes()
 	return nil
@@ -60,11 +91,16 @@ func MuteCameraUntil(camera string, until time.Time) error {
 // MuteCamera mutes a camera for the given number of minutes (1..4320) and
 // returns when the mute expires. The mute is persisted best-effort.
 func MuteCamera(camera string, minutes int) (time.Time, error) {
+	return MuteCameraReason(camera, minutes, "")
+}
+
+// MuteCameraReason is MuteCamera with an optional reason tag.
+func MuteCameraReason(camera string, minutes int, reason string) (time.Time, error) {
 	if minutes < 1 || minutes > 4320 {
 		return time.Time{}, fmt.Errorf("minutes must be between 1 and 4320")
 	}
 	until := time.Now().Add(time.Duration(minutes) * time.Minute)
-	if err := MuteCameraUntil(camera, until); err != nil {
+	if err := muteCameraUntilReason(camera, until, reason); err != nil {
 		return time.Time{}, err
 	}
 	return until, nil
@@ -76,6 +112,7 @@ func UnmuteCamera(camera string) bool {
 	_, ok := mutes[camera]
 	if ok {
 		delete(mutes, camera)
+		delete(muteReasons, camera)
 	}
 	muteMu.Unlock()
 	if ok {
@@ -91,17 +128,30 @@ func UnmuteCamera(camera string) bool {
 func MuteGlobalUntil(until time.Time) {
 	muteMu.Lock()
 	globalMute = until
+	globalMuteReason = ""
 	muteMu.Unlock()
 	saveMutes()
 }
 
 // MuteGlobal mutes all cameras for the given number of minutes (1..4320).
 func MuteGlobal(minutes int) (time.Time, error) {
+	return MuteGlobalReason(minutes, "")
+}
+
+// MuteGlobalReason is MuteGlobal with an optional reason tag.
+func MuteGlobalReason(minutes int, reason string) (time.Time, error) {
 	if minutes < 1 || minutes > 4320 {
 		return time.Time{}, fmt.Errorf("minutes must be between 1 and 4320")
 	}
+	if !ValidMuteReason(reason) {
+		return time.Time{}, fmt.Errorf("invalid mute reason %q", reason)
+	}
 	until := time.Now().Add(time.Duration(minutes) * time.Minute)
-	MuteGlobalUntil(until)
+	muteMu.Lock()
+	globalMute = until
+	globalMuteReason = reason
+	muteMu.Unlock()
+	saveMutes()
 	return until, nil
 }
 
@@ -110,6 +160,7 @@ func UnmuteGlobal() bool {
 	muteMu.Lock()
 	ok := !globalMute.IsZero()
 	globalMute = time.Time{}
+	globalMuteReason = ""
 	muteMu.Unlock()
 	if ok {
 		saveMutes()
@@ -123,6 +174,7 @@ func GlobalMuted() (bool, time.Time) {
 	defer muteMu.Unlock()
 	if globalMute.IsZero() || !globalMute.After(time.Now()) {
 		globalMute = time.Time{}
+		globalMuteReason = ""
 		return false, time.Time{}
 	}
 	return true, globalMute
@@ -138,12 +190,14 @@ func ListMutes() []MuteEntry {
 	if !globalMute.IsZero() {
 		if !globalMute.After(now) {
 			globalMute = time.Time{}
+			globalMuteReason = ""
 			pruned = true
 		} else {
 			out = append(out, MuteEntry{
 				Scope:            "global",
 				Until:            globalMute,
 				RemainingSeconds: int64(time.Until(globalMute).Seconds()),
+				Reason:           globalMuteReason,
 			})
 		}
 	}
@@ -151,6 +205,7 @@ func ListMutes() []MuteEntry {
 	for camera, until := range mutes {
 		if !until.After(now) {
 			delete(mutes, camera)
+			delete(muteReasons, camera)
 			pruned = true
 			continue
 		}
@@ -159,6 +214,7 @@ func ListMutes() []MuteEntry {
 			Camera:           camera,
 			Until:            until,
 			RemainingSeconds: int64(time.Until(until).Seconds()),
+			Reason:           muteReasons[camera],
 		})
 	}
 	muteMu.Unlock()
@@ -180,6 +236,7 @@ func IsMuted(camera string) (bool, time.Time) {
 	}
 	if !until.After(time.Now()) {
 		delete(mutes, camera)
+		delete(muteReasons, camera)
 		return false, time.Time{}
 	}
 	return true, until
@@ -192,7 +249,9 @@ func LoadMutes() {
 	reset := func() {
 		muteMu.Lock()
 		mutes = make(map[string]time.Time)
+		muteReasons = make(map[string]string)
 		globalMute = time.Time{}
+		globalMuteReason = ""
 		muteMu.Unlock()
 	}
 	data, err := os.ReadFile(muteFilePath())
@@ -221,13 +280,24 @@ func LoadMutes() {
 	for camera, until := range loaded.Cameras {
 		if !until.After(now) {
 			delete(loaded.Cameras, camera)
+			delete(loaded.Reasons, camera)
 		}
 	}
 	muteMu.Lock()
 	mutes = loaded.Cameras
+	muteReasons = make(map[string]string)
+	for camera, reason := range loaded.Reasons {
+		if _, ok := mutes[camera]; ok && ValidMuteReason(reason) && reason != "" {
+			muteReasons[camera] = reason
+		}
+	}
 	globalMute = time.Time{}
+	globalMuteReason = ""
 	if loaded.GlobalUntil != nil && loaded.GlobalUntil.After(now) {
 		globalMute = *loaded.GlobalUntil
+		if ValidMuteReason(loaded.GlobalReason) {
+			globalMuteReason = loaded.GlobalReason
+		}
 	}
 	muteMu.Unlock()
 }
@@ -239,9 +309,18 @@ func saveMutes() {
 	for camera, until := range mutes {
 		snapshot.Cameras[camera] = until
 	}
+	if len(muteReasons) > 0 {
+		snapshot.Reasons = make(map[string]string, len(muteReasons))
+		for camera, reason := range muteReasons {
+			if _, ok := mutes[camera]; ok && reason != "" {
+				snapshot.Reasons[camera] = reason
+			}
+		}
+	}
 	if !globalMute.IsZero() {
 		until := globalMute
 		snapshot.GlobalUntil = &until
+		snapshot.GlobalReason = globalMuteReason
 	}
 	muteMu.RUnlock()
 	data, err := json.Marshal(snapshot)

@@ -201,3 +201,42 @@ func TestSendAlertMutedDrop(t *testing.T) {
 	waitForHits(t, hits[0], 1)
 	waitForHits(t, hits[1], 1)
 }
+
+func TestMuteReasonRoundTrip(t *testing.T) {
+	setupMuteDir(t)
+	if _, err := MuteCameraReason("front_door", 30, "guests"); err != nil {
+		t.Fatalf("MuteCameraReason failed: %v", err)
+	}
+	if _, err := MuteGlobalReason(60, "sleep"); err != nil {
+		t.Fatalf("MuteGlobalReason failed: %v", err)
+	}
+	if _, err := MuteCameraReason("garage", 30, "bogus"); err == nil {
+		t.Error("expected an error for an invalid reason")
+	}
+	list := ListMutes()
+	if len(list) != 2 || list[0].Scope != "global" || list[0].Reason != "sleep" ||
+		list[1].Camera != "front_door" || list[1].Reason != "guests" {
+		t.Fatalf("ListMutes reasons = %+v", list)
+	}
+	// Reasons survive a reload from mute.json (zero-migration optional field).
+	LoadMutes()
+	list = ListMutes()
+	if len(list) != 2 || list[0].Reason != "sleep" || list[1].Reason != "guests" {
+		t.Fatalf("ListMutes after reload = %+v", list)
+	}
+	UnmuteCamera("front_door")
+	UnmuteGlobal()
+	if list := ListMutes(); len(list) != 0 {
+		t.Fatalf("ListMutes after unmute = %+v", list)
+	}
+	// Legacy mute.json without reason fields still loads.
+	dir := filepath.Dir(config.ConfigFile)
+	legacy := `{"cameras":{"garage":"` + time.Now().Add(time.Hour).UTC().Format(time.RFC3339) + `"}}`
+	if err := os.WriteFile(filepath.Join(dir, "mute.json"), []byte(legacy), 0644); err != nil {
+		t.Fatal(err)
+	}
+	LoadMutes()
+	if list := ListMutes(); len(list) != 1 || list[0].Camera != "garage" || list[0].Reason != "" {
+		t.Fatalf("legacy ListMutes = %+v", list)
+	}
+}
