@@ -91,8 +91,10 @@ func TestSendAlertCooldown(t *testing.T) {
 		config.ConfigData = originalConfig
 		config.Internal.Status.LastNotification = originalLast
 		notificationCooldown = cooldownTracker{}
+		visitMerge = visitTracker{}
 	})
 	notificationCooldown = cooldownTracker{}
+	visitMerge = visitTracker{}
 	config.ConfigData = config.Config{Alerts: models.Alerts{
 		General: models.General{Cooldown: 60},
 		Webhook: []models.Webhook{{AlertCommon: models.AlertCommon{

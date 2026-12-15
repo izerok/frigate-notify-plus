@@ -55,6 +55,7 @@ func gateSetup(t *testing.T) (posts chan struct{}) {
 	config.Internal.Status.Notifications.Webhook = make([]models.NotifierStatus, 1)
 	config.Internal.Status.LastNotification = time.Time{}
 	notificationCooldown = cooldownTracker{}
+	visitMerge = visitTracker{}
 	hourlyCap = hourlyCapTracker{now: time.Now}
 	ClearHistory()
 	historyMu.Lock()
@@ -82,6 +83,7 @@ func gateSetup(t *testing.T) (posts chan struct{}) {
 		historyFile = origHistoryFile
 		historyMu.Unlock()
 		notificationCooldown = cooldownTracker{}
+		visitMerge = visitTracker{}
 		hourlyCap = hourlyCapTracker{now: time.Now}
 	})
 	return posts

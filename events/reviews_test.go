@@ -137,6 +137,7 @@ func newGenAIUpdateFixture(t *testing.T, frigateStatus int, detectionJSON string
 
 	config.ConfigData.Frigate.Server = frigate.URL
 	config.ConfigData.Frigate.PublicURL = "http://public"
+	config.ConfigData.Alerts.General.VisitMerge = "off" // subject is review/zone routing, not merging
 	config.ConfigData.Alerts.General.GenAI.Enabled = models.BoolPtr(true)
 	config.ConfigData.Alerts.General.GenAI.UpdateNotif = models.BoolPtr(true)
 

@@ -31,6 +31,7 @@ func setupTwoWebhooks(t *testing.T) (hits [2]*atomic.Int32) {
 		config.ConfigData = origConfig
 		config.Internal.Status.Notifications.Webhook = origStatus
 		notificationCooldown = cooldownTracker{}
+		visitMerge = visitTracker{}
 	})
 	for _, srv := range servers {
 		t.Cleanup(srv.Close)
@@ -44,6 +45,7 @@ func setupTwoWebhooks(t *testing.T) (hits [2]*atomic.Int32) {
 	}}
 	config.Internal.Status.Notifications.Webhook = make([]models.NotifierStatus, 2)
 	notificationCooldown = cooldownTracker{}
+	visitMerge = visitTracker{}
 	return hits
 }
 

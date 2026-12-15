@@ -403,7 +403,7 @@ func sendAlert(events []models.Event, opts sendOptions) {
 	// summary follows once the visit goes quiet (visit.go). Runs after
 	// the cooldown gate so existing cooldown semantics are untouched,
 	// and never applies to tests, GenAI updates or escalations.
-	if opts.isTest || opts.isEscalation || isGenAIUpdate {
+	if opts.isTest || opts.isEscalation || opts.isTrigger || isGenAIUpdate {
 		addGate("visit_merge", GateSkip, "")
 	} else if merged, level, count := visitMerge.check(events[0].Camera, events[0].Label, config.ConfigData.Alerts.General, time.Now()); merged {
 		log.Info().Str("camera", events[0].Camera).Str("reason_code", ReasonVisitMerged).Msg("Notification merged into ongoing visit")
