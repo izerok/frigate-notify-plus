@@ -1,5 +1,48 @@
 # Changelog
 
+## [v0.11.0](https://github.com/izerok/frigate-notify-plus/releases/tag/v0.11.0) - Dec 15 2026
+
+「可信与好用」第六轮：三份审计（首次旅程/可发现性、术语/错误恢复、移动日常）加一份中英分离审计的排名项逐项修复。保存先落盘才报成功，渠道失败后能自己恢复，报错都给下一步，中英切换零残留，搜索听得懂症状。存量配置零迁移（新增通知语言为可选设置，默认中文），旧 hash 路由别名保留，七主题×深浅保留。好用仍待真机确认，不宣称完成。
+
+"Trust & usability" round 6: every ranked item from three audits (first journey/discoverability, terminology/error recovery, mobile daily use) plus a Chinese/English separation audit. Saves land on disk before they claim success, channels recover on their own, every error carries a next step, language switching leaves zero residue, and search understands symptoms. Zero migration for existing configs (the new notification language is optional, default Chinese), old hash-route aliases kept, seven themes × light/dark kept. Good-to-use still awaits real-device confirmation; not claimed complete.
+
+### 保存真实性与冲突 Save truthfulness & conflicts
+
+ - 保存改为同步落盘后生效：写盘失败返回错误，界面明说「没生效、修改还留在这页」并给重试保存（重试真能存上），旧配置继续运行；不再出现报了「已保存」重启却丢、或保存后表单被旧值刷回。
+ - 两处同时编辑不再后写静默覆盖：配置带版本标记，过期保存返回 409 并弹三选一（继续编辑/覆盖/查看最新）；YAML 保存同等。不带版本标记的旧客户端照常保存。会话过期重登不再冲掉未保存编辑；登录失败区分密码错与连不上后端。
+ - Saves are synchronous: success is reported only after the config is on disk. A failed write says plainly that nothing took effect, your edits stay on the page, Retry really saves, and the old config keeps running — no more "saved" that vanishes on restart or a form refreshed back to old values.
+ - Editing in two places no longer ends in a silent overwrite: the config carries a version token, a stale save returns 409 and offers keep-editing / overwrite / view-latest; YAML saves behave the same. Older clients without the token save as before. Re-login after session expiry keeps unsaved edits; login failures distinguish a wrong password from an unreachable backend.
+
+### 渠道恢复与错误下一步 Channel recovery & error next steps
+
+ - 渠道健康按最近一次成败判定：失败一次不再异常到重启，成功即清除异常并在渠道卡留一行「上次失败（时间），其后已恢复正常」；失败次数标注为本次运行累计。
+ - 全部错误走统一层：分类人话（密钥被拒/目标不存在/限流/对方服务错误/连不上/未识别）+ 下一步 + 数据去向，原文进详情不打头；测试失败给「去修改」直达对应渠道的密钥/ID 字段；后端校验报错映射为人话字段标签，不再带内部路径，中英严格分开。
+ - Channel health follows the most recent outcome: one failure no longer marks a channel broken until restart; the next success clears it and leaves a "last failed (time), recovered since" line, with the failure count labelled as this run's total.
+ - Every error goes through one layer: classified plain language (key rejected / target not found / rate-limited / provider error / unreachable / unrecognised) + a next step + where your data stands, raw text in the details only; test failures jump to the exact key/ID field; backend validation messages map to human field labels with no internal paths, Chinese and English strictly separated.
+
+### 中英分离与通知语言 Language separation & notification language
+
+ - 切换界面语言整页重渲染：12 条路由中→英、英→中残留字符串 161 → 0，含未保存编辑、密码输入、模板草稿在切换后保留；词典 1676 = 1676，英文值含中文 0 处。账本条目带结构化代码按界面语言渲染，旧条目照常显示、导出不变。
+ - 新增通知语言设置 `alerts.general.language`（zh/en，未设 = 中文，零迁移）：断连告警、统计、定时总结等后端生成的文字跟它走；控制台界面语言仍是浏览器设置，预览跟界面语言。
+ - Switching the UI language re-renders the whole console: residue across 12 routes drops from 161 strings to 0 in both directions, with unsaved edits, password inputs and template drafts preserved; dictionary parity 1676 = 1676, zero Chinese in English values. Ledger entries carry structured codes rendered in the UI language; old entries still display and exports are unchanged.
+ - New notification-language setting `alerts.general.language` (zh/en, unset = Chinese, zero migration): backend-generated text — disconnect alerts, statistics, scheduled summaries — follows it; the console UI language stays a browser setting and previews follow the UI language.
+
+### 学习成本与移动 Learning cost & mobile
+
+ - 搜索加症状层：40 条口语查询零命中 15 → 0（中英界面同）。没收到/为什么没发→「没收到通知？看被拦下的」账本，刷屏/重复通知→冷却，晚上别发/免打扰→静默时段，现在别发/太吵→定时静默，问通知能搜到自己；三处静默入口互相说明区别。
+ - 向导第 4 步完成态：测试成功有持久「已送达（时间）」+ 去账本看这条，主按钮随状态走（发送测试 → 完成，去总览），排障提示按渠道点名字段；必填加 * 标记、预填默认值带「默认」徽标。向导后总览有「等第一条真实通知」等待卡（测试/事件来源/相机/账本自查），第一条真实通知到达后变已送达卡。
+ - 账本被拦下/失败行一键去修（冷却/每小时上限字段、解除静默、静默时段、对应渠道卡、开关、过滤规则）；「门控链」改名「判定过程」。渠道页新装入口 21 → 5（4 个推荐 + 折叠其余）。
+ - 移动端总览快捷控制前置到统计之前（静默 1 小时恒在首屏），需要处理在手机上收成一行+「还有 n 项」；顶栏暂停给撤销、暂停态进需要处理可一键恢复；问通知预设问题一键查，手机上不再自动弹键盘。
+ - Symptom search: zero-hits in a 40-query colloquial battery drop 15 → 0 in both UIs. "No notification" lands on the held-back ledger, "too many" on cooldown, "quiet at night" on quiet hours, "too loud right now" on the timed mute, and Ask finds itself; the three silence entries explain how they differ.
+ - Wizard step 4 completion state: a persistent "delivered (time)" pill with a ledger link, the primary button follows state (send test → finish to dashboard), troubleshooting hints name the channel's own fields; required fields carry *, prefilled values a "default" badge. After the wizard the dashboard shows a first-real-alert waiting card (test/source/cameras/ledger self-checks) that flips to delivered when the first real alert lands.
+ - Held-back/failed ledger rows carry a one-tap fix (cooldown/cap field, lift mute, quiet hours, that channel's card, switches, filter rules); "gate chain" is renamed "decision steps". Fresh channels page: 21 add entries → 5 (4 recommended + the rest folded).
+ - Mobile dashboard puts quick controls before stats (mute 1h always in the first screen), Needs attention collapses to one row + "n more" on phones; the top-bar pause gets Undo and a paused row in Needs attention with resume; Ask preset questions run in one tap and mobile no longer auto-opens the keyboard.
+
+### 升级注意 Upgrade notes
+
+ - 配置与数据零迁移；通知语言未设时为中文（与升级前行为一致），在通知策略里可改英文，与控制台界面语言互不影响。旧客户端不带版本标记照常保存；账本旧条目与导出格式不变。旧书签 hash 路由别名继续有效。
+ - Zero config/data migration; with the notification language unset it stays Chinese (same as before) and can be switched to English in Notification policy, independent of the console UI language. Older clients without the version token save as before; old ledger entries and the export format are unchanged. Old hash-route bookmarks keep working.
+
 ## [v0.10.0](https://github.com/izerok/frigate-notify-plus/releases/tag/v0.10.0) - Dec 15 2026
 
 「学习成本」第五轮：新用户第一屏先说清这是什么，高级功能有入口，同一概念只用一个名字。控制台为主、零后端接口变化；存量配置零迁移（防刷屏默认只由向导写给新装），旧 hash 路由别名保留，七主题×深浅与中英双语对等保留。好用仍待真机确认，不宣称完成。

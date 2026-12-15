@@ -38,17 +38,18 @@ It includes GenAI review descriptions in notifications, a built-in Web UI consol
 
 **Since v0.3.0**
 
-- Delivery ledger with held-back reasons and gate chain; ack/mute buttons on Telegram, ntfy and Gotify; Bark updates in place
+- Delivery ledger with held-back reasons and decision steps; ack/mute buttons on Telegram, ntfy and Gotify; Bark updates in place
 - Threat-band and semantic-trigger routing; backup restore rehearsal and redacted export; update banner; optional Prometheus `/metrics`
 - Scheduled summaries with ledger narrative and preview; useful/false-alarm feedback, noise report and human-approved rule proposals; Ask the notifications
 - Frigate config-set (Profile) switching from the console and scene schedules; state-classification/audio signals
 - Four-group console (Monitor / Control / Configure / System) with old-route aliases, toast Undo, optimistic controls, Ctrl/Cmd+K search
 
-**Since v0.8.0 / v0.9.0 / v0.10.0**
+**Since v0.8.0 / v0.9.0 / v0.10.0 / v0.11.0**
 
 - v0.8.0 interaction round: content-sized skeletons (CLS < 0.1), pull-to-refresh that matches its threshold, keyboard focus never dropped, human save diffs
 - v0.9.0 learning-cost round: visible wizard test failures with back-to-fix, search that understands pinyin/typos/colloquial words, empty states with next-step buttons, lazy page init + gzip/ETag console
 - v0.10.0 learning-cost round 2: product definition on the wizard first screen, setup-state pill, anti-flood pace for new installs (existing configs untouched), completion security card, channel picker hints, seeded scheduled-summary/Ask/config-set entries, common-items policy directory, plain-language terminology across UI and docs
+- v0.11.0 trust & usability round: saves are synchronous and truthful (failed writes say so, edits kept, retry works), save conflicts return 409 with a three-way choice instead of silent overwrite, channel health recovers on the next success, every error carries a classified cause + next step, Chinese/English switching re-renders the whole console with zero residue, notification language is its own setting (default Chinese), search understands symptoms, the wizard test step and first real alert have persistent states, ledger rows jump to the fixing setting, mobile quick controls come first with Ask presets. Zero config migration
 
 Task docs: [Console map](console.md) · [Delivery ledger](ledger.md) · [Action buttons](actions.md) · [Scheduled summaries & feedback](digest-feedback.md) · [Ask](ask.md) · [Config sets & signals](profiles.md). Chinese task docs live on the [documentation site](https://izerok.github.io/frigate-notify-plus/docs/zh/).
 
