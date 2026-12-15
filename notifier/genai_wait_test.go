@@ -55,12 +55,14 @@ func (c *genaiWaitCapture) waitCount(t *testing.T, host string, want int) {
 // #1 immediate — plus a capturing transport. Returns the capture.
 func setupGenAIWait(t *testing.T) *genaiWaitCapture {
 	t.Helper()
+	visitMerge = visitTracker{}
 	origConfig := config.ConfigData
 	origWebhookStatus := config.Internal.Status.Notifications.Webhook
 	t.Cleanup(func() {
 		config.ConfigData = origConfig
 		config.Internal.Status.Notifications.Webhook = origWebhookStatus
 		notificationCooldown = cooldownTracker{}
+		visitMerge = visitTracker{}
 		heldMu.Lock()
 		for id, h := range heldByID {
 			if h.timer != nil {
@@ -94,6 +96,7 @@ func setupGenAIWait(t *testing.T) *genaiWaitCapture {
 		Frigate: models.Frigate{Server: frigateSrv.URL},
 		Alerts: models.Alerts{
 			General: models.General{
+				VisitMerge:   "off", // subject is the GenAI hold, not merging
 				MaxSnapRetry: 1,
 				GenAI: models.GenAIConfig{
 					Enabled:            models.BoolPtr(true),
@@ -109,6 +112,7 @@ func setupGenAIWait(t *testing.T) *genaiWaitCapture {
 	}
 	config.Internal.Status.Notifications.Webhook = make([]models.NotifierStatus, 2)
 	notificationCooldown = cooldownTracker{}
+	visitMerge = visitTracker{}
 	ClearHistory()
 
 	return cap

@@ -398,6 +398,25 @@ func sendAlert(events []models.Event, opts sendOptions) {
 		addGate("cooldown", GatePass, "")
 	}
 
+	// Visit merge (one alert per visit): repeats for the same camera and
+	// label inside the level's quiet window fold into the visit; one
+	// summary follows once the visit goes quiet (visit.go). Runs after
+	// the cooldown gate so existing cooldown semantics are untouched,
+	// and never applies to tests, GenAI updates or escalations.
+	if opts.isTest || opts.isEscalation || opts.isTrigger || isGenAIUpdate {
+		addGate("visit_merge", GateSkip, "")
+	} else if merged, level, count := visitMerge.check(events[0].Camera, events[0].Label, config.ConfigData.Alerts.General, time.Now()); merged {
+		log.Info().Str("camera", events[0].Camera).Str("reason_code", ReasonVisitMerged).Msg("Notification merged into ongoing visit")
+		addGate("visit_merge", GateDrop, level)
+		suppress(ReasonVisitMerged, map[string]string{
+			"camera": events[0].Camera, "label": events[0].Label,
+			"level": level, "merged": fmt.Sprintf("%d", count),
+		}, "同一次到访已合并")
+		return
+	} else {
+		addGate("visit_merge", GatePass, level)
+	}
+
 	// Hourly cap: a rolling 1-hour window over DISPATCHED alerts, global
 	// across providers. Only alerts that reach this gate count — filtered,
 	// muted and cooled-down alerts never arrive here. Test alerts are

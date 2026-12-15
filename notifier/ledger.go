@@ -72,6 +72,7 @@ const (
 	ReasonMutedGlobal         = "muted_global"
 	ReasonMutedCamera         = "muted_camera"
 	ReasonCooldown            = "cooldown"
+	ReasonVisitMerged         = "visit_merged"
 	ReasonHourlyCap           = "hourly_cap"
 	ReasonThreatBelow         = "threat_below"
 	ReasonThreatAbove         = "threat_above"

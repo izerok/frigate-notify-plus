@@ -44,6 +44,7 @@ func setupEscalation(t *testing.T) (chan WebhookPayload, chan WebhookPayload) {
 		clearEscalatedRules()
 		hourlyCap.reset()
 		notificationCooldown = cooldownTracker{}
+		visitMerge = visitTracker{}
 	})
 	config.ConfigData = config.Config{Alerts: models.Alerts{
 		General: models.General{Cooldown: 0, MaxSnapRetry: 1},
@@ -68,6 +69,7 @@ func setupEscalation(t *testing.T) (chan WebhookPayload, chan WebhookPayload) {
 	clearEscalatedRules()
 	hourlyCap.reset()
 	notificationCooldown = cooldownTracker{}
+	visitMerge = visitTracker{}
 	return ch0, ch1
 }
 

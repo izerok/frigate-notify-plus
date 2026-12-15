@@ -85,6 +85,11 @@ func (s *disconnectState) observe(ok bool, now time.Time, threshold time.Duratio
 	return false, false
 }
 
+type disconnectObservation struct {
+	src disconnectSource
+	ok  bool
+}
+
 var (
 	disconnectMu     sync.Mutex
 	disconnectStates = map[string]*disconnectState{}
@@ -110,12 +115,11 @@ func StartDisconnectMonitor() {
 // disconnectTickOnce runs one monitor pass: probe, observe, dispatch.
 func disconnectTickOnce(now time.Time) {
 	cfg := config.ConfigData.Alerts.General.DisconnectAlerts
-	if !models.DerefBool(cfg.Enabled, false) {
-		disconnectMu.Lock()
-		disconnectStates = map[string]*disconnectState{}
-		disconnectMu.Unlock()
-		return
-	}
+	// The sentinel observes even when disconnect alerts are off, so the
+	// console status bar can show a silent outage (and since when)
+	// without forcing the user to enable alerting first. Only the
+	// dispatch below is gated by the toggle.
+	alertsOn := models.DerefBool(cfg.Enabled, false)
 	threshold := time.Duration(models.DerefInt(cfg.ThresholdMinutes, 5)) * time.Minute
 	disconnectMu.Lock()
 	graceUntil := disconnectStart.Add(disconnectStartupWait)
@@ -131,23 +135,19 @@ func disconnectTickOnce(now time.Time) {
 		}
 	}
 
-	type observation struct {
-		src disconnectSource
-		ok  bool
-	}
-	var observations []observation
+	var observations []disconnectObservation
 	if models.DerefBool(cfg.Frigate, true) && server != "" {
-		observations = append(observations, observation{disconnectSource{"frigate", "Frigate"}, apiOK})
+		observations = append(observations, disconnectObservation{disconnectSource{"frigate", "Frigate"}, apiOK})
 	}
 	if models.DerefBool(cfg.MQTT, true) && config.ConfigData.Frigate.MQTT.Enabled {
-		observations = append(observations, observation{
+		observations = append(observations, disconnectObservation{
 			disconnectSource{"mqtt", "MQTT"},
 			config.Internal.Status.Frigate.MQTT == "ok",
 		})
 	}
 	if models.DerefBool(cfg.Cameras, true) && apiOK {
 		for name, fps := range cameras {
-			observations = append(observations, observation{
+			observations = append(observations, disconnectObservation{
 				disconnectSource{"camera:" + name, name},
 				fps > 0,
 			})
@@ -187,6 +187,10 @@ func disconnectTickOnce(now time.Time) {
 	}
 	disconnectMu.Unlock()
 
+	publishSentinel(observations)
+	if !alertsOn {
+		return
+	}
 	for _, f := range firings {
 		dispatchDisconnectAlert(f.src, f.recovered, f.downFor, cfg.Targets)
 	}
@@ -307,4 +311,26 @@ func dispatchDisconnectAlert(src disconnectSource, recovered bool, downFor time.
 	recordDispatch(entry, results)
 	log.Info().Str("source", src.key).Bool("recovered", recovered).Msg("Disconnect alert dispatched")
 	return names
+}
+
+// publishSentinel snapshots the per-source states into the status the
+// console reads, so the sentinel bar and the alerting state machine
+// can never disagree. Sources not observed this tick are omitted
+// (unknown), never reported ok.
+func publishSentinel(observations []disconnectObservation) {
+	disconnectMu.Lock()
+	defer disconnectMu.Unlock()
+	out := make([]models.SentinelSource, 0, len(observations))
+	for _, ob := range observations {
+		st := disconnectStates[ob.src.key]
+		src := models.SentinelSource{Key: ob.src.key, State: "ok"}
+		if !ob.ok {
+			src.State = "down"
+			if st != nil {
+				src.DownSince = st.downSince
+			}
+		}
+		out = append(out, src)
+	}
+	config.Internal.Status.Sentinel = out
 }

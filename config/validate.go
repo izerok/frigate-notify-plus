@@ -660,6 +660,11 @@ func (c *Config) validateAlertGeneral() []string {
 			alertErrors = append(alertErrors, fmt.Sprintf("Notification cooldown for camera %q must be non-negative", camera))
 		}
 	}
+	switch c.Alerts.General.VisitMerge {
+	case "", "quiet", "balanced", "sensitive", "off":
+	default:
+		alertErrors = append(alertErrors, "Option for visit_merge must be quiet, balanced, sensitive or off")
+	}
 	if c.Alerts.General.Title == "" {
 		c.Alerts.General.Title = "Frigate Alert"
 	}

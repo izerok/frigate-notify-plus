@@ -29,7 +29,17 @@ type Status struct {
 	LastEvent        time.Time         `json:"last_event" example:"0001-01-01T00:00:00Z" doc:"Timestamp of last received event from Frigate"`
 	LastNotification time.Time         `json:"last_notification" example:"0001-01-01T00:00:00Z" doc:"Timestamp of last sent notification"`
 	Notifications    Notifiers         `json:"notifications" doc:"Status of notification providers"`
+	Sentinel         []SentinelSource  `json:"sentinel,omitempty" doc:"Silent-failure sentinel: per-source connection state with down-since, refreshed by the disconnect monitor tick"`
 	Monitor          string            `json:"monitor" example:"ok" doc:"Health of reporting state to external health monitor app"`
+}
+
+// SentinelSource is one watched connection (frigate, mqtt or a camera)
+// in the silent-failure sentinel. State is ok, down or unknown;
+// DownSince is set while down so the console can show how long.
+type SentinelSource struct {
+	Key       string    `json:"key"`
+	State     string    `json:"state"`
+	DownSince time.Time `json:"down_since,omitempty"`
 }
 
 type FrigateConnection struct {

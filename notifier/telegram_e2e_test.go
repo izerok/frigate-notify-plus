@@ -202,6 +202,7 @@ func TestTelegramGenAIUpdateDuringDeliveryE2E(t *testing.T) {
 			useTelegramE2ESeams(t, tg)
 
 			origConfig := config.ConfigData
+			visitMerge = visitTracker{}
 			t.Cleanup(func() { config.ConfigData = origConfig })
 			config.ConfigData = config.Config{}
 			config.ConfigData.Frigate.Server = frigate.URL

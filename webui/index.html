@@ -1730,6 +1730,22 @@ input[type=search] { padding-left:12px; }
 .dash-stat .val{font-size:var(--t-page);font-weight:600;line-height:1.25;font-variant-numeric:tabular-nums}
 .dash-stat .val.warn{color:var(--fn-warn)} .dash-stat .val.bad{color:var(--fn-danger,#d93036)}
 .dash-stat .sub{font-size:var(--t-cap);color:var(--fn-text-faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#dashThreeQ{min-height:88px}#dashSentinel{min-height:54px}
+@media (max-width:720px){#dashThreeQ{min-height:76px}#dashSentinel{min-height:68px}}
+.cooldown-presets .chip{min-width:44px}
+.dash-threeq{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:12px}
+.dash-threeq .q-cell{background:var(--fn-surface);border:1px solid var(--fn-border);border-radius:var(--r-card);padding:12px 16px;min-width:0}
+.dash-threeq .q-lab{font-size:var(--t-cap);color:var(--fn-text-faint)}
+.dash-threeq .q-val{font-size:var(--t-body);font-weight:600;line-height:1.35;overflow-wrap:anywhere}
+.dash-threeq .q-val.ok{color:var(--fn-ok-text,var(--fn-ok))} .dash-threeq .q-val.warn{color:var(--fn-warn)} .dash-threeq .q-val.bad{color:var(--fn-danger,#d93036)}
+.sentinel-bar{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;background:var(--fn-surface);border:1px solid var(--fn-border);border-radius:var(--r-card);padding:10px 16px;margin-bottom:12px;font-size:var(--t-cap)}
+.sentinel-bar .s-title{font-weight:600;color:var(--fn-text-faint)}
+.sentinel-item{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.sentinel-dot{width:9px;height:9px;border-radius:50%;flex:none;background:var(--fn-text-faint)}
+.sentinel-dot.ok{background:var(--fn-ok)} .sentinel-dot.warn{background:var(--fn-warn)} .sentinel-dot.bad{background:var(--fn-danger,#d93036)}
+.why-not{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px;font-size:var(--t-body)}
+.why-not .why-title{font-weight:600}
+@media (max-width:720px){.dash-threeq{gap:8px}.dash-threeq .q-cell{padding:10px}.dash-threeq .q-val{font-size:var(--t-cap)}}
 .dash-needs{margin-bottom:12px}
 .dash-needs[hidden]{display:none}
 .need-row{display:flex;align-items:center;gap:8px;padding:12px 12px;border:1px solid color-mix(in srgb,var(--fn-danger,#d93036) 35%,transparent);background:color-mix(in srgb,var(--fn-danger,#d93036) 7%,var(--fn-surface));border-radius:var(--r-ctl);margin-top:8px;font-size:var(--t-body)}
@@ -2628,6 +2644,8 @@ body.dash-first-error #connBanner{display:none}
           </div>
         </div>
         <div id="dashConnError" hidden></div>
+        <div id="dashThreeQ"></div>
+        <div id="dashSentinel"></div>
         <div class="card dash-needs needs-pending" id="dashNeeds" aria-busy="true">
           <div class="card-head"><h2 data-i18n="dash.needsTitle">需要处理</h2></div>
           <div id="updateBanner"></div>
@@ -2682,6 +2700,7 @@ body.dash-first-error #connBanner{display:none}
           </div>
         </div>
         <div class="card">
+          <div class="why-not" id="whyNotBar" hidden></div>
           <div class="ledger-chips" id="ledgerChips"></div>
           <div class="hist-mobile-toggles">
             <button type="button" class="btn" id="histAskToggle" aria-expanded="false" onclick="toggleHistPanel('ask')" data-i18n="hist.askToggle">问通知</button>
@@ -3255,6 +3274,8 @@ Object.assign(I18N.en, {"toast.queuedMore": "{n} more waiting"});
 /* R7 W1 i18n additions (zh/en parity) */
 Object.assign(I18N.zh, {"cfg.mqttPort": "MQTT 端口", "wiz.mqttUserLabel": "MQTT 用户名（可选）", "wiz.mqttPassLabel": "MQTT 密码（可选）", "wiz.mqttAuthHelp": "Frigate 的 MQTT 若开了账号密码，在这里填；没开就留空。", "wiz.mqttBadPort": "MQTT 地址的端口不对，请写成主机:端口，例如 192.168.1.10:1883。", "wiz.mqttAuthHalf": "MQTT 用户名和密码要一起填，或者都留空。", "dash.needFrigateImpactWebapi": "新事件不会触发通知；已经发出的通知不受影响。", "dash.needFrigateImpactMqtt": "新事件仍会经 MQTT 触发通知，但截图、详情和 AI 描述可能取不到。", "dash.needMqttImpact": "新事件不会触发通知，AI 描述和开关同步也会暂停。", "dash.needLastEvent": "上次收到事件 {time}（约 {ago}前）", "dash.needNoEventYet": "本次运行还没有收到过事件", "dash.needDownSince": "断连首次被本页发现：约 {ago}前", "dash.agoJustNow": "不到 1 分钟", "dash.agoMin": "{n} 分钟", "dash.agoHour": "{n} 小时", "dash.agoDay": "{n} 天", "notif.pillOnConnBad": "通知开启 · 连接异常", "notif.pillOnConnBadShort": "开启 · 异常", "dash.statRateRun": "投递成功率（本次运行）", "dash.statFailedRun": "失败 {n} 条（本次运行）", "fb.markedFalseToast": "已标记为误报", "fb.markedUsefulToast": "已标记为有用", "fb.unmarkedToast": "已取消标记", "ctrl.sceneActivatedNamed": "场景「{name}」已激活", "sys.loginExpiredTitle": "登录已过期", "sys.loginExpiredBody": "重新登录后，你未保存的修改还留在这页，可以继续保存。", "sys.confirmPw": "再次输入新密码", "sys.pwMismatch": "两次输入的密码不一致，请重新输入。", "chan.addTopBtn": "添加渠道", "chan.addTopHint": "新加一种渠道（例如 ntfy、Bark），不用翻到页面底部。"});
 Object.assign(I18N.en, {"cfg.mqttPort": "MQTT port", "wiz.mqttUserLabel": "MQTT username (optional)", "wiz.mqttPassLabel": "MQTT password (optional)", "wiz.mqttAuthHelp": "Fill these only if your Frigate MQTT broker requires a login; otherwise leave them empty.", "wiz.mqttBadPort": "The MQTT port looks wrong — use host:port, e.g. 192.168.1.10:1883.", "wiz.mqttAuthHalf": "Enter both the MQTT username and password, or leave both empty.", "dash.needFrigateImpactWebapi": "New events will not trigger notifications; ones already sent are unaffected.", "dash.needFrigateImpactMqtt": "New events still arrive over MQTT, but snapshots, details and AI descriptions may be missing.", "dash.needMqttImpact": "New events will not trigger notifications, and AI descriptions and switch sync are paused too.", "dash.needLastEvent": "Last event received {time} (about {ago} ago)", "dash.needNoEventYet": "No event has been received since this run started", "dash.needDownSince": "first noticed by this page about {ago} ago", "dash.agoJustNow": "a moment", "dash.agoMin": "{n} min", "dash.agoHour": "{n} h", "dash.agoDay": "{n} d", "notif.pillOnConnBad": "Notifications on · connection problem", "notif.pillOnConnBadShort": "On · problem", "dash.statRateRun": "Delivery rate (this run)", "dash.statFailedRun": "{n} failed (this run)", "fb.markedFalseToast": "Marked as a false alarm", "fb.markedUsefulToast": "Marked as useful", "fb.unmarkedToast": "Mark removed", "ctrl.sceneActivatedNamed": "Scene “{name}” is now active", "sys.loginExpiredTitle": "Your session expired", "sys.loginExpiredBody": "Sign in again — your unsaved edits stay on this page and can still be saved.", "sys.confirmPw": "Enter the new password again", "sys.pwMismatch": "The two passwords do not match. Please re-enter them.", "chan.addTopBtn": "Add a channel", "chan.addTopHint": "Add a new kind of channel (e.g. ntfy, Bark) without scrolling to the bottom."});
+Object.assign(I18N.zh, {"dash.qTitle": "首屏三问", "dash.qHandle": "现在要处理吗", "dash.qHandleNone": "不用处理，一切正常", "dash.qHandleN": "有 {n} 项要处理", "dash.qHandleUnknown": "状态未知，先刷新看看", "dash.qSilence": "静默状态", "dash.qSilenceOn": "正常提醒中", "dash.qSilencePaused": "已暂停，不会提醒", "dash.qSilenceMuted": "全部静默到 {time}", "dash.qLast": "最近一条发了什么", "dash.qLastNone": "还没发过通知", "dash.qLastAt": "{camera} · {time} 发的", "sentinel.title": "连接哨兵", "sentinel.frigate": "Frigate", "sentinel.mqtt": "MQTT", "sentinel.channels": "通知渠道", "sentinel.cameras": "相机", "sentinel.ok": "正常", "sentinel.down": "已断开 {dur}", "sentinel.unknown": "未知", "sentinel.badChannels": "{n} 个渠道最近失败", "sentinel.durMin": "{n} 分钟", "sentinel.durHour": "{h} 小时 {m} 分钟", "sentinel.durSec": "不到 1 分钟", "hist.whyNot": "最近为什么没发", "hist.whyNotNone": "最近 24 小时没有被拦下或失败的通知", "hist.whyNotLine": "{reason} ×{n}", "hist.whyNotFix": "去处理", "hist.fixVisit": "改合并强度", "hist.reason.visit_merged": "同一次到访已合并（防刷屏）", "hist.title.visitSummary": "{camera} · {label} 持续活动", "hist.detail.visitSummary": "到访汇总：持续约 {minutes} 分钟，共 {total} 次，重复提醒已合并", "cfg.visitMerge": "一次到访一条（防刷屏）", "cfg.visitQuiet": "安静", "cfg.visitBalanced": "均衡", "cfg.visitSensitive": "灵敏", "cfg.visitOff": "不合并", "cfg.visitHint": "同一相机同一对象短时间内反复触发只发第一条，活动停下来后再发一条汇总。安静合并得最久，灵敏最快再提醒。", "cfg.visitLegacy": "你已设了冷却时间，现有节奏保持不变、合并暂未启用；选一档后合并与冷却一起生效。", "cfg.visitDefault": "当前是默认「均衡」档；选一档即固定下来。", "hist.gate.visit_merge": "到访合并"});
+Object.assign(I18N.en, {"dash.qTitle": "At a glance", "dash.qHandle": "Anything to handle?", "dash.qHandleNone": "Nothing — all clear", "dash.qHandleN": "{n} item(s) need attention", "dash.qHandleUnknown": "Status unknown — refresh to check", "dash.qSilence": "Quiet state", "dash.qSilenceOn": "Alerting normally", "dash.qSilencePaused": "Paused — no alerts will fire", "dash.qSilenceMuted": "All muted until {time}", "dash.qLast": "Last alert sent", "dash.qLastNone": "No alert sent yet", "dash.qLastAt": "{camera} · {time} sent", "sentinel.title": "Connection sentinel", "sentinel.frigate": "Frigate", "sentinel.mqtt": "MQTT", "sentinel.channels": "Channels", "sentinel.cameras": "Cameras", "sentinel.ok": "OK", "sentinel.down": "down for {dur}", "sentinel.unknown": "unknown", "sentinel.badChannels": "{n} channel(s) failing recently", "sentinel.durMin": "{n} min", "sentinel.durHour": "{h} h {m} min", "sentinel.durSec": "under a minute", "hist.whyNot": "Why recent alerts did not send", "hist.whyNotNone": "Nothing was held back or failed in the last 24 hours", "hist.whyNotLine": "{reason} ×{n}", "hist.whyNotFix": "Fix it", "hist.fixVisit": "Tune merging", "hist.reason.visit_merged": "Merged into the same visit (anti-flood)", "hist.title.visitSummary": "{camera} · {label} still active", "hist.detail.visitSummary": "Visit summary: active about {minutes} min, {total} triggers, repeats merged", "cfg.visitMerge": "One alert per visit (anti-flood)", "cfg.visitQuiet": "Quiet", "cfg.visitBalanced": "Balanced", "cfg.visitSensitive": "Sensitive", "cfg.visitOff": "No merging", "cfg.visitHint": "Repeat triggers for the same camera and label send only the first alert, then one summary when activity stops. Quiet merges longest; Sensitive re-alerts soonest.", "cfg.visitLegacy": "You already set a cooldown, so your current rhythm is unchanged and merging stays off until you pick a level; then both apply together.", "cfg.visitDefault": "Currently the default Balanced level; picking a level pins it.", "hist.gate.visit_merge": "Visit merge"});
 function t(k){ const d = I18N[LANG]; if(d && d[k] !== undefined) return d[k]; const z = I18N.zh; return (z && z[k] !== undefined) ? z[k] : k; }
 function secLabel(s){ return (s && s.labelKey) ? t(s.labelKey) : t('nav.config'); }
 function applyStaticI18n(){
@@ -5777,6 +5798,7 @@ function histDetailText(h){
   const prov = a.providers ? a.providers.split(', ').map(providerLabel).join(', ') : '';
   const join = parts => parts.filter(Boolean).join(' · ');
   switch(h.detail_code){
+    case 'visit_summary': return join([prov, t('hist.detail.visitSummary').replace('{minutes}', a.minutes||'').replace('{total}', a.total||'')]);
     case 'providers': return prov;
     case 'genai_held': return join([prov, t('hist.detail.genaiHeld')]);
     case 'genai_released': return join([prov, t('hist.detail.genaiReleased')]);
@@ -5868,6 +5890,7 @@ function histTitleText(h){
   switch(h.title_code){
     case 'activity_title': return t('hist.title.activity');
     case 'stats_title': return t('hist.title.stats');
+    case 'visit_summary_title': return t('hist.title.visitSummary').replace('{camera}', a.camera||'').replace('{label}', a.label||'');
     case 'system_down_title': return systemLabelText(a, false).replace(/^[^·]*· /, '');
     case 'system_recovered_title': return systemLabelText(a, true).replace(/^[^·]*· /, '');
     case 'signal': { const txt = signalTitleText(a); if(txt) return txt; break; }
@@ -6017,6 +6040,64 @@ function lastDeliveryInfo(){
     : dec==='partial' ? 'dash.lastPartial' : dec==='held' ? 'dash.lastHeld' : 'dash.lastSuppressed';
   return {time:h.time, dec:dec, label:t(key), camera:h.camera || '',
     bad:dec==='failed' || dec==='partial'};
+}
+// R12 A8+A3: first screen answers three questions in one strip
+// (handle anything? quiet state? last alert sent?) and the sentinel
+// bar shows Frigate/MQTT/channel/camera health with one colour
+// meaning site-wide: green ok, yellow degraded/unknown, red down now.
+// The needs-attention card below stays hidden while empty, so an
+// alert area appearing always means something.
+function sentinelDurText(since){
+  const ms = Date.now() - new Date(since).getTime();
+  if(isNaN(ms) || ms < 60000) return t('sentinel.durSec');
+  const mins = Math.floor(ms/60000);
+  if(mins < 60) return t('sentinel.durMin').replace('{n}', mins);
+  return t('sentinel.durHour').replace('{h}', Math.floor(mins/60)).replace('{m}', mins%60);
+}
+function renderThreeQ(){
+  const box = document.getElementById('dashThreeQ');
+  const sbox = document.getElementById('dashSentinel');
+  if(!box || activePageName()!=='dashboard') return;
+  const needsN = (dashNeeds||[]).length + (sideNotifOn===false ? 1 : 0);
+  const handle = connDown && !window.__dashStatusLoaded
+    ? {cls:'warn', val:t('dash.qHandleUnknown')}
+    : (needsN ? {cls:'bad', val:t('dash.qHandleN').replace('{n}', needsN)}
+              : {cls:'ok', val:t('dash.qHandleNone')});
+  const silence = sideNotifOn===false ? {cls:'bad', val:t('dash.qSilencePaused')}
+    : (dashGlobalMuteUntil ? {cls:'warn', val:t('dash.qSilenceMuted').replace('{time}', fmtTime(dashGlobalMuteUntil,'').slice(0,5))}
+                           : {cls:'ok', val:t('dash.qSilenceOn')});
+  const lastSent = (lastHistory||[]).find(h=>histDecisionOf(h)==='sent' || histDecisionOf(h)==='partial');
+  const last = lastSent
+    ? {cls:'', val:t('dash.qLastAt').replace('{camera}', cameraLabel(lastSent.camera||'')).replace('{time}', fmtDateTime(lastSent.time))}
+    : {cls:'', val:t('dash.qLastNone')};
+  const cell=(lab,o)=>'<div class="q-cell"><div class="q-lab">'+esc(lab)+'</div><div class="q-val '+o.cls+'">'+esc(o.val)+'</div></div>';
+  box.innerHTML = '<div class="dash-threeq" role="group" aria-label="'+esc(t('dash.qTitle'))+'">'
+    + cell(t('dash.qHandle'), handle) + cell(t('dash.qSilence'), silence) + cell(t('dash.qLast'), last) + '</div>';
+  if(!sbox) return;
+  const sent = window.__sentinel || [];
+  const byKey = {}; sent.forEach(x=>{ byKey[x.key]=x; });
+  const item=(lab, cls, txt)=>'<span class="sentinel-item"><span class="sentinel-dot '+cls+'"></span>'+esc(lab)+' · '+esc(txt)+'</span>';
+  const srcItem=(lab, key, fallback)=>{
+    const x = byKey[key];
+    if(x) return x.state==='down'
+      ? item(lab,'bad', t('sentinel.down').replace('{dur}', sentinelDurText(x.down_since)))
+      : item(lab,'ok', t('sentinel.ok'));
+    if(fallback==='ok') return item(lab,'ok', t('sentinel.ok'));
+    if(fallback) return item(lab,'bad', t('sentinel.down').replace('{dur}', sentinelDurText(new Date(connDownSince[key==='mqtt'?'mqtt':'frigate']||Date.now()).toISOString())));
+    return item(lab,'warn', t('sentinel.unknown'));
+  };
+  const badCams = sent.filter(x=>x.key.indexOf('camera:')===0 && x.state==='down');
+  const d = dashStats || {};
+  let h = '<div class="sentinel-bar"><span class="s-title">'+esc(t('sentinel.title'))+'</span>'
+    + srcItem(t('sentinel.frigate'), 'frigate', sideStatus.frigateApi && sideStatus.frigateApi!=='ok' ? 'down' : sideStatus.frigateApi)
+    + srcItem(t('sentinel.mqtt'), 'mqtt', sideStatus.mqtt && sideStatus.mqtt!=='ok' ? 'down' : sideStatus.mqtt);
+  if(badCams.length) h += item(t('sentinel.cameras'), 'bad',
+    badCams.map(x=>x.key.slice(7)+' '+t('sentinel.down').replace('{dur}', sentinelDurText(x.down_since))).join('，'));
+  else if(sent.some(x=>x.key.indexOf('camera:')===0)) h += item(t('sentinel.cameras'), 'ok', t('sentinel.ok'));
+  h += d.channelsBad
+    ? item(t('sentinel.channels'), 'warn', t('sentinel.badChannels').replace('{n}', d.channelsBad))
+    : item(t('sentinel.channels'), d.channels ? 'ok' : 'warn', d.channels ? t('sentinel.ok') : t('sentinel.unknown'));
+  sbox.innerHTML = h + '</div>';
 }
 function renderDashStats(){
   if(activePageName()!=='dashboard') return;
@@ -6205,6 +6286,7 @@ function renderNeedsAttention(){
   wrap.removeAttribute('aria-busy');
   wrap.hidden = !(dashNeeds.length || hasBanner || sideNotifOn===false);
   try{ sessionStorage.setItem('fn-needs-h', wrap.hidden ? '0' : String(Math.round(wrap.getBoundingClientRect().height))); }catch(_){}
+  renderThreeQ();
 }
 function sceneForPreset(kind){
   const label = t(kind==='away'?'ctrl.scenePresetAway':kind==='home'?'ctrl.scenePresetHome':'ctrl.scenePresetNight');
@@ -7023,6 +7105,7 @@ async function loadStatus(light, btn){
     lastHealth = st.health || '';
     sideStatus.frigateApi = (st.frigate && st.frigate.api) || '';
     sideStatus.mqtt = (st.frigate && st.frigate.mqtt) || '';
+    window.__sentinel = Array.isArray(st.sentinel) ? st.sentinel : (window.__sentinel || []);
     sideStatus.lastEvent = /^0001-/.test(st.last_event || '') ? '' : (st.last_event || '');
     [['frigate', sideStatus.frigateApi], ['mqtt', sideStatus.mqtt]].forEach(([k, v])=>{
       const key = 'fn-down-since-' + k;
@@ -7103,7 +7186,7 @@ async function loadStatus(light, btn){
       const rate = (totSent+totFailed)>0 ? Math.round(totSent*100/(totSent+totFailed)) : null;
       dashStats.rate = rate; dashStats.failed = totFailed; dashStats.rateWindow = 'run';
     }
-    renderDashStats(); renderNeedsAttention(); renderSideStatus(); updateNavSubtitles(); renderFirstReal(); renderDashTips();
+    renderDashStats(); renderNeedsAttention(); renderThreeQ(); renderSideStatus(); updateNavSubtitles(); renderFirstReal(); renderDashTips();
     statusUpdatedAt = new Date().toLocaleTimeString(LANG==='en' ? 'en-GB' : 'zh-CN', {hour12:false});
     const upd = document.getElementById('statusUpdated');
     if(upd) upd.textContent = t('status.updatedAt') + statusUpdatedAt;
@@ -7667,7 +7750,7 @@ async function loadHistory(){
   try{
     const res = await api('/api/v1/history?limit=100');
     lastHistory = Array.isArray(res) ? res : (res.history || []);
-    renderHistoryList(); renderDashStats();
+    renderHistoryList(); renderDashStats(); renderThreeQ();
   }catch(e){
     const dashBox = document.getElementById('dashHistoryBox');
     if(dashBox){ dashBox.removeAttribute('aria-busy');
@@ -7788,8 +7871,26 @@ async function loadLedgerSummary(){
     if(d.failed) chips.push(chip('failed','bad',t('hist.chipFailed'), d.failed));
     chips.push(chip('suppressed','',t('hist.chipSuppressed'), d.suppressed||0));
     const top = (res.top_reasons||[]).slice(0,3);
-    top.forEach(r=>chips.push('<button type="button" class="ledger-chip" title="'+esc(t('hist.filterBy'))+'" onclick="goLedgerFilter({reason:\''+esc(r.reason)+'\'})">'+esc(t('hist.chipTopReasons'))+' '+esc(reasonLabel(r.reason))+' <b>'+r.count+'</b></button>'));
+    // Top reasons live in the why-not bar above (R12 A2), not repeated as chips.
     box.innerHTML = chips.join('');
+    // R12 A2: one-line answer to "why did nothing send" at the top of
+    // the ledger — top held-back/failed reasons with a fix jump each,
+    // instead of making the user scan rows to guess.
+    const why = document.getElementById('whyNotBar');
+    if(why){
+      const failed = d.failed||0;
+      if(!top.length && !failed){
+        why.hidden = false;
+        why.innerHTML = '<span class="why-title">'+esc(t('hist.whyNot'))+'</span><span class="muted">'+esc(t('hist.whyNotNone'))+'</span>';
+      }else{
+        why.hidden = false;
+        why.innerHTML = '<span class="why-title">'+esc(t('hist.whyNot'))+'</span>'
+          + top.map(r=>'<button type="button" class="ledger-chip" onclick="goLedgerFilter({reason:\''+esc(r.reason)+'\'})">'
+              + esc(t('hist.whyNotLine').replace('{reason}', reasonLabel(r.reason)).replace('{n}', r.count)) + '</button>').join('')
+          + (failed ? '<button type="button" class="ledger-chip bad" onclick="goLedgerFilter({result:\'failed\'})">'
+              + esc(t('hist.chipFailed'))+' <b>'+failed+'</b></button>' : '');
+      }
+    }
     syncHistClearBtn();
   }catch(e){ box.innerHTML = ''; }
 }
@@ -7969,6 +8070,8 @@ function histFixHtml(h){
     + esc(label) + ' →</button></div>';
   const cfgGoTo=(sec,field)=>"if(cfgGo('"+sec+"')!==false){showPage('config');"
     + (field ? "setTimeout(()=>tocGo('"+field+"'),80)" : '') + "}";
+  if(rc==='visit_merged')
+    return btn(t('hist.fixVisit'), cfgGoTo('general','f_alerts_general_visit_merge'));
   if(rc==='cooldown' || rc==='signal_cooldown')
     return btn(t('hist.fixCooldown'), cfgGoTo('general','f_alerts_general_cooldown'));
   if(rc==='hourly_cap')
@@ -8522,6 +8625,32 @@ function togglePresets(){
 }
 // A4: minute presets for the cooldown (seconds stay the stored unit;
 // nobody should have to mental-math 600 for ten minutes).
+// R12 A1: visit-merge strength as three named levels instead of
+// seconds. Unset + existing cooldown = legacy (merging off, said out
+// loud); unset + no cooldown = default balanced. Picking a level
+// writes the explicit key through the normal dirty/save flow.
+function visitMergeHtml(gen){
+  const cur = gen.visit_merge || '';
+  const legacy = !cur && (Number(gen.cooldown)>0 || Object.values(gen.camera_cooldown||{}).some(v=>Number(v)>0));
+  const eff = cur || (legacy ? '' : 'balanced');
+  const opts = [['quiet','cfg.visitQuiet'],['balanced','cfg.visitBalanced'],['sensitive','cfg.visitSensitive'],['off','cfg.visitOff']];
+  return '<div class="field" id="f_alerts_general_visit_merge" style="grid-column:1/-1">'
+    + '<label>'+esc(t('cfg.visitMerge'))+'</label>'
+    + '<div class="cooldown-presets" role="group" aria-label="'+esc(t('cfg.visitMerge'))+'">'
+    + opts.map(o=>'<button type="button" class="chip" data-visit-merge="'+o[0]+'" aria-pressed="'+(eff===o[0])+'" onclick="setVisitMerge(\''+o[0]+'\',this)">'+esc(t(o[1]))+'</button>').join('')
+    + '</div><div class="muted field-help">'+esc(t('cfg.visitHint'))+' '
+    + esc(legacy ? t('cfg.visitLegacy') : (!cur ? t('cfg.visitDefault') : '')) + '</div>'
+    + '<input type="hidden" data-path="alerts.general.visit_merge" value="'+esc(cur)+'"></div>';
+}
+function setVisitMerge(level, btn){
+  const inp = document.querySelector('[data-path="alerts.general.visit_merge"]');
+  if(!inp) return;
+  inp.value = level;
+  inp.dispatchEvent(new Event('input', {bubbles:true}));
+  inp.dispatchEvent(new Event('change', {bubbles:true}));
+  document.querySelectorAll('[data-visit-merge]').forEach(b=>
+    b.setAttribute('aria-pressed', String(b.dataset.visitMerge === level)));
+}
 function cooldownPresetsHtml(cur){
   const opts = [[0,'cfg.cooldownNone'],[60,'cfg.cooldown1m'],[300,'cfg.cooldown5m'],
     [600,'cfg.cooldown10m'],[1800,'cfg.cooldown30m']];
@@ -8648,6 +8777,7 @@ function renderConfig(){
     + '<div id="ctrlProfileCard" class="muted">'+esc(t('shell.loadingEllipsis'))+'</div></div>'
     + '</div>';
   html += '<div class="cfg-section" data-cfgsec="general">' + sectionHtml(t('cfg.generalTitle'), '<div class="grid">'
+    + visitMergeHtml(gen)
     + fieldHtml('alerts.general.cooldown',t('cfg.cooldown'), gen.cooldown, 'number')
     + cooldownPresetsHtml(gen.cooldown)
     + fieldHtml('alerts.general.max_notifications_per_hour',t('cfg.hourlyCap'), gen.max_notifications_per_hour, 'number')

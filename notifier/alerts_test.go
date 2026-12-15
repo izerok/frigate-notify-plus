@@ -31,6 +31,7 @@ func TestSendAlertFiltersAfterSnapshot(t *testing.T) {
 		config.Internal.Status.Notifications.Webhook = originalWebhookStatus
 		http.DefaultTransport = originalTransport
 		notificationCooldown = cooldownTracker{}
+		visitMerge = visitTracker{}
 	})
 	config.ConfigData = config.Config{
 		Frigate: models.Frigate{Server: "http://frigate.test"},
@@ -45,6 +46,7 @@ func TestSendAlertFiltersAfterSnapshot(t *testing.T) {
 	config.Internal.Status.Notifications.Webhook = make([]models.NotifierStatus, 1)
 	config.Internal.Status.LastNotification = time.Time{}
 	notificationCooldown = cooldownTracker{}
+	visitMerge = visitTracker{}
 	snapshotFetched := false
 	sent := make(chan struct{}, 1)
 	http.DefaultTransport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
@@ -93,6 +95,7 @@ func TestSendTestAlertCooldown(t *testing.T) {
 				config.Internal.Status.LastNotification = originalLast
 				config.Internal.Status.Notifications.Webhook = originalWebhookStatus
 				notificationCooldown = cooldownTracker{}
+				visitMerge = visitTracker{}
 			})
 
 			requests := make(chan WebhookPayload, 1)
@@ -120,6 +123,7 @@ func TestSendTestAlertCooldown(t *testing.T) {
 			}}
 			config.Internal.Status.Notifications.Webhook = make([]models.NotifierStatus, 1)
 			notificationCooldown = cooldownTracker{}
+			visitMerge = visitTracker{}
 			if active {
 				notificationCooldown.allow("doorbell", settings)
 			}
@@ -192,6 +196,8 @@ func setupBlockingWebhook(t *testing.T, eventIDs ...string) map[string]func() {
 	}
 
 	config.ConfigData = config.Config{}
+	config.ConfigData.Alerts.General.VisitMerge = "off" // subject is delivery ownership, not merging
+	visitMerge = visitTracker{}
 	config.Internal.Status.Notifications.Webhook = make([]models.NotifierStatus, len(eventIDs))
 	for _, id := range eventIDs {
 		profile := models.Webhook{Server: srv.URL}

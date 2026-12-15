@@ -15,6 +15,10 @@ frigate:
 alerts:
   general:
     title: Verify Alert
+    # Walk-through phases send many same camera+label reviews and
+    # expect every one to deliver; visit merging (default balanced)
+    # is exercised by the r12 UI phase and Go unit tests instead.
+    visit_merge: "off"
     genai:
       enabled: true
       update_notif: true

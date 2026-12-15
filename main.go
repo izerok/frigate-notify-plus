@@ -281,6 +281,7 @@ func main() {
 	// outages alert once, recovery alerts once. Reads live config, so
 	// the console toggle applies without a restart.
 	notifier.StartDisconnectMonitor()
+	notifier.StartVisitMergeMonitor()
 
 	// Telegram inline-button pollers (v0.2.0 WS-B): one getUpdates long
 	// poller per unique bot token among buttons-enabled profiles. Isolated
