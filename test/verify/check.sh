@@ -2349,4 +2349,43 @@ if fail:
 print('round6 W3 markers ok: symptom search, wizard completion, first-real, ledger fix, mobile, dedupe')
 PY
 
+
+echo "--- phase 42: round 7 W1 wizard MQTT / mobile / disconnect impact ---"
+python3 - <<'PY'
+import re, sys
+html = open('webui/index.html', encoding='utf-8').read()
+fail = []
+for marker in ('wizSplitMqtt', 'wizMqttDisplay', 'wizMqttUser', 'wizMqttPass',
+               "setPath(next, 'frigate.mqtt.port', mq.port)",
+               "fieldHtml('frigate.mqtt.port'", 'cfg.mqttPort', 'wiz.mqttBadPort'):
+    if marker not in html:
+        fail.append(f'C1 marker missing: {marker}')
+if "setPath(next, 'frigate.mqtt.server', (wiz.mqttServer||'').trim())" in html:
+    fail.append('wizard still saves the host:port address verbatim into frigate.mqtt.server')
+if '#page-dashboard{display:flex' in html:
+    fail.append('mobile #page-dashboard display:flex without .active pins dashboard over every page')
+if '#page-dashboard.active{display:flex' not in html:
+    fail.append('mobile dashboard active-flex rule missing')
+for marker in ('dash.needMqttImpact', 'dash.needFrigateImpactWebapi',
+               'dash.needFrigateImpactMqtt', 'downDetailText', 'connBad()',
+               'notif.pillOnConnBad', 'fn-down-since-'):
+    if marker not in html:
+        fail.append(f'B1 marker missing: {marker}')
+for marker in ('dash.statRateRun', 'dash.statFailedRun', "rateWindow = 'run'", "rateWindow:'today'"):
+    if marker not in html:
+        fail.append(f'B2 marker missing: {marker}')
+for marker in ('.sb-brand{flex-wrap:wrap}', 'fb.markedFalseToast',
+               'ctrl.sceneActivatedNamed', 'chan-add-top', 'sys.loginExpiredTitle',
+               'sysConfirmPw', 'sys.pwMismatch', '-webkit-line-clamp:2'):
+    if marker not in html:
+        fail.append(f'B3/extras marker missing: {marker}')
+val = open('config/validate.go', encoding='utf-8').read()
+for marker in ('normalizeMQTTServer', 'c.normalizeMQTTServer()'):
+    if marker not in val:
+        fail.append(f'backend normalization missing: {marker}')
+if fail:
+    print('FAIL phase 42:'); [print(' ', x) for x in fail[:20]]; sys.exit(1)
+print('round7 W1 markers ok: wizard split+auth+port, mobile single-page, disconnect impact, window labels, brand, undo/session/password')
+PY
+
 echo "ALL CHECKS PASSED"
