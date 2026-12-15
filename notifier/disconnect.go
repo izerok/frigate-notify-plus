@@ -140,14 +140,14 @@ func disconnectTickOnce(now time.Time) {
 		observations = append(observations, disconnectObservation{disconnectSource{"frigate", "Frigate"}, apiOK})
 	}
 	if models.DerefBool(cfg.MQTT, true) && config.ConfigData.Frigate.MQTT.Enabled {
-		observations = append(observations, observation{
+		observations = append(observations, disconnectObservation{
 			disconnectSource{"mqtt", "MQTT"},
 			config.Internal.Status.Frigate.MQTT == "ok",
 		})
 	}
 	if models.DerefBool(cfg.Cameras, true) && apiOK {
 		for name, fps := range cameras {
-			observations = append(observations, observation{
+			observations = append(observations, disconnectObservation{
 				disconnectSource{"camera:" + name, name},
 				fps > 0,
 			})
