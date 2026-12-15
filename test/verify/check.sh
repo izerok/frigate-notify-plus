@@ -769,7 +769,7 @@ echo "== v0.1.8 phase (10): review-fix markers in served UI =="
 # defined per theme but no longer the small-text colour); dir-chip
 # hover/match are standalone rules re-asserted by the polish layer;
 # maofan was removed, 夜巡/Night Watch is the default theme label.
-for needle in 'a { color: var(--fn-accent)' '.dir-chip:hover {' '.dir-chip.match{' '>夜巡</button>' 'Night Watch' 'yamlOrig' 'yamlDirty' 'yaml.stillUnsaved' 'testGen' 'viewAllHistory' 'margin-left .18s ease-out'; do
+for needle in 'a { color: var(--fn-accent)' '.dir-chip:hover {' '.dir-chip.match{' '>夜巡</button>' 'Night Watch' 'yamlOrig' 'yamlDirty' 'yaml.stillUnsaved' 'testGen' 'viewAllHistory' 'margin-left var(--motion-med)' '--motion-fast' '--motion-med'; do
   grep -Fq "$needle" /tmp/ui.html || { echo "FAIL: served UI lacks $needle"; exit 1; }
 done
 grep -Fq 'data-theme-set="maofan"' /tmp/ui.html && { echo "FAIL: served UI still offers maofan"; exit 1; }
