@@ -2,7 +2,7 @@
 
 The following section details options available via the `config.yml` file. Config snippets are provided for each section, however it is recommended to start with a blank copy of the full [sample config](./sample.md).
 
-Config may also be provided via environment variables. Frigate-notify will load environment variables prefixed with `FN_`. Environment variables follow the same structure as the config file below, with heirarchy separated by two underscores (`__`). For example, setting the Frigate server address would be `FN_FRIGATE__SERVER`, or enabling Discord alerts would use `FN_ALERTS__DISCORD__ENABLED`. If multiple alert profiles are configured, they are specified by index starting at zero - for example: `FN_ALERTS__DISCORD__0__ENABLED`, `FN_ALERTS__DISCORD__1__ENABLED`, etc. Environment variable keys are shown alongside config file keys below.
+Config may also be provided via environment variables. Frigate-notify will load environment variables prefixed with `FN_`. Environment variables follow the same structure as the config file below, with hierarchy separated by two underscores (`__`). For example, setting the Frigate server address would be `FN_FRIGATE__SERVER`, or enabling Discord alerts would use `FN_ALERTS__DISCORD__ENABLED`. If multiple alert profiles are configured, they are specified by index starting at zero - for example: `FN_ALERTS__DISCORD__0__ENABLED`, `FN_ALERTS__DISCORD__1__ENABLED`, etc. Environment variable keys are shown alongside config file keys below.
 
 Config is loaded & merged in the following order: Config file > Environment Variables > Docker secrets . This allows most configuration to be provided via config file, but provide secrets via environment variables or docker secrets.
 
@@ -265,16 +265,20 @@ All alert providers (Discord, Gotify, etc) also support optional filters & the a
 - **ledger_retention** (Optional - Default: `2000`)
     - Env: `FN_ALERTS__GENERAL__LEDGER_RETENTION`
     - Delivery-ledger entries kept in the console and in `history.jsonl` (100–20000)
-    - Every decision is recorded, not just sends: an alert that is suppressed (quiet hours, zone/label/score filters, cooldown, mute, a switch being off, no eligible channel, …) gets an entry with a machine-readable `reason_code` and the gate-by-gate chain that decided it; repeats of the same suppression for the same review merge into one entry with a repeat count. Sent entries carry the per-channel delivery results, so a partial failure (one channel delivered, another failed) is visible as such
+    - Every decision is recorded, not just sends: an alert that is held back (quiet hours, zone/label/score filters, cooldown, mute, a switch being off, no eligible channel, …) gets an entry with a machine-readable `reason_code` and the decision steps that decided it; repeats of the same hold-back for the same review merge into one entry with a repeat count. Sent entries carry the per-channel delivery results, so a partial failure (one channel delivered, another failed) is visible as such
     - Lowering it trims older entries immediately, on disk too; the statistics digest uses its own counters and is unaffected
     - The console ledger page filters and paginates server-side (`GET /api/v1/history?camera=&result=&decision=&reason=&kind=&channel=&q=&from=&to=&limit=&offset=`, `result` includes `partial`) and can export the filtered entries (`GET /api/v1/history/export?format=json|csv`); `GET /api/v1/ledger/summary?window=24h` returns decision/reason counts for a window
-    - Legacy `history_retention` is still accepted: when `ledger_retention` is unset, its value becomes the ledger retention. Pre-ledger `history.jsonl` lines load unchanged and simply have no gate detail
+    - Legacy `history_retention` is still accepted: when `ledger_retention` is unset, its value becomes the ledger retention. Pre-ledger `history.jsonl` lines load unchanged and simply have no decision-step detail
+- **language** (Optional - Default: `zh`)
+    - Env: `FN_ALERTS__GENERAL__LANGUAGE`
+    - Language of backend-generated notification text: disconnect alerts, statistics digests and scheduled summaries. `zh` or `en`; unset means `zh` (the historical behaviour, zero migration)
+    - This is the *notification* language, separate from the console UI language (a browser setting); message previews follow the UI language. Also editable in the console under Notification policy
 - **update_check_enabled** (Optional - Default: `true`)
     - Env: `FN_ALERTS__GENERAL__UPDATE_CHECK_ENABLED`
-    - The console checks the public GitHub releases feed for a newer version (at most every 6 hours, cached server-side) and shows a banner with a release-notes link; it never self-updates, sends no user data, and failures are silent. Set to `false` for zero outbound update checks. Also on the console's Backup & security page （版本与指标 / Version & metrics); `GET /api/v1/version/check` reports `{current, enabled, latest, update_available, release_url, checked_at}`
+    - The console checks the public GitHub releases feed for a newer version (at most every 6 hours, cached server-side) and shows a banner with a release-notes link; it never self-updates, sends no user data, and failures are silent. Set to `false` for zero outbound update checks. Also on the console's Backup & security page (Version & metrics); `GET /api/v1/version/check` reports `{current, enabled, latest, update_available, release_url, checked_at}`
 - **ask_genai_enabled** (Optional - Default: `true`)
     - Env: `FN_ALERTS__GENERAL__ASK_GENAI_ENABLED`
-    - The ledger page's "Ask the notifications" box （问通知） always offers a structured query over the retained delivery ledger (time window / camera / result / reason / keyword filters, aggregate facts, evidence entries). With this on, a manually clicked "Answer with GenAI" additionally sends the question, the aggregate facts and at most 200 entry lines (titles, summaries, camera names) to the GenAI provider configured in Frigate — possibly a cloud service — and labels the answer as GenAI-generated with its evidence expandable. It never asks on a schedule or on its own, and a GenAI failure still returns the structured result with the reason. Set to `false` to hide the GenAI button and refuse GenAI asks (`POST /api/v1/ask` with `use_genai` then returns `genai_error: "disabled"`); structured queries are unaffected. Also on the console's General alerts page （问通知 / Ask the notifications)
+    - The ledger page's "Ask the notifications" box always offers a structured query over the retained delivery ledger (time window / camera / result / reason / keyword filters, aggregate facts, evidence entries). With this on, a manually clicked "Answer with GenAI" additionally sends the question, the aggregate facts and at most 200 entry lines (titles, summaries, camera names) to the GenAI provider configured in Frigate — possibly a cloud service — and labels the answer as GenAI-generated with its evidence expandable. It never asks on a schedule or on its own, and a GenAI failure still returns the structured result with the reason. Set to `false` to hide the GenAI button and refuse GenAI asks (`POST /api/v1/ask` with `use_genai` then returns `genai_error: "disabled"`); structured queries are unaffected. Also on the console's General alerts page (Ask the notifications)
 - **metrics_enabled** (Optional - Default: `false`)
     - Env: `FN_ALERTS__GENERAL__METRICS_ENABLED`
     - Exposes Prometheus text metrics at `GET /metrics`: `fn_notifications_total{decision,reason}`, `fn_suppressed_total{reason}`, `fn_deliveries_total{provider,status}`, `fn_frigate_up`, `fn_mqtt_up`, `fn_build_info{version}` — no camera label. Off means `/metrics` is a plain 404. Counters are in-process (reset on restart) and fed by the same ledger funnel, so they agree with the delivery ledger. When a console password is set, `/metrics` requires it like the API
@@ -287,7 +291,7 @@ All alert providers (Discord, Gotify, etc) also support optional filters & the a
     - **time** (Optional - Default: `08:00`) - Local time in `HH:MM` format (container local time; set `TZ`)
     - **weekday** (Optional - Default: `1`) - Weekly mode only: 0=Sunday … 6=Saturday
     - **targets** (Optional) - Provider profiles that receive the digest; if empty, every enabled provider receives it
-    - The console （通用提醒 → 统计摘要） can preview the text and send it immediately (`POST /api/v1/stats_digest/preview`, `POST /api/v1/stats_digest/run`)
+    - The console (General alerts → Statistics summary) can preview the text and send it immediately (`POST /api/v1/stats_digest/preview`, `POST /api/v1/stats_digest/run`)
 - **disconnect_alerts** (Optional)
     - System alerts when a monitored connection drops: one alert after the outage persists past the threshold, one more on recovery; shorter blips never alert, and flapping cannot spam (each new outage must again persist for the full threshold)
     - Sources: the Frigate API (probed via `/api/version` every 30s; the probe also keeps the dashboard health tile current), the MQTT broker connection (only when MQTT is enabled), and individual cameras (`camera_fps` 0 in `/api/stats` — Frigate receiving no frames; only evaluated while the API answers, so a Frigate outage does not double-alert every camera). A 90-second startup grace keeps the initial connect sequence from counting as an outage
@@ -296,7 +300,7 @@ All alert providers (Discord, Gotify, etc) also support optional filters & the a
     - **threshold_minutes** (Optional - Default: `5`) - Minutes an outage must last before alerting (1–120)
     - **frigate** / **mqtt** / **cameras** (Optional - Default: `true`) - Per-source toggles
     - **targets** (Optional) - Provider profiles that receive the alerts; if empty, every enabled provider receives them
-    - The console card lives under 通用提醒 → 断连告警
+    - The console card lives under General alerts → Disconnect alerts
 - **genai** (Optional)
     - Settings for Frigate's [GenAI](https://docs.frigate.video/configuration/genai/) feature support
     - When Frigate has GenAI configured, it generates AI descriptions for review events including a title, scene summary, threat level, and object descriptions
@@ -324,10 +328,10 @@ All alert providers (Discord, Gotify, etc) also support optional filters & the a
         - Env: `FN_ALERTS__GENERAL__GENAI__WAIT_TIMEOUT_SECONDS`
         - How long a `send_after_genai` profile (below) holds its notification waiting for GenAI data before sending it without (10–1800)
     - **send_after_genai** (per provider profile, Optional - Default: `false`)
-        - Every provider profile accepts `send_after_genai: true` （控制台渠道卡上的「GenAI 生成后发送」): the profile's notification is held until the review's GenAI metadata arrives, then ONE notification carrying the GenAI content is sent — no immediate alert plus a later GenAI update. For Telegram that is a single finished message (snapshot/clip and silence buttons included), not a snapshot first and a caption edit after
+        - Every provider profile accepts `send_after_genai: true` ("Send after GenAI" on the console channel card): the profile's notification is held until the review's GenAI metadata arrives, then ONE notification carrying the GenAI content is sent — no immediate alert plus a later GenAI update. For Telegram that is a single finished message (snapshot/clip and silence buttons included), not a snapshot first and a caption edit after
         - Requires `genai.enabled`: while GenAI is disabled the console toggle cannot be selected and a config save that newly enables the flag is rejected. If GenAI is disabled later, the flag stays but is inert (immediate send, as before)
         - The hold is bounded by `wait_timeout_seconds`: on expiry the notification goes out without GenAI content, and a GenAI update arriving after that takes the normal update path, so the GenAI text still lands. `update_notif: false` does not block the release — the metadata still triggers the held send, it just sends no update to the other profiles
-        - Eligibility (filters, routing, switches, mute, cooldown, hourly cap) is decided at event time as usual; switches and timed mutes are re-checked at send time, so silencing during the wait suppresses the held notification. History shows the hold （等待 GenAI 生成后发送） and its outcome
+        - Eligibility (filters, routing, switches, mute, cooldown, hourly cap) is decided at event time as usual; switches and timed mutes are re-checked at send time, so silencing during the wait suppresses the held notification. History shows the hold (waiting to send after GenAI) and its outcome
         - Reviews mode only (events mode has no GenAI review update to wait for); test notifications, scheduled summaries and disconnect alerts are unaffected. Pending holds persist in `$DATA_DIR/genai_wait.json` and resume across restarts (without a data directory they are memory-only)
     - **schedules** (Optional)
         - Request a GenAI summary from Frigate at fixed local times and send it as a notification
@@ -338,7 +342,7 @@ All alert providers (Discord, Gotify, etc) also support optional filters & the a
         - **enabled** (Optional - Default: `true`) - Set to `false` to disable a schedule without removing it
         - **include_ledger** (Optional - Default: `true`) - Merge the delivery-ledger narrative into the digest (sent/suppressed counts, top suppression reasons, acknowledgements, channel failures). Old schedules without the key get the richer digest after upgrading; set `false` for the previous activity-only digest
         - **fallback** (Optional - Default: `stats`) - Last resort when GenAI chat (and Frigate's summarize for concern windows) fails: `stats` sends the statistics digest for the same window (then the event list when no counters exist), `list` sends the per-event list, `none` sends nothing. The ledger entry labels which rung produced the text (`digest_source=chat|summarize|stats|list`)
-        - Each schedule can also be run on demand from the Web UI ("立即执行"), or previewed without sending ("预览摘要", `POST /api/v1/digest/preview` with `{"index": N}` — it really calls Frigate's GenAI and caches repeats for 30 seconds)
+        - Each schedule can also be run on demand from the Web UI ("Run now"), or previewed without sending ("Preview summary", `POST /api/v1/digest/preview` with `{"index": N}` — it really calls Frigate's GenAI and caches repeats for 30 seconds)
 
 - **proxy** (Optional)
     - Outbound proxy used when delivering notifications. It applies to notification traffic (and the monitor check-in) only; connections to the Frigate server itself are never proxied.
@@ -351,7 +355,7 @@ All alert providers (Discord, Gotify, etc) also support optional filters & the a
         - Hosts that must never be proxied: hostnames, domain suffixes, CIDRs, or `localhost`
         - The Frigate server host is always bypassed automatically, even if it is not listed here
         - List self-hosted LAN services here (for example a local Gotify, Bark, Apprise or Signal server), or set `direct` on those profiles instead
-    - If the proxy is unreachable, the notification fails and the failure is shown on the status page with the proxy address (any password masked); notifications are never silently sent direct instead
+    - If the proxy is unreachable, the notification fails and the failure is shown in Needs attention / the ledger with the proxy address (any password masked); notifications are never silently sent direct instead
     - Every provider profile also accepts its own **proxy** setting (below) to override this default, use a different proxy, or force `direct` for that profile
 
 ```yaml title="Config File Snippet"
@@ -372,6 +376,7 @@ alerts:
     notify_detections:
     audio_only:
     ledger_retention: 2000
+    language: zh
     update_check_enabled: true
     metrics_enabled: false
     genai:
@@ -388,7 +393,7 @@ alerts:
 
 ### Routing
 
-Routing rules narrow each alert to selected provider profiles, and GenAI escalation rules send a fresh alert when a review is later upgraded to a higher threat level. Both are configured under `alerts.routing` and edited from the Web UI (config page, "路由规则").
+Routing rules narrow each alert to selected provider profiles, and GenAI escalation rules send a fresh alert when a review is later upgraded to a higher threat level. Both are configured under `alerts.routing` and edited from the Web UI (Notification policy → Routing rules).
 
 - **rules** (Optional)
     - A list of routing rules, evaluated in order; the targets of every matching rule are combined
@@ -1425,7 +1430,7 @@ Within the response, locate your message to the bot, then grab the ID under `mes
     - If the GPU transcode fails for any reason, the clip is transcoded in software instead
 - **buttons_enabled** (Optional - Default: `false`)
     - Env: `FN_ALERTS__TELEGRAM__BUTTONS_ENABLED`
-    - Attach inline silence buttons to every notification from this profile: **静默 1 小时** (mute this camera 1 hour), **静默到明早** (until 07:00 local), **全部静默 1 小时** (mute everything 1 hour). After a tap the keyboard becomes **已静默至 HH:MM · 点此恢复**; tapping restores. The mute is a timed layer only — it never flips the HomeKit/MQTT control switches, expires on its own, and is visible (and cancellable) in the console mute list. Scheduled summaries carry no buttons; test notifications carry a path-check button that never mutes. In a group chat anyone in the chat can tap
+    - Attach inline silence buttons to every notification from this profile: **Mute 1 hour** (mute this camera 1 hour), **Mute until morning** (until 07:00 local), **Mute everything 1 hour**. After a tap the keyboard becomes **Muted until HH:MM · tap to restore**; tapping restores. The mute is a timed layer only — it never flips the HomeKit/MQTT control switches, expires on its own, and is visible (and cancellable) in the console mute list. Scheduled summaries carry no buttons; test notifications carry a path-check button that never mutes. In a group chat anyone in the chat can tap
     - Taps are received by `getUpdates` long polling (pure outbound, no inbound port or public URL needed), through the same proxy as sending
     - **Warning — exclusive updates**: Telegram allows exactly one updates consumer per bot token. Enabling buttons takes over **all** updates for this bot: if the same bot is used anywhere else to receive (Home Assistant's telegram_bot polling/webhook mode, a script, a webhook), that other use will break or fight this service (409 conflicts, taps split between consumers), and ordinary messages to the bot are consumed here too. Sending from elsewhere is unaffected. **Use a dedicated bot for frigate-notify-plus.** If the bot already has a webhook set, buttons stay inactive (the webhook is never deleted for you) and the console profile card shows the conflict; the same card shows live polling/conflict/error state (`GET /api/v1/telegram/buttons`)
     - Taps queued while the service was down are not executed late after a restart — tap again. Polling failures never affect sending
@@ -1574,7 +1579,7 @@ monitor:
 
 ## State backups and console password
 
-The console's 备份与安全 (Backup & security) page manages two things
+The console's Backup & security page manages two things
 that deliberately live outside `config.yml`:
 
 **State backups.** Timestamped zip snapshots under

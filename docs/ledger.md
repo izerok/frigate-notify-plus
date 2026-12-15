@@ -4,4 +4,4 @@ The ledger answers "why didn't it notify me": every alert's outcome — sent, pa
 
 Held-back reasons include quiet hours, zone/label/score filters, cooldown, mute, switch off and no channel available. Face/plate/object classification writes back onto the entry.
 
-Filter by camera, result, reason, channel and time (date shortcuts today/7d/all, 20 per page); summary chips and Overview stat cards deep-link in; export the filtered set. API: `GET /api/v1/history`, `/history/export`, `/ledger/summary` (see [API](api.md)). Only retained entries are visible; retention is configured in Notification policy.
+Filter by camera, result, reason, channel and time (date shortcuts today/7d/all, loaded 20 at a time with Load more); summary chips and Overview stat cards deep-link in. Export (JSON/CSV of the filtered set) lives inside the More filters section. Over-long titles clamp to two lines with the full text on hover. API: `GET /api/v1/history`, `/history/export`, `/ledger/summary` (see [API](api.md)). Only retained entries are visible; retention is configured in Notification policy.
