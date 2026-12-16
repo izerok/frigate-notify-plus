@@ -2545,7 +2545,7 @@ details.menu-up>.menu-items,details.menu-up>.prof-menu-items,details.menu-up>.ro
 .threat-preview .tp-band{color:var(--fn-text-muted)}
 .whatif-box .whatif-result{margin:8px 0 0;font-size:var(--t-body)}
 .whatif-controls{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin:4px 0 8px}
-.whatif-controls label{display:inline-flex;align-items:center;gap:6px;font-size:var(--t-body)}
+.whatif-controls label{display:inline-flex;align-items:center;gap:6px;font-size:var(--t-body);white-space:nowrap;flex:none;width:auto}
 .replay-lines{margin:8px 0 0;padding:0;list-style:none;font-size:var(--t-body)}
 .replay-lines li{padding:2px 0}
 .replay-lines .replay-head{font-weight:600}
@@ -9164,19 +9164,20 @@ function incidentGroupingHtml(gen){
     + '<label for="f_alerts_general_incident_grouping_enabled"><input id="f_alerts_general_incident_grouping_enabled" data-path="alerts.general.incident_grouping.enabled" type="checkbox"'
     + (ig.enabled ? ' checked' : '') + '> ' + esc(t('cfg.incident')) + '</label>'
     + '<div class="muted mono field-path" title="alerts.general.incident_grouping.enabled">alerts.general.<wbr>incident_grouping.<wbr>enabled</div>'
+    + '<div class="muted field-help" id="incidentSentence">'
+    + esc(t('cfg.incidentSentence').replace('{labels}', labels).replace('{win}', Math.round(win/60)))
+    + ' ' + esc(t('cfg.incidentHint')) + '</div>'
+    + '<details class="note-fold"' + (ig.enabled ? ' open' : '') + '><summary>' + esc(t('cfg.incidentWindow')) + ' · ' + esc(t('cfg.incidentLabels')) + '</summary>'
     + '<div class="cooldown-presets" role="group" aria-label="' + esc(t('cfg.incidentWindow')) + '">'
     + '<span class="muted">' + esc(t('cfg.incidentWindow')) + '</span>'
     + opts.map(o=>'<button type="button" class="chip" data-incident-window="' + o[0] + '" aria-pressed="'
       + (win === o[0]) + '" onclick="setIncidentWindow(' + o[0] + ',this)">'
       + esc(t(o[1])) + '</button>').join('') + '</div>'
     + '<input type="hidden" data-path="alerts.general.incident_grouping.window_seconds" value="' + win + '">'
-    + '<div class="muted field-help" id="incidentSentence">'
-    + esc(t('cfg.incidentSentence').replace('{labels}', labels).replace('{win}', Math.round(win/60))) + '</div>'
-    + '<div class="muted field-help">' + esc(t('cfg.incidentHint')) + '</div></div>'
     + '<div class="field"><label for="f_alerts_general_incident_grouping_labels">' + esc(t('cfg.incidentLabels')) + '</label>'
     + '<div class="muted mono field-path" title="alerts.general.incident_grouping.labels">alerts.general.<wbr>incident_grouping.<wbr>labels</div>'
-    + '<input id="f_alerts_general_incident_grouping_labels" data-path="alerts.general.incident_grouping.labels" type="text" value="' + esc(labels) + '" oninput="refreshIncidentSentence()">'
-    + '<div class="muted field-help">' + esc(t('cfg.incidentLabelsHint')) + '</div></div>';
+    + '<input id="f_alerts_general_incident_grouping_labels" data-path="alerts.general.incident_grouping.labels" type="text" value="' + esc(labels) + '" title="' + esc(t('cfg.incidentLabelsHint')) + '" oninput="refreshIncidentSentence()">'
+    + '<div class="muted field-help">' + esc(t('cfg.incidentLabelsHint')) + '</div></div></details></div>';
 }
 function setIncidentWindow(sec, btn){
   const inp = document.querySelector('[data-path="alerts.general.incident_grouping.window_seconds"]');
@@ -9255,8 +9256,8 @@ function whatIfHtml(){
   return '<div class="whatif-box" id="whatIfBox"><h3>' + esc(t('whatif.title')) + '</h3>'
     + '<div class="whatif-controls"><label>' + esc(t('whatif.days'))
     + ' <select id="whatIfDays"><option value="1">1</option><option value="7" selected>7</option><option value="14">14</option></select></label>'
-    + '<label><input type="checkbox" id="whatIfSimIncident"> ' + esc(t('whatif.simIncident')) + '</label></div>'
-    + '<button type="button" class="btn" id="whatIfBtn" onclick="runWhatIf(this)">' + esc(t('whatif.btn')) + '</button>'
+    + '<label><input type="checkbox" id="whatIfSimIncident"> ' + esc(t('whatif.simIncident')) + '</label>'
+    + '<button type="button" class="btn" id="whatIfBtn" onclick="runWhatIf(this)">' + esc(t('whatif.btn')) + '</button></div>'
     + '<div class="whatif-result" id="whatIfResult" aria-live="polite"></div>'
     + '<p class="muted" style="margin:4px 0 0">' + esc(t('whatif.note')) + '</p></div>';
 }

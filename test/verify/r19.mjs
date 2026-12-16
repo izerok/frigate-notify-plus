@@ -89,6 +89,7 @@ try {
       }));
       check(`incident toggle present, off by default ${lang}`, before.checked === false,
         JSON.stringify(before));
+      await page.evaluate(() => { const d = document.querySelector('#f_alerts_general_incident_grouping details'); if (d) d.open = true; });
       await page.click('[data-incident-window="300"]');
       await page.waitForTimeout(300);
       const after = await page.evaluate(() => ({
