@@ -2,6 +2,7 @@ package notifier
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math/rand/v2"
@@ -674,6 +675,7 @@ type DeliveryQueueSnapshot struct {
 }
 
 type DeliveryQueueEntry struct {
+	ID             string    `json:"id"`
 	Provider       string    `json:"provider"`
 	Index          int       `json:"index"`
 	Kind           string    `json:"kind"`
@@ -686,6 +688,7 @@ type DeliveryQueueEntry struct {
 	ExpiresAt      time.Time `json:"expires_at"`
 	LastCategory   string    `json:"last_category,omitempty"`
 	LastHTTPStatus int       `json:"last_http_status,omitempty"`
+	InFlight       bool      `json:"in_flight,omitempty"`
 }
 
 // GetDeliveryQueueSnapshot returns the current queue for the API.
@@ -699,6 +702,7 @@ func GetDeliveryQueueSnapshot() DeliveryQueueSnapshot {
 	}
 	for _, e := range deliveryQueue {
 		snap.Entries = append(snap.Entries, DeliveryQueueEntry{
+			ID:             e.ID,
 			Provider:       e.Sender.Name,
 			Index:          e.Sender.Index,
 			Kind:           e.Kind,
@@ -711,7 +715,79 @@ func GetDeliveryQueueSnapshot() DeliveryQueueSnapshot {
 			ExpiresAt:      e.ExpiresAt,
 			LastCategory:   e.LastCategory,
 			LastHTTPStatus: e.LastHTTPStatus,
+			InFlight:       e.inFlight,
 		})
 	}
 	return snap
+}
+
+// Manual queue exits (r16): the automatic backoff can leave a
+// recovered channel waiting up to 30 minutes, and a queued false
+// alarm would ring the moment the channel recovers. Both actions
+// are explicit console clicks; neither bypasses the redelivery
+// gates, and cancelling is recorded in the ledger like every
+// other queue outcome — never a silent disappearance.
+var (
+	ErrQueueEntryNotFound = errors.New("no such pending redelivery")
+	ErrQueueEntryInFlight = errors.New("redelivery already in flight")
+	ErrDeliveryRetryOff   = errors.New("delivery retry is off")
+)
+
+// RetryQueuedNow moves one pending entry to due-now and wakes the
+// worker. FIFO still applies: an entry behind another for the
+// same profile waits for the head, it does not jump the queue.
+// Refused while the toggle is off (the queue is paused; turning
+// it on resumes everything) and while an attempt is in flight.
+func RetryQueuedNow(id string) error {
+	if !deliveryRetryEnabled() {
+		return ErrDeliveryRetryOff
+	}
+	deliveryQueueMu.Lock()
+	for _, e := range deliveryQueue {
+		if e.ID != id {
+			continue
+		}
+		if e.inFlight {
+			deliveryQueueMu.Unlock()
+			return ErrQueueEntryInFlight
+		}
+		e.NextAt = deliveryNowFn()
+		persistDeliveryQueueLocked()
+		publishDeliveryQueueStatusLocked()
+		deliveryQueueMu.Unlock()
+		log.Info().Str("provider", e.Sender.Name).Int("provider_id", e.Sender.Index).
+			Msg("Queued redelivery moved to retry now by hand")
+		wakeDeliveryQueue()
+		return nil
+	}
+	deliveryQueueMu.Unlock()
+	return ErrQueueEntryNotFound
+}
+
+// CancelQueued drops one pending entry at the user's request and
+// records the drop in the ledger. Allowed while the toggle is
+// off too: clearing a paused queue is exactly when it is needed.
+// An in-flight attempt cannot be cancelled (it may already have
+// delivered); it finishes and records its real outcome.
+func CancelQueued(id string) error {
+	deliveryQueueMu.Lock()
+	for _, e := range deliveryQueue {
+		if e.ID != id {
+			continue
+		}
+		if e.inFlight {
+			deliveryQueueMu.Unlock()
+			return ErrQueueEntryInFlight
+		}
+		removeQueuedLocked(id)
+		persistDeliveryQueueLocked()
+		publishDeliveryQueueStatusLocked()
+		deliveryQueueMu.Unlock()
+		log.Info().Str("provider", e.Sender.Name).Int("provider_id", e.Sender.Index).
+			Msg("Queued redelivery cancelled by hand")
+		recordRedeliveryOutcome(e, "dropped", ReasonManualCancelled, nil)
+		return nil
+	}
+	deliveryQueueMu.Unlock()
+	return ErrQueueEntryNotFound
 }
