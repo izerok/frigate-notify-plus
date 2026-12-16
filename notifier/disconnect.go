@@ -370,13 +370,13 @@ func dispatchDisconnectAlert(src disconnectSource, recovered, remind bool, downF
 		body = fmt.Sprintf(pick(lang, "%s 连接已恢复（中断约 %d 分钟）。", "%s connection recovered (down for about %d minutes)."), name, minutes)
 		label = "系统告警 · " + legacyName + " 已恢复"
 	} else if remind {
-		title = "⚠️ " + name + pick(lang, " 仍断连", " still disconnected")
+		title = "⚠️ " + name + pick(lang, " 仍断联", " still disconnected")
 		body = fmt.Sprintf(pick(lang, "%s 已持续断开约 %d 分钟，仍未恢复，请检查。", "%s has been disconnected for about %d minutes and is still down."), name, minutes)
-		label = "系统告警 · " + legacyName + " 仍断连"
+		label = "系统告警 · " + legacyName + " 仍断联"
 	} else {
-		title = "⚠️ " + name + pick(lang, " 断连", " disconnected")
+		title = "⚠️ " + name + pick(lang, " 断联", " disconnected")
 		body = fmt.Sprintf(pick(lang, "%s 已持续断开约 %d 分钟，请检查。", "%s has been disconnected for about %d minutes; please check."), name, minutes)
-		label = "系统告警 · " + legacyName + " 断连"
+		label = "系统告警 · " + legacyName + " 断联"
 	}
 	labelCode := "system_down"
 	titleCode := "system_down_title"

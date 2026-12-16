@@ -34,6 +34,12 @@ type Status struct {
 	MonitorDetail    MonitorStatus       `json:"monitor_detail" doc:"External heartbeat check-in detail (no URL: it is a secret)"`
 	DeliveryQueue    DeliveryQueueStatus `json:"delivery_queue" doc:"Opt-in redelivery queue summary"`
 	MQTTBackfill     MQTTBackfillStatus  `json:"mqtt_backfill" doc:"Last MQTT outage backfill outcome (recovered/skipped/expired counts)"`
+	// Server clock (r18): quiet hours, schedules and digests run on
+	// server local time; the console shows it next to those settings
+	// and warns when the browser timezone differs. Explanation only.
+	ServerTime            time.Time `json:"server_time" doc:"Current server local time (RFC3339 with offset)"`
+	ServerTimezone        string    `json:"server_timezone" doc:"Server timezone name (IANA when TZ is set, else the zone abbreviation)"`
+	ServerTZOffsetMinutes int       `json:"server_tz_offset_minutes" doc:"Server UTC offset in minutes at server_time"`
 }
 
 // MonitorStatus is the external heartbeat (dead-man's switch)

@@ -282,4 +282,20 @@ func TestLedgerSummaryCounts(t *testing.T) {
 	if sum.ByCameraSent[cam] != 1 || sum.ByCamera[cam] != 5 {
 		t.Errorf("by_camera_sent = %v by_camera = %v, want sent 1 of 5 for %q", sum.ByCameraSent, sum.ByCamera, cam)
 	}
+	// Trend buckets: 24 hourly buckets summing to sent+partial, so the
+	// overview trend can never undercount past the newest-100 mirror.
+	if len(sum.SentByHour) != 24 {
+		t.Fatalf("sent_by_hour len = %d, want 24", len(sum.SentByHour))
+	}
+	bucketSum := 0
+	for _, v := range sum.SentByHour {
+		bucketSum += v
+	}
+	if bucketSum != sum.ByDecision[DecisionSent]+sum.ByDecision[DecisionPartial] {
+		t.Errorf("sent_by_hour sum = %d, want sent+partial %d (%v)", bucketSum,
+			sum.ByDecision[DecisionSent]+sum.ByDecision[DecisionPartial], sum.SentByHour)
+	}
+	if sum.SentByHour[23] != 1 {
+		t.Errorf("sent_by_hour[23] = %d, want 1 (just sent)", sum.SentByHour[23])
+	}
 }
