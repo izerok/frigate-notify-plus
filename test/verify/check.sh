@@ -2395,4 +2395,61 @@ if fail:
 print('round7 W1 markers ok: wizard split+auth+port, mobile single-page, disconnect impact, window labels, brand, undo/session/password')
 PY
 
+echo "== threat reremind phase (R14 W2): UI markers + config round-trip + console ack =="
+curl -fsS $API/ > /tmp/ui-reremind.html
+for needle in 'threat_reremind' 'threat-reremind-card' 'rr.title' 'hist.detail.threatReremind' 'ackHistory' '/api/v1/actions/ack'; do
+  grep -qF "$needle" /tmp/ui-reremind.html || { echo "FAIL: served UI lacks $needle"; exit 1; }
+done
+# Default must be off with conservative defaults.
+curl -fsS $API/api/v1/config > /tmp/rr-config.json
+python3 - <<'EOF'
+import json
+c = json.load(open('/tmp/rr-config.json'))["config"]
+rr = c["alerts"]["general"].get("threat_reremind") or {}
+assert rr.get("enabled") in (False, None), rr
+assert rr.get("interval_minutes", 10) == 10, rr
+assert rr.get("max_reminders", 2) == 2, rr
+# Out-of-range values must be rejected, never silently clamped on save.
+bad = json.loads(json.dumps(c))
+bad["alerts"]["general"]["threat_reremind"] = {"enabled": True, "interval_minutes": 4, "max_reminders": 9}
+json.dump({"config": bad}, open('/tmp/rr-bad.json', 'w'))
+c["alerts"]["general"]["threat_reremind"] = {"enabled": True, "interval_minutes": 5, "max_reminders": 3}
+json.dump({"config": c}, open('/tmp/rr-put.json', 'w'))
+print("reremind defaults ok:", rr)
+EOF
+code=$(curl -sS -o /tmp/rr-bad-resp.json -w '%{http_code}' -X PUT -H 'Content-Type: application/json' --data @/tmp/rr-bad.json $API/api/v1/config)
+[ "$code" -ge 400 ] || { echo "FAIL: out-of-range threat_reremind accepted (HTTP $code)"; cat /tmp/rr-bad-resp.json; exit 1; }
+echo "reremind range rejection ok: HTTP $code"
+curl -fsS -X PUT -H 'Content-Type: application/json' --data @/tmp/rr-put.json $API/api/v1/config | grep -q '"status":"ok"'
+sleep 3
+curl -fsS $API/api/v1/config | python3 -c "
+import json,sys
+rr = json.load(sys.stdin)['config']['alerts']['general']['threat_reremind']
+assert rr == {'enabled': True, 'interval_minutes': 5, 'max_reminders': 3}, rr
+print('reremind config round-trip ok:', rr)"
+# Console ack: stops escalation/re-reminders, ledger kind=action.
+curl -fsS -X POST -H 'Content-Type: application/json' \
+  --data '{"review_id":"verify-ack-reremind","camera":"front_door"}' \
+  $API/api/v1/actions/ack | python3 -c "
+import json,sys
+d = json.load(sys.stdin)
+assert d['ok'] is True and d['state']['state'] == 'acked', d
+print('console ack ok:', d['state'])"
+curl -fsS "$API/api/v1/history?limit=50" > /tmp/rr-history.json
+python3 - <<'EOF'
+import json
+h = json.load(open('/tmp/rr-history.json'))["history"]
+assert any(e.get("kind") == "action" and e.get("review_id") == "verify-ack-reremind" for e in h), h[:3]
+print("console ack ledger entry ok")
+EOF
+# Restore the safe default for any later phase.
+python3 - <<'EOF'
+import json
+c = json.load(open('/tmp/rr-config.json'))["config"]
+c["alerts"]["general"]["threat_reremind"] = {"enabled": False, "interval_minutes": 10, "max_reminders": 2}
+json.dump({"config": c}, open('/tmp/rr-restore.json', 'w'))
+EOF
+curl -fsS -X PUT -H 'Content-Type: application/json' --data @/tmp/rr-restore.json $API/api/v1/config | grep -q '"status":"ok"'
+echo "threat reremind phase ok"
+
 echo "ALL CHECKS PASSED"

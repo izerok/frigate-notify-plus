@@ -171,3 +171,34 @@ func GetActionsStatus(w http.ResponseWriter, r *http.Request) {
 		},
 	})
 }
+
+// PostConsoleAck acknowledges one review from the console history page
+// (via=console). Unlike the signed callback it carries no token: the
+// console password middleware gates it like every other /api/v1 write.
+// It exists so channels without action buttons (Bark, webhook, SMTP)
+// still have an ack path that stops escalation and Critical
+// re-reminders.
+func PostConsoleAck(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeActionJSON(w, http.StatusMethodNotAllowed, map[string]interface{}{"ok": false, "error": "POST only"})
+		return
+	}
+	var body struct {
+		ReviewID string `json:"review_id"`
+		Camera   string `json:"camera"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body); err != nil || body.ReviewID == "" {
+		writeActionJSON(w, http.StatusUnprocessableEntity, map[string]interface{}{"ok": false, "error": "review_id is required"})
+		return
+	}
+	res, err := notifier.ApplyAction(notifier.Action{
+		Kind:     notifier.ActionAck,
+		ReviewID: body.ReviewID,
+		Camera:   body.Camera,
+	}, "console")
+	if err != nil {
+		writeActionJSON(w, http.StatusUnprocessableEntity, map[string]interface{}{"ok": false, "error": err.Error()})
+		return
+	}
+	writeActionJSON(w, http.StatusOK, map[string]interface{}{"ok": true, "state": res})
+}

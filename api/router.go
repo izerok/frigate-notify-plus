@@ -63,6 +63,7 @@ func newRouter(webuiFS fs.FS) *http.ServeMux {
 	// console password in auth.openPath, the status read is not).
 	router.HandleFunc("/api/v1/actions/callback", apiv1.PostActionCallback)
 	router.HandleFunc("GET /api/v1/actions/status", apiv1.GetActionsStatus)
+	router.HandleFunc("POST /api/v1/actions/ack", apiv1.PostConsoleAck)
 
 	// Prometheus metrics (plain handler: text exposition; default off,
 	// 404 unless alerts.general.metrics_enabled; console password

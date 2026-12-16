@@ -880,6 +880,16 @@ func (c *Config) normalizePointerDefaults() {
 			disc.Targets[j].Index = models.IntPtr(-1)
 		}
 	}
+	reremind := &c.Alerts.General.ThreatReremind
+	if reremind.Enabled == nil {
+		reremind.Enabled = models.BoolPtr(false)
+	}
+	if reremind.IntervalMinutes == nil {
+		reremind.IntervalMinutes = models.IntPtr(10)
+	}
+	if reremind.MaxReminders == nil {
+		reremind.MaxReminders = models.IntPtr(2)
+	}
 	genai := &c.Alerts.General.GenAI
 	if genai.Enabled == nil {
 		genai.Enabled = models.BoolPtr(true)
@@ -1204,6 +1214,13 @@ func (c *Config) validateHistoryStats() []string {
 		if idx := models.DerefInt(target.Index, -1); idx < -1 || idx >= count {
 			errs = append(errs, fmt.Sprintf("alerts.general.stats_digest.targets.%d.index: target provider %q index %d is out of range (profiles: %d, use -1 for all profiles)", j, target.Provider, idx, count))
 		}
+	}
+	rr := c.Alerts.General.ThreatReremind
+	if v := rr.IntervalMinutes; v != nil && (*v < 5 || *v > 60) {
+		errs = append(errs, "alerts.general.threat_reremind.interval_minutes: must be between 5 and 60")
+	}
+	if v := rr.MaxReminders; v != nil && (*v < 1 || *v > 3) {
+		errs = append(errs, "alerts.general.threat_reremind.max_reminders: must be between 1 and 3")
 	}
 	disc := c.Alerts.General.DisconnectAlerts
 	if t := disc.ThresholdMinutes; t != nil && (*t < 1 || *t > 120) {

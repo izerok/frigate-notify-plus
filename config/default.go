@@ -80,6 +80,11 @@ var DefaultConfig Config = Config{
 				TelegramSilentSuspicious: models.BoolPtr(false),
 				TelegramSilentCritical:   models.BoolPtr(false),
 			},
+			ThreatReremind: models.ThreatReremind{
+				Enabled:         models.BoolPtr(false),
+				IntervalMinutes: models.IntPtr(10),
+				MaxReminders:    models.IntPtr(2),
+			},
 		},
 		Quiet: models.Quiet{
 			Start: "",
