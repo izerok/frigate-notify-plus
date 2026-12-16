@@ -22,6 +22,8 @@ type PostMuteInput struct {
 		Scope   string `json:"scope,omitempty"`
 		Camera  string `json:"camera"`
 		Minutes int    `json:"minutes"`
+		// Reason is an optional why tag: maintenance/guests/sleep/other.
+		Reason string `json:"reason,omitempty"`
 	}
 }
 
@@ -30,6 +32,7 @@ type PostMuteOutput struct {
 		Status string    `json:"status"`
 		Camera string    `json:"camera"`
 		Until  time.Time `json:"until"`
+		Reason string    `json:"reason,omitempty"`
 	}
 }
 
@@ -69,20 +72,24 @@ func PostMute(ctx context.Context, input *PostMuteInput) (*PostMuteOutput, error
 		Str("method", "POST").
 		Msg("Received API request")
 
+	if !notifier.ValidMuteReason(input.Body.Reason) {
+		return nil, huma.Error422UnprocessableEntity("invalid mute reason")
+	}
 	if input.Body.Scope == "global" {
-		until, err := notifier.MuteGlobal(input.Body.Minutes)
+		until, err := notifier.MuteGlobalReason(input.Body.Minutes, input.Body.Reason)
 		if err != nil {
 			return nil, huma.Error422UnprocessableEntity(err.Error())
 		}
 		resp := &PostMuteOutput{}
 		resp.Body.Status = "ok"
 		resp.Body.Until = until
+		resp.Body.Reason = input.Body.Reason
 		return resp, nil
 	}
 	if input.Body.Camera == "" {
 		return nil, huma.Error422UnprocessableEntity("camera must not be empty")
 	}
-	until, err := notifier.MuteCamera(input.Body.Camera, input.Body.Minutes)
+	until, err := notifier.MuteCameraReason(input.Body.Camera, input.Body.Minutes, input.Body.Reason)
 	if err != nil {
 		return nil, huma.Error422UnprocessableEntity(err.Error())
 	}
@@ -91,6 +98,7 @@ func PostMute(ctx context.Context, input *PostMuteInput) (*PostMuteOutput, error
 	resp.Body.Status = "ok"
 	resp.Body.Camera = input.Body.Camera
 	resp.Body.Until = until
+	resp.Body.Reason = input.Body.Reason
 	return resp, nil
 }
 

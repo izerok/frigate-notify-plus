@@ -175,6 +175,13 @@ EOF
 curl -fsS -X DELETE "$API/api/v1/mute?camera=front_door" | grep -q '"status":"ok"'
 publish_genai_expect 5
 echo "mute ok: 5th webhook post arrived after unmute"
+# R13: optional mute reason round-trips and is validated.
+curl -fsS -X POST -H 'Content-Type: application/json' -d '{"camera":"garage","minutes":30,"reason":"guests"}' $API/api/v1/mute | grep -q '"reason":"guests"'
+curl -fsS $API/api/v1/mute | grep -q '"reason":"guests"'
+code=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"camera":"garage","minutes":30,"reason":"bogus"}' $API/api/v1/mute)
+[ "$code" = "422" ] || { echo "FAIL: invalid mute reason accepted (http $code)"; exit 1; }
+curl -fsS -X DELETE "$API/api/v1/mute?camera=garage" | grep -q '"status":"ok"'
+echo "mute reason ok"
 
 echo "== phase 2 (4): frigate_check =="
 curl -fsS -X POST -H 'Content-Type: application/json' -d '{"server":"http://127.0.0.1:18080"}' $API/api/v1/frigate_check | python3 -c "import json,sys; d=json.load(sys.stdin); assert d['ok'] is True and d['version']=='0.18.2' and d['major']==18 and d['error']=='', d; print('frigate_check ok:', d)"
