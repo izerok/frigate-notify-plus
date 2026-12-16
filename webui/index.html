@@ -2538,13 +2538,13 @@ details.menu-up>.menu-items,details.menu-up>.prof-menu-items,details.menu-up>.ro
 #saveBtn:not(.has-changes),#tplSaveBtn:not(.has-changes){background:var(--fn-surface-3);color:var(--fn-text-muted);box-shadow:none}
 #saveBtn.has-changes,#tplSaveBtn.has-changes{box-shadow:0 0 0 2px color-mix(in srgb,var(--fn-accent-fill) 45%,transparent)}
 /* B6/what-if preview blocks */
-.threat-preview,.whatif-box{grid-column:1/-1;margin-top:12px;border:1px solid var(--fn-border);border-radius:var(--r-card);padding:12px 16px;background:var(--fn-surface-2)}
+.threat-preview,.whatif-box{grid-column:1/-1;margin-top:8px;border:1px solid var(--fn-border);border-radius:var(--r-card);padding:8px 14px;background:var(--fn-surface-2)}
 .threat-preview h3,.whatif-box h3{margin:0 0 8px;font-size:var(--t-card)}
 .threat-preview .tp-row{display:flex;flex-wrap:wrap;gap:4px 14px;padding:4px 0;font-size:var(--t-body)}
 .threat-preview .tp-chan{font-weight:600;min-width:96px}
 .threat-preview .tp-band{color:var(--fn-text-muted)}
 .whatif-box .whatif-result{margin:8px 0 0;font-size:var(--t-body)}
-.whatif-controls{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin:4px 0 8px}
+.whatif-controls{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin:0}
 .whatif-controls label{display:inline-flex;align-items:center;gap:6px;font-size:var(--t-body);white-space:nowrap;flex:none;width:auto}
 .replay-lines{margin:8px 0 0;padding:0;list-style:none;font-size:var(--t-body)}
 .replay-lines li{padding:2px 0}
@@ -9254,12 +9254,11 @@ async function fetchReplayPreview(cfgObj, days){
 }
 function whatIfHtml(){
   return '<div class="whatif-box" id="whatIfBox">'
-    + '<div class="whatif-controls"><strong>' + esc(t('whatif.title')) + '</strong>' + '<label>' + esc(t('whatif.days'))
+    + '<div class="whatif-controls"><strong title="' + esc(t('whatif.note')) + '">' + esc(t('whatif.title')) + '</strong>' + '<label>' + esc(t('whatif.days'))
     + ' <select id="whatIfDays"><option value="1">1</option><option value="7" selected>7</option><option value="14">14</option></select></label>'
     + '<label><input type="checkbox" id="whatIfSimIncident"> ' + esc(t('whatif.simIncident')) + '</label>'
     + '<button type="button" class="btn" id="whatIfBtn" onclick="runWhatIf(this)">' + esc(t('whatif.btn')) + '</button></div>'
-    + '<div class="whatif-result" id="whatIfResult" aria-live="polite"></div>'
-    + '<p class="muted" style="margin:4px 0 0">' + esc(t('whatif.note')) + '</p></div>';
+    + '<div class="whatif-result" id="whatIfResult" aria-live="polite"></div></div>';
 }
 async function runWhatIf(btn){
   const out = document.getElementById('whatIfResult');
