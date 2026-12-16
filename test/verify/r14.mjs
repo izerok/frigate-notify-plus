@@ -59,42 +59,32 @@ try {
     await page.goto(base + '#/channels', { waitUntil: 'load' });
     await page.waitForTimeout(2400);
     await probe(`fallback picker ${lang}`, async () => {
-      // Expand the webhook card: with one channel total, the picker
-      // explains there is no standby yet instead of offering itself.
+      // Expand the webhook card: the picker lists every other
+      // profile as standby, never itself, defaulting to no reroute.
       await page.evaluate(() => {
         const head = document.querySelector('.profile-card[data-profkey="webhook#0"] .profile-head');
         if (head) head.click();
-      });
-      await page.waitForTimeout(700);
-      const before = await page.evaluate(() => {
-        const card = document.querySelector('.profile-card[data-profkey="webhook#0"]');
-        return card ? card.innerText : '';
-      });
-      check(`fallback no-standby hint ${lang}`,
-        lang === 'zh' ? /还没有其他渠道可作备用/.test(before) : /No other channel to stand by/.test(before),
-        before.slice(0, 160).replace(/\n/g, ' '));
-      // Add a Bark profile (form only, never saved), then the
-      // webhook card must offer it as standby.
-      await page.evaluate(() => {
-        const chip = document.querySelector('[data-add-provider="bark"]');
-        if (chip) chip.click();
-      });
-      await page.waitForTimeout(900);
-      await page.evaluate(() => {
-        const head = document.querySelector('.profile-card[data-profkey="webhook#0"] .profile-head');
-        if (head && !document.querySelector('.profile-card[data-profkey="webhook#0"].expanded')) head.click();
       });
       await page.waitForTimeout(700);
       const sel = await page.evaluate(() => {
         const s = document.querySelector('[data-fallback-select="webhook#0"]');
         if (!s) return null;
         s.scrollIntoView({ block: 'center' });
-        return { value: s.value, options: [...s.options].map(o => o.value + ':' + o.textContent.trim()) };
+        const card = document.querySelector('.profile-card[data-profkey="webhook#0"]');
+        return { value: s.value,
+          options: [...s.options].map(o => o.value + ':' + o.textContent.trim()),
+          text: card ? card.innerText : '' };
       });
-      check(`fallback select offers bark standby ${lang}`,
-        !!sel && sel.value === '' && sel.options.some(o => o.startsWith('bark#0:')),
-        JSON.stringify(sel));
-      await page.selectOption('[data-fallback-select="webhook#0"]', 'bark#0');
+      check(`fallback picker labelled, no self option ${lang}`,
+        !!sel && sel.value === '' &&
+          sel.options.some(o => o.startsWith(':')) &&
+          sel.options.some(o => o.includes('#') && !o.startsWith('webhook#0:')) &&
+          !sel.options.some(o => o.startsWith('webhook#0:')) &&
+          (lang === 'zh' ? /这条发不出去时，改道到/.test(sel.text)
+                         : /If this channel fails, reroute to/.test(sel.text)),
+        JSON.stringify(sel && sel.options));
+      const target = sel.options.map(o => o.split(':')[0]).find(v => v);
+      await page.selectOption('[data-fallback-select="webhook#0"]', target);
       await page.waitForTimeout(700);
       const after = await page.evaluate(() => {
         const s = document.querySelector('[data-fallback-select="webhook#0"]');
@@ -102,7 +92,7 @@ try {
         return { value: s ? s.value : null, saveDisabled: b ? b.disabled : null };
       });
       check(`fallback pick dirties save ${lang}`,
-        after.value === 'bark#0' && after.saveDisabled === false, JSON.stringify(after));
+        after.value === target && after.saveDisabled === false, JSON.stringify(after));
     });
     check(`no page errors ${lang}`, errors.length === 0, errors.join('; '));
     await ctx.close();
