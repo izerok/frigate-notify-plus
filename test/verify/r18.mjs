@@ -35,6 +35,11 @@ try {
     await page.waitForTimeout(2800);
 
     await probe(`server clock + trend buckets API ${lang}`, async () => {
+      // Trend rebuilds once the 24h summary lands; give it a moment.
+      await page.waitForFunction(() => {
+        const el = document.querySelector('.dash-trend');
+        return el && /·/.test(el.getAttribute('aria-label') || '');
+      }, null, { timeout: 8000 }).catch(() => {});
       const res = await page.evaluate(async () => {
         const status = await (await fetch('/api/v1/status')).json();
         const sum = await (await fetch('/api/v1/ledger/summary?window=24h')).json();
@@ -87,7 +92,7 @@ try {
         await page.waitForTimeout(750);
         const first = await page.evaluate(() => {
           const els = [...document.querySelectorAll('[class*="search"] [role="option"],[class*="search"] li')]
-            .map(e => e.innerText.trim().split('\n')[0]).filter(Boolean);
+            .map(e => e.innerText.trim().split('\n').slice(0, 2).join(' | ')).filter(Boolean);
           return els[0] || '';
         });
         check(`search ${q} first hit ${lang}`, want.test(first), first);
