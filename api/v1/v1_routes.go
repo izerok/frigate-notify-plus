@@ -276,6 +276,27 @@ func Registerv1Routes(api huma.API) {
 		Tags:        []string{"Status"},
 	}, GetLedgerSummary)
 
+	// GET /delivery_queue
+	huma.Register(api, huma.Operation{
+		OperationID: "get-delivery-queue",
+		Method:      http.MethodGet,
+		Path:        V1_PREFIX + "/delivery_queue",
+		Summary:     V1_PREFIX + "/delivery_queue",
+		Description: "Opt-in redelivery queue: pending alerts awaiting redelivery, with attempts, next attempt, expiry and classified failure (no payloads or URLs)",
+		Tags:        []string{"Status"},
+	}, GetDeliveryQueue)
+
+	// POST /monitor/test
+	huma.Register(api, huma.Operation{
+		OperationID:   "post-monitor-test",
+		Method:        http.MethodPost,
+		Path:          V1_PREFIX + "/monitor/test",
+		Summary:       V1_PREFIX + "/monitor/test",
+		Description:   "Ping the saved external-monitor check-in URL once (no URL accepted in the request) and return the classified outcome",
+		Tags:          []string{"Control"},
+		DefaultStatus: http.StatusOK,
+	}, PostMonitorTest)
+
 	// POST /stats_digest/preview
 	huma.Register(api, huma.Operation{
 		OperationID:   "post-stats_digest-preview",

@@ -57,8 +57,8 @@ func TestFallbackReroutesWhenNothingDelivered(t *testing.T) {
 	if got[1].Provider != "webhook" || got[1].FallbackFrom != "telegram#0" {
 		t.Errorf("standby delivery = %+v, want webhook rerouted from telegram#0", got[1])
 	}
-	if got[1].FallbackReason != "telegram is down" {
-		t.Errorf("fallback reason = %q, want the primary error", got[1].FallbackReason)
+	if got[1].FallbackReason != "provider" {
+		t.Errorf("fallback reason = %q, want the classified primary error", got[1].FallbackReason)
 	}
 	if hits.Load() != 1 {
 		t.Errorf("standby hits = %d, want 1", hits.Load())

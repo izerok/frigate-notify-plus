@@ -319,6 +319,7 @@ type General struct {
 	StatsDigest      StatsDigest      `koanf:"stats_digest" yaml:"stats_digest,omitempty" json:"stats_digest,omitempty" doc:"Daily/weekly notification statistics digest"`
 	SilenceRecap     SilenceRecap     `koanf:"silence_recap" yaml:"silence_recap,omitempty" json:"silence_recap,omitempty" doc:"One summary after a mute or quiet hours end, covering what was held back"`
 	DisconnectAlerts DisconnectAlerts `koanf:"disconnect_alerts" yaml:"disconnect_alerts,omitempty" json:"disconnect_alerts,omitempty" doc:"Alerts when Frigate, MQTT or a camera disconnects (and recovers)"`
+	DeliveryRetry    DeliveryRetry    `koanf:"delivery_retry" yaml:"delivery_retry,omitempty" json:"delivery_retry,omitempty" doc:"Redeliver alerts whose channel was temporarily unreachable (off by default)"`
 	GenAI            GenAIConfig      `koanf:"genai" yaml:"genai,omitempty" json:"genai,omitempty" doc:"GenAI feature settings"`
 	ThreatPriority   ThreatPriority   `koanf:"threat_priority" yaml:"threat_priority,omitempty" json:"threat_priority,omitempty" doc:"Per-threat-level notification priority per provider"`
 	ThreatReremind   ThreatReremind   `koanf:"threat_reremind" yaml:"threat_reremind,omitempty" json:"threat_reremind,omitempty" doc:"Re-remind about unacknowledged Critical-threat reviews (off by default)"`
@@ -550,7 +551,37 @@ type DisconnectAlerts struct {
 	MQTT             *bool           `koanf:"mqtt" yaml:"mqtt,omitempty" json:"mqtt,omitempty" doc:"Alert when the MQTT broker connection drops" default:"true"`
 	Cameras          *bool           `koanf:"cameras" yaml:"cameras,omitempty" json:"cameras,omitempty" doc:"Alert when a camera stops delivering frames (camera_fps 0 in Frigate stats)" default:"true"`
 	Targets          []RoutingTarget `koanf:"targets" yaml:"targets,omitempty" json:"targets,omitempty" doc:"Provider profiles that receive disconnect alerts; empty sends to every enabled provider"`
+	// ReminderMinutes re-sends the outage alert every this many
+	// minutes while the outage lasts, so a long fault is not
+	// forgotten after the first alert. 0 (the default) never
+	// re-reminds. Pointer field, zero-migration like the rest.
+	ReminderMinutes *int `koanf:"reminder_minutes" yaml:"reminder_minutes,omitempty" json:"reminder_minutes,omitempty" doc:"Re-send the disconnect alert every this many minutes during a long outage (0 = never, the default)" minimum:"0" maximum:"1440" default:"0"`
 }
+
+// DeliveryRetry configures the opt-in redelivery queue: when a
+// channel fails transiently (network error, timeout, HTTP
+// 408/425/429/5xx), the alert is kept and redelivered with backoff
+// until it succeeds or ages out, instead of being lost. Off by
+// default; with it off, delivery behaves exactly as before (the
+// ledger still records the classified failure). SMTP and
+// emergency-priority Pushover are never queued (a lost response
+// there may already have delivered, and a duplicate emergency
+// alert is worse than a missed retry), and neither are test
+// alerts, GenAI updates/escalations, summaries or re-reminders.
+type DeliveryRetry struct {
+	Enabled     *bool `koanf:"enabled" yaml:"enabled,omitempty" json:"enabled,omitempty" doc:"Keep transiently failed alerts and redeliver them automatically when the channel recovers" default:"false"`
+	MaxAgeHours *int  `koanf:"max_age_hours" yaml:"max_age_hours,omitempty" json:"max_age_hours,omitempty" doc:"Hours a failed alert stays queued for redelivery before it is dropped as expired (1-72)" minimum:"1" maximum:"72" default:"6"`
+	MaxEntries  *int  `koanf:"max_entries" yaml:"max_entries,omitempty" json:"max_entries,omitempty" doc:"Maximum queued alerts awaiting redelivery; beyond it the oldest is dropped (1-1000)" minimum:"1" maximum:"1000" default:"100"`
+}
+
+// DeliveryRetryOn reports whether the redelivery queue is enabled.
+func (d DeliveryRetry) DeliveryRetryOn() bool { return DerefBool(d.Enabled, false) }
+
+// DeliveryRetryMaxAgeHours reports the queue TTL in hours.
+func (d DeliveryRetry) DeliveryRetryMaxAgeHours() int { return DerefInt(d.MaxAgeHours, 6) }
+
+// DeliveryRetryMaxEntries reports the queue size cap.
+func (d DeliveryRetry) DeliveryRetryMaxEntries() int { return DerefInt(d.MaxEntries, 100) }
 
 // SilenceRecap sends ONE summary when a timed mute (global or
 // per-camera) or the global quiet hours end, if anything was held

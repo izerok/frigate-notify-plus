@@ -62,7 +62,7 @@ func SendMattermost(event models.Event, provider notifMeta) DeliveryResult {
 			Err(err).
 			Int("provider_id", provider.index).
 			Msg("Unable to send alert")
-		return deliveryFailure(err.Error())
+		return deliveryFailureErr(err)
 	}
 
 	_, err = util.HTTPPostProxied(profile.Webhook, profile.Insecure, profile.Proxy, []byte(data), "", headers...)
@@ -74,7 +74,7 @@ func SendMattermost(event models.Event, provider notifMeta) DeliveryResult {
 			Int("provider_id", provider.index).
 			Err(err).
 			Msg("Unable to send alert")
-		return deliveryFailure(err.Error())
+		return deliveryFailureErr(err)
 	}
 	log.Info().
 		Str("event_id", event.ID).

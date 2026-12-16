@@ -81,7 +81,7 @@ func SendAppriseAPI(event models.Event, snapshot io.Reader, provider notifMeta) 
 			Err(err).
 			Int("provider_id", provider.index).
 			Msg("Unable to send alert")
-		return deliveryFailure(err.Error())
+		return deliveryFailureErr(err)
 	}
 
 	// Build URL
@@ -102,7 +102,7 @@ func SendAppriseAPI(event models.Event, snapshot io.Reader, provider notifMeta) 
 			Err(err).
 			Int("provider_id", provider.index).
 			Msg("Unable to send alert")
-		return deliveryFailure(err.Error())
+		return deliveryFailureErr(err)
 	}
 	log.Info().
 		Str("event_id", event.ID).

@@ -3,6 +3,8 @@ package notifier
 import (
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -57,20 +59,41 @@ type disconnectSource struct {
 
 // disconnectState is the per-source outage state machine.
 type disconnectState struct {
-	downSince time.Time // first observed down (zero = currently up)
-	alerted   bool      // outage alert already sent for this outage
+	downSince  time.Time // first observed down (zero = currently up)
+	alerted    bool      // outage alert already sent for this outage
+	lastRemind time.Time // last outage alert / long-outage reminder
 }
 
-// observe folds one health observation into the state machine and reports
-// whether an outage alert or a recovery alert should be sent now.
-// graceUntil clamps the outage start so downtime observed during the
-// startup grace window does not count toward the threshold.
-func (s *disconnectState) observe(ok bool, now time.Time, threshold time.Duration, graceUntil time.Time) (alert, recovered bool) {
+// persistedDisconnectState is the on-disk form (disconnect_state.json
+// in the data directory), so an outage that spans a restart still
+// sends its recovery — and does not re-alert from scratch.
+type persistedDisconnectState struct {
+	DownSince  time.Time `json:"down_since,omitempty"`
+	Alerted    bool      `json:"alerted,omitempty"`
+	LastRemind time.Time `json:"last_remind,omitempty"`
+}
+
+// observe folds one health observation into the state machine and
+// reports whether an outage alert, a recovery alert, or a
+// long-outage reminder should be sent now. graceUntil clamps the
+// outage start so downtime observed during the startup grace window
+// does not count toward the threshold; it also holds back firings
+// for state restored from disk until the grace window passes, so a
+// restart mid-outage neither re-alerts instantly (the initial
+// connect sequence looks like an outage) nor loses the recovery.
+// With alertsOn false the machine only tracks (the sentinel): it
+// never marks an outage alerted, so enabling alerts mid-outage
+// still sends the alert instead of finding it already consumed.
+func (s *disconnectState) observe(ok bool, now time.Time, threshold, reminder time.Duration, graceUntil time.Time, alertsOn bool) (alert, recovered, remind bool) {
 	if ok {
+		if s.alerted && now.Before(graceUntil) {
+			return false, false, false
+		}
 		recovered = s.alerted
 		s.downSince = time.Time{}
 		s.alerted = false
-		return false, recovered
+		s.lastRemind = time.Time{}
+		return false, recovered, false
 	}
 	if s.downSince.IsZero() {
 		s.downSince = now
@@ -78,11 +101,20 @@ func (s *disconnectState) observe(ok bool, now time.Time, threshold time.Duratio
 			s.downSince = graceUntil
 		}
 	}
+	if !alertsOn || now.Before(graceUntil) {
+		return false, false, false
+	}
 	if !s.alerted && !now.Before(s.downSince.Add(threshold)) {
 		s.alerted = true
-		return true, false
+		s.lastRemind = now
+		return true, false, false
 	}
-	return false, false
+	if s.alerted && reminder > 0 && !s.lastRemind.IsZero() &&
+		!now.Before(s.lastRemind.Add(reminder)) {
+		s.lastRemind = now
+		return false, false, true
+	}
+	return false, false, false
 }
 
 type disconnectObservation struct {
@@ -91,10 +123,90 @@ type disconnectObservation struct {
 }
 
 var (
-	disconnectMu     sync.Mutex
-	disconnectStates = map[string]*disconnectState{}
-	disconnectStart  time.Time
+	disconnectMu        sync.Mutex
+	disconnectStates    = map[string]*disconnectState{}
+	disconnectStart     time.Time
+	disconnectStateFile string
+	disconnectPersisted string // last serialized state, to skip no-op writes
 )
+
+// SetDisconnectStateFile enables outage-state persistence and
+// restores any state a previous run left behind. Call once at
+// startup next to the other data files. The file is only written
+// while disconnect alerts are enabled, so the default-off install
+// gains no new file; loading a stale file after alerts were turned
+// off is harmless because the sentinel tracks state either way and
+// firings stay gated by the toggle.
+func SetDisconnectStateFile(path string) {
+	disconnectMu.Lock()
+	defer disconnectMu.Unlock()
+	disconnectStateFile = path
+	if path == "" {
+		return
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		if !os.IsNotExist(err) {
+			log.Warn().Err(err).Str("file", path).Msg("Cannot read disconnect state file, starting fresh")
+		}
+		return
+	}
+	var stored map[string]persistedDisconnectState
+	if err := json.Unmarshal(data, &stored); err != nil {
+		log.Warn().Err(err).Str("file", path).Msg("Cannot parse disconnect state file, starting fresh")
+		return
+	}
+	for key, ps := range stored {
+		if _, exists := disconnectStates[key]; !exists {
+			disconnectStates[key] = &disconnectState{
+				downSince: ps.DownSince, alerted: ps.Alerted, lastRemind: ps.LastRemind,
+			}
+		}
+	}
+	if len(stored) > 0 {
+		log.Info().Int("sources", len(stored)).Msg("Restored disconnect outage state")
+	}
+	disconnectPersisted = string(data)
+}
+
+// persistDisconnectStatesLocked writes the state file when it
+// changed. Callers hold disconnectMu.
+func persistDisconnectStatesLocked() {
+	if disconnectStateFile == "" {
+		return
+	}
+	stored := make(map[string]persistedDisconnectState, len(disconnectStates))
+	for key, st := range disconnectStates {
+		if st.downSince.IsZero() && !st.alerted {
+			continue
+		}
+		stored[key] = persistedDisconnectState{
+			DownSince: st.downSince, Alerted: st.alerted, LastRemind: st.lastRemind,
+		}
+	}
+	data, err := json.Marshal(stored)
+	if err != nil {
+		log.Warn().Err(err).Msg("Cannot encode disconnect state")
+		return
+	}
+	if string(data) == disconnectPersisted {
+		return
+	}
+	tmp := disconnectStateFile + ".tmp"
+	if err := os.MkdirAll(filepath.Dir(disconnectStateFile), 0o755); err != nil {
+		log.Warn().Err(err).Msg("Cannot create disconnect state directory")
+		return
+	}
+	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+		log.Warn().Err(err).Msg("Cannot write disconnect state")
+		return
+	}
+	if err := os.Rename(tmp, disconnectStateFile); err != nil {
+		log.Warn().Err(err).Msg("Cannot replace disconnect state")
+		return
+	}
+	disconnectPersisted = string(data)
+}
 
 // StartDisconnectMonitor starts the background disconnect monitor. It
 // reads the live config on every tick, so enabling/disabling or retuning
@@ -121,6 +233,7 @@ func disconnectTickOnce(now time.Time) {
 	// dispatch below is gated by the toggle.
 	alertsOn := models.DerefBool(cfg.Enabled, false)
 	threshold := time.Duration(models.DerefInt(cfg.ThresholdMinutes, 5)) * time.Minute
+	reminder := time.Duration(models.DerefInt(cfg.ReminderMinutes, 0)) * time.Minute
 	disconnectMu.Lock()
 	graceUntil := disconnectStart.Add(disconnectStartupWait)
 	disconnectMu.Unlock()
@@ -159,6 +272,7 @@ func disconnectTickOnce(now time.Time) {
 	type firing struct {
 		src       disconnectSource
 		recovered bool
+		remind    bool
 		downFor   time.Duration
 	}
 	var firings []firing
@@ -170,11 +284,14 @@ func disconnectTickOnce(now time.Time) {
 			disconnectStates[ob.src.key] = st
 		}
 		downSince := st.downSince
-		alert, recovered := st.observe(ob.ok, now, threshold, graceUntil)
-		if alert {
-			firings = append(firings, firing{ob.src, false, now.Sub(st.downSince)})
-		} else if recovered {
-			firings = append(firings, firing{ob.src, true, now.Sub(downSince)})
+		alert, recovered, remind := st.observe(ob.ok, now, threshold, reminder, graceUntil, alertsOn)
+		switch {
+		case alert:
+			firings = append(firings, firing{src: ob.src, downFor: now.Sub(st.downSince)})
+		case recovered:
+			firings = append(firings, firing{src: ob.src, recovered: true, downFor: now.Sub(downSince)})
+		case remind:
+			firings = append(firings, firing{src: ob.src, remind: true, downFor: now.Sub(st.downSince)})
 		}
 	}
 	// Sources no longer observed (camera removed from Frigate, source
@@ -185,6 +302,9 @@ func disconnectTickOnce(now time.Time) {
 			delete(disconnectStates, key)
 		}
 	}
+	if alertsOn {
+		persistDisconnectStatesLocked()
+	}
 	disconnectMu.Unlock()
 
 	publishSentinel(observations)
@@ -192,7 +312,7 @@ func disconnectTickOnce(now time.Time) {
 		return
 	}
 	for _, f := range firings {
-		dispatchDisconnectAlert(f.src, f.recovered, f.downFor, cfg.Targets)
+		dispatchDisconnectAlert(f.src, f.recovered, f.remind, f.downFor, cfg.Targets)
 	}
 }
 
@@ -233,7 +353,7 @@ func probeFrigate(server string) (apiOK bool, cameras map[string]float64) {
 // dispatchDisconnectAlert sends one outage/recovery system alert to the
 // chosen targets (all enabled profiles when empty), respecting the
 // global switch only, and records the outcome in history.
-func dispatchDisconnectAlert(src disconnectSource, recovered bool, downFor time.Duration, targets []models.RoutingTarget) []string {
+func dispatchDisconnectAlert(src disconnectSource, recovered, remind bool, downFor time.Duration, targets []models.RoutingTarget) []string {
 	lang := notifyLang()
 	// Display name in the notification language; the legacy Chinese
 	// label is kept for the stored detail text.
@@ -249,6 +369,10 @@ func dispatchDisconnectAlert(src disconnectSource, recovered bool, downFor time.
 		title = "✅ " + name + pick(lang, " 已恢复", " recovered")
 		body = fmt.Sprintf(pick(lang, "%s 连接已恢复（中断约 %d 分钟）。", "%s connection recovered (down for about %d minutes)."), name, minutes)
 		label = "系统告警 · " + legacyName + " 已恢复"
+	} else if remind {
+		title = "⚠️ " + name + pick(lang, " 仍断连", " still disconnected")
+		body = fmt.Sprintf(pick(lang, "%s 已持续断开约 %d 分钟，仍未恢复，请检查。", "%s has been disconnected for about %d minutes and is still down."), name, minutes)
+		label = "系统告警 · " + legacyName + " 仍断连"
 	} else {
 		title = "⚠️ " + name + pick(lang, " 断连", " disconnected")
 		body = fmt.Sprintf(pick(lang, "%s 已持续断开约 %d 分钟，请检查。", "%s has been disconnected for about %d minutes; please check."), name, minutes)
@@ -259,6 +383,9 @@ func dispatchDisconnectAlert(src disconnectSource, recovered bool, downFor time.
 	if recovered {
 		labelCode = "system_recovered"
 		titleCode = "system_recovered_title"
+	} else if remind {
+		labelCode = "system_reminder"
+		titleCode = "system_reminder_title"
 	}
 	labelArgs := map[string]string{"source_key": src.key, "source_name": src.label,
 		"minutes": fmt.Sprintf("%d", minutes)}
@@ -295,8 +422,12 @@ func dispatchDisconnectAlert(src disconnectSource, recovered bool, downFor time.
 	}
 	config.Internal.Status.LastNotification = time.Now()
 	names := senderNames(senders)
-	results := deliverToSenders(senders, event, nil)
+	entryID := newLedgerID(time.Now())
+	results := deliverAndQueue(senders, event, nil, queueContext{
+		kind: queueKindSystem, eligible: true, parentID: entryID, label: label,
+	})
 	entry := baseEntry(event)
+	entry.ID = entryID
 	if entry.Camera == "" {
 		entry.Camera = "全部相机"
 	}

@@ -113,7 +113,7 @@ func SendNtfyPush(event models.Event, snapshot io.Reader, provider notifMeta) De
 			Int("provider_id", provider.index).
 			Err(err).
 			Msg("Unable to send alert")
-		return deliveryFailure(err.Error())
+		return deliveryFailureErr(err)
 	}
 
 	// Ntfy returns HTTP 200 even if there is an error, so we need to inspect returned body
@@ -124,7 +124,7 @@ func SendNtfyPush(event models.Event, snapshot io.Reader, provider notifMeta) De
 			Int("provider_id", provider.index).
 			Str("error", string(resp)).
 			Msg("Unable to send alert")
-		return deliveryFailure(string(resp))
+		return deliveryFailureClassified(string(resp), util.ErrorClass{Category: util.ErrCategoryProvider})
 
 	}
 

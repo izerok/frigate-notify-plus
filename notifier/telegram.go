@@ -110,7 +110,7 @@ func SendTelegramMessage(event models.Event, snapshot io.Reader, provider notifM
 			Int("provider_id", provider.index).
 			Err(err).
 			Msg("Unable to send alert")
-		return deliveryFailure(err.Error())
+		return deliveryFailureErr(err)
 	}
 
 	// Silent delivery applies only to events carrying GenAI data, at the
@@ -215,7 +215,7 @@ func SendTelegramMessage(event models.Event, snapshot io.Reader, provider notifM
 			Int("provider_id", provider.index).
 			Err(err).
 			Msg("Unable to send alert")
-		return deliveryFailure(err.Error())
+		return deliveryFailureErr(err)
 	}
 
 	// Cache message ID for potential GenAI update edits
@@ -274,7 +274,7 @@ func sendTelegramSnapshotThenClip(bot *tgbotapi.BotAPI, profile models.Telegram,
 			Int("provider_id", provider.index).
 			Err(err).
 			Msg("Unable to send alert")
-		return deliveryFailure(err.Error())
+		return deliveryFailureErr(err)
 	}
 	log.Info().
 		Str("event_id", event.ID).

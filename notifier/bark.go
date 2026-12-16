@@ -119,7 +119,7 @@ func postBark(profile models.Bark, payload barkPayload, eventID string, index in
 			Err(err).
 			Int("provider_id", index).
 			Msg("Unable to send alert")
-		return deliveryFailure(err.Error())
+		return deliveryFailureErr(err)
 	}
 
 	// Bark answers HTTP 200 with {"code":200,...} on success. On an HTTP
@@ -136,7 +136,7 @@ func postBark(profile models.Bark, payload barkPayload, eventID string, index in
 			Err(err).
 			Int("provider_id", index).
 			Msg("Unable to send alert")
-		return deliveryFailure(err.Error())
+		return deliveryFailureErr(err)
 	}
 	var result barkResponse
 	if err := json.Unmarshal(response, &result); err != nil {
@@ -146,7 +146,7 @@ func postBark(profile models.Bark, payload barkPayload, eventID string, index in
 			Int("provider_id", index).
 			Str("response", string(response)).
 			Msg("Unable to send alert: invalid Bark response")
-		return deliveryFailure(fmt.Sprintf("invalid Bark response: %s", string(response)))
+		return deliveryFailureClassified(fmt.Sprintf("invalid Bark response: %s", string(response)), util.ErrorClass{Category: util.ErrCategoryProvider})
 	}
 	if result.Code != 200 {
 		msg := result.Message
@@ -159,7 +159,7 @@ func postBark(profile models.Bark, payload barkPayload, eventID string, index in
 			Int("provider_id", index).
 			Str("error", msg).
 			Msg("Unable to send alert")
-		return deliveryFailure(msg)
+		return deliveryFailureClassified(msg, util.ErrorClass{Category: util.ErrCategoryHTTP, HTTPStatus: result.Code, Retryable: util.RetryableHTTPStatus(result.Code)})
 	}
 	log.Info().
 		Str("event_id", eventID).

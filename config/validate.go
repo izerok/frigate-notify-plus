@@ -888,6 +888,19 @@ func (c *Config) normalizePointerDefaults() {
 			disc.Targets[j].Index = models.IntPtr(-1)
 		}
 	}
+	if disc.ReminderMinutes == nil {
+		disc.ReminderMinutes = models.IntPtr(0)
+	}
+	dr := &c.Alerts.General.DeliveryRetry
+	if dr.Enabled == nil {
+		dr.Enabled = models.BoolPtr(false)
+	}
+	if dr.MaxAgeHours == nil {
+		dr.MaxAgeHours = models.IntPtr(6)
+	}
+	if dr.MaxEntries == nil {
+		dr.MaxEntries = models.IntPtr(100)
+	}
 	reremind := &c.Alerts.General.ThreatReremind
 	if reremind.Enabled == nil {
 		reremind.Enabled = models.BoolPtr(false)
@@ -1230,7 +1243,17 @@ func (c *Config) validateHistoryStats() []string {
 	if v := rr.MaxReminders; v != nil && (*v < 1 || *v > 3) {
 		errs = append(errs, "alerts.general.threat_reremind.max_reminders: must be between 1 and 3")
 	}
+	dr := c.Alerts.General.DeliveryRetry
+	if v := dr.MaxAgeHours; v != nil && (*v < 1 || *v > 72) {
+		errs = append(errs, "alerts.general.delivery_retry.max_age_hours: must be between 1 and 72")
+	}
+	if v := dr.MaxEntries; v != nil && (*v < 1 || *v > 1000) {
+		errs = append(errs, "alerts.general.delivery_retry.max_entries: must be between 1 and 1000")
+	}
 	disc := c.Alerts.General.DisconnectAlerts
+	if v := disc.ReminderMinutes; v != nil && (*v < 0 || *v > 1440) {
+		errs = append(errs, "alerts.general.disconnect_alerts.reminder_minutes: must be between 0 and 1440 (0 = never re-remind)")
+	}
 	if t := disc.ThresholdMinutes; t != nil && (*t < 1 || *t > 120) {
 		errs = append(errs, "alerts.general.disconnect_alerts.threshold_minutes: must be between 1 and 120")
 	}

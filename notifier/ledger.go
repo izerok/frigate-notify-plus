@@ -12,6 +12,7 @@ import (
 
 	"github.com/izerok/frigate-notify-plus/config"
 	"github.com/izerok/frigate-notify-plus/models"
+	"github.com/izerok/frigate-notify-plus/util"
 )
 
 // Delivery ledger (v0.3.0 WS-A): every notification decision — sent,
@@ -34,6 +35,10 @@ const (
 	KindSignal       = "signal"
 	KindReremind     = "reremind"
 	KindSilenceRecap = "silence_recap"
+	// KindRedelivery is the outcome entry of a queued redelivery
+	// (sent after retry, expired, or dropped): it follows the
+	// original dispatch entry via ParentID and is not a new alert.
+	KindRedelivery = "redelivery"
 )
 
 // Entry decisions.
@@ -108,11 +113,33 @@ const (
 // failed or skipped (filtered out, routed away, or channel switch off —
 // Error then carries the sub-reason).
 type Delivery struct {
-	Provider  string `json:"provider"`
-	Index     int    `json:"index"`
-	Status    string `json:"status"`
+	Provider string `json:"provider"`
+	Index    int    `json:"index"`
+	Status   string `json:"status"`
+	// Error is, for a failed delivery, only the sanitized error
+	// code ("http_503", "network", "timeout", …) — never the raw
+	// error text, which can embed a credential-bearing URL. For a
+	// skipped delivery it carries the sub-reason code as before.
 	Error     string `json:"error,omitempty"`
 	LatencyMs int64  `json:"latency_ms,omitempty"`
+	// ErrorCategory / HTTPStatus / Retryable are the classified
+	// failure (r15): category is network|timeout|http|config|
+	// provider|unknown; retryable says a later redelivery could
+	// plausibly succeed.
+	ErrorCategory string `json:"error_category,omitempty"`
+	HTTPStatus    int    `json:"http_status,omitempty"`
+	Retryable     bool   `json:"retryable,omitempty"`
+	// Queued marks a failed delivery that entered the opt-in
+	// redelivery queue; NextAttemptAt is when it will be retried.
+	Queued        bool       `json:"queued,omitempty"`
+	NextAttemptAt *time.Time `json:"next_attempt_at,omitempty"`
+	// Attempts is set on redelivery outcome deliveries: how many
+	// redelivery attempts were made (the original dispatch is not
+	// counted).
+	Attempts int `json:"attempts,omitempty"`
+	// RetryAfterSeconds is the server-provided retry delay, kept
+	// in-process only for the queue's scheduling.
+	RetryAfterSeconds int `json:"-"`
 	// FallbackFrom names the failed primary ("provider#index") when
 	// this delivery is a standby reroute; FallbackReason carries
 	// that primary's (truncated) error, so the ledger explains why
@@ -143,11 +170,15 @@ type RoutingExplain struct {
 	NoMatch string `json:"no_match,omitempty"`
 }
 
-// DeliveryResult is what every provider sender returns: OK, or the error
-// text the status page and the ledger entry share.
+// DeliveryResult is what every provider sender returns: OK, or the
+// failure with its classification. Error keeps the (already
+// URL-redacted) message for in-process consumers such as the test
+// outcome registry; only the sanitized code derived from Class is
+// stored in the ledger and the status page.
 type DeliveryResult struct {
 	OK    bool
 	Error string
+	Class util.ErrorClass
 }
 
 func deliverySuccess() DeliveryResult { return DeliveryResult{OK: true} }
@@ -156,7 +187,30 @@ func deliveryFailure(msg string) DeliveryResult {
 	if msg == "" {
 		msg = "delivery failed"
 	}
-	return DeliveryResult{OK: false, Error: msg}
+	return DeliveryResult{OK: false, Error: msg,
+		Class: util.ErrorClass{Category: util.ErrCategoryProvider}}
+}
+
+// deliveryFailureErr classifies err (see util.ClassifyError plus the
+// provider-library shapes in classifyDeliveryError).
+func deliveryFailureErr(err error) DeliveryResult {
+	if err == nil {
+		return deliveryFailure("")
+	}
+	return DeliveryResult{OK: false, Error: err.Error(), Class: classifyDeliveryError(err)}
+}
+
+// deliveryFailureClassified is for provider-level failures with no
+// Go error to classify (a Bark response code, a Gotify error body):
+// the caller supplies the class, msg stays in-process only.
+func deliveryFailureClassified(msg string, class util.ErrorClass) DeliveryResult {
+	if msg == "" {
+		msg = "delivery failed"
+	}
+	if class.Category == "" {
+		class.Category = util.ErrCategoryProvider
+	}
+	return DeliveryResult{OK: false, Error: msg, Class: class}
 }
 
 var ledgerIDCounter atomic.Uint64
@@ -350,7 +404,7 @@ func recordDeliveryStatus(name string, index int, res DeliveryResult) {
 	if res.OK {
 		(*list)[index].NotifSuccess()
 	} else {
-		(*list)[index].NotifFailure(res.Error)
+		(*list)[index].NotifFailure(res.Class.Code())
 	}
 }
 
@@ -377,7 +431,11 @@ func deliverToSenders(senders []alertSender, event models.Event, snap []byte) []
 				d.Status = DeliverySent
 			} else {
 				d.Status = DeliveryFailed
-				d.Error = res.Error
+				d.Error = res.Class.Code()
+				d.ErrorCategory = res.Class.Category
+				d.HTTPStatus = res.Class.HTTPStatus
+				d.Retryable = res.Class.Retryable
+				d.RetryAfterSeconds = int(res.Class.RetryAfter.Seconds())
 			}
 			deliveries[i] = d
 		}(i, sender)

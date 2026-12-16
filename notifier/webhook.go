@@ -58,7 +58,7 @@ func SendWebhook(event models.Event, provider notifMeta) DeliveryResult {
 			Int("provider_id", provider.index).
 			Err(err).
 			Msg("Unable to send alert")
-		return deliveryFailure(err.Error())
+		return deliveryFailureErr(err)
 	}
 	if string(payload) != "null" {
 		message = renderMessage(string(payload), event, "message", "Webhook")
@@ -124,7 +124,7 @@ func SendWebhook(event models.Event, provider notifMeta) DeliveryResult {
 			Int("provider_id", provider.index).
 			Err(err).
 			Msg("Unable to send alert")
-		return deliveryFailure(err.Error())
+		return deliveryFailureErr(err)
 	}
 	log.Info().
 		Str("event_id", event.ID).
