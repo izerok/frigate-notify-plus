@@ -53,7 +53,7 @@ try {
         if (fold) fold.open = true;
         const rows = fold ? fold.querySelectorAll('tbody tr').length : 0;
         const text = fold ? fold.innerText : '';
-        return { rows, text: text.slice(0, 400) };
+        return { rows, text: text.slice(0, 1600) };
       });
       check(`four silence layers ${lang}`, st.rows === 4, JSON.stringify(st));
       check(`quiet-hours honesty ${lang}`,
