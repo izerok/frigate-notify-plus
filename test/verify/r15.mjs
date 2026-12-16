@@ -41,6 +41,7 @@ try {
       const st = await page.evaluate(() => {
         const card = document.getElementById('deliveryRetryCard');
         if (!card) return null;
+        const det = card.closest('details'); if (det) det.open = true;
         card.scrollIntoView({ block: 'center' });
         const cb = card.querySelector('[data-path="alerts.general.delivery_retry.enabled"]');
         const adv = card.querySelector('details.note-fold');
@@ -74,6 +75,7 @@ try {
       const st = await page.evaluate(() => {
         const card = document.getElementById('heartbeatCard');
         if (!card) return null;
+        const det = card.closest('details'); if (det) det.open = true;
         card.scrollIntoView({ block: 'center' });
         const url = card.querySelector('[data-path="monitor.url"]');
         return { type: url ? url.type : null, value: url ? url.value : null,
