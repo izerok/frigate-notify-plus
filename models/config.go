@@ -317,6 +317,7 @@ type General struct {
 	HistoryRetention *int             `koanf:"history_retention" yaml:"history_retention,omitempty" json:"history_retention,omitempty" doc:"Notification history entries kept in the console and history.jsonl (100-5000)" minimum:"100" maximum:"5000" default:"100"`
 	LedgerRetention  *int             `koanf:"ledger_retention" yaml:"ledger_retention,omitempty" json:"ledger_retention,omitempty" doc:"Delivery ledger entries kept in the console and history.jsonl, suppressions included (100-20000); unset falls back to history_retention, then 2000" minimum:"100" maximum:"20000" default:"2000"`
 	StatsDigest      StatsDigest      `koanf:"stats_digest" yaml:"stats_digest,omitempty" json:"stats_digest,omitempty" doc:"Daily/weekly notification statistics digest"`
+	SilenceRecap     SilenceRecap     `koanf:"silence_recap" yaml:"silence_recap,omitempty" json:"silence_recap,omitempty" doc:"One summary after a mute or quiet hours end, covering what was held back"`
 	DisconnectAlerts DisconnectAlerts `koanf:"disconnect_alerts" yaml:"disconnect_alerts,omitempty" json:"disconnect_alerts,omitempty" doc:"Alerts when Frigate, MQTT or a camera disconnects (and recovers)"`
 	GenAI            GenAIConfig      `koanf:"genai" yaml:"genai,omitempty" json:"genai,omitempty" doc:"GenAI feature settings"`
 	ThreatPriority   ThreatPriority   `koanf:"threat_priority" yaml:"threat_priority,omitempty" json:"threat_priority,omitempty" doc:"Per-threat-level notification priority per provider"`
@@ -551,6 +552,20 @@ type DisconnectAlerts struct {
 	Targets          []RoutingTarget `koanf:"targets" yaml:"targets,omitempty" json:"targets,omitempty" doc:"Provider profiles that receive disconnect alerts; empty sends to every enabled provider"`
 }
 
+// SilenceRecap sends ONE summary when a timed mute (global or
+// per-camera) or the global quiet hours end, if anything was held
+// back: how many events, the highest threat seen, and the window.
+// Off by default: a recap is a notification the user never asked
+// for at a moment they chose for silence to end, so it is opt-in;
+// when on, it is exactly one message per silence period, never one
+// per held event, and nothing is sent when nothing was held.
+type SilenceRecap struct {
+	Enabled *bool `koanf:"enabled" yaml:"enabled,omitempty" json:"enabled,omitempty" doc:"Send one summary when a mute or quiet hours end, if events were held back (count, highest threat, window); unset means off" default:"false"`
+}
+
+// SilenceRecapOn reports whether the silence-end recap may send.
+func (g General) SilenceRecapOn() bool { return DerefBool(g.SilenceRecap.Enabled, false) }
+
 type LicensePlate struct {
 	Enabled bool     `koanf:"enabled" yaml:"enabled,omitempty" json:"enabled,omitempty" enum:"true,false" doc:"Enable waiting for license plate recognition when car & license plate are detected" default:"false"`
 	Allow   []string `koanf:"allow" yaml:"allow,omitempty" json:"allow,omitempty" doc:"List of license plates to allow alerts from"`
@@ -583,6 +598,14 @@ type AlertFilter struct {
 	MinScore  map[string]float64 `koanf:"min_score" yaml:"min_score,omitempty" json:"min_score,omitempty" doc:"Per-label minimum detection score (0.0-1.0); a label's detections are dropped only when every scored detection of that label is below its minimum; detections without a score are never dropped"`
 }
 
+// FallbackTarget names one standby provider profile. Unlike a
+// routing target there is no "all profiles" form: a reroute goes to
+// exactly one named profile, so Index must be a real profile index.
+type FallbackTarget struct {
+	Provider string `koanf:"provider" yaml:"provider,omitempty" json:"provider,omitempty" doc:"Standby provider key, e.g. bark, telegram, webhook" default:""`
+	Index    *int   `koanf:"index" yaml:"index,omitempty" json:"index,omitempty" doc:"Standby profile index within the provider (0-based)" default:"0"`
+}
+
 type AlertCommon struct {
 	Enabled  bool        `koanf:"enabled" yaml:"enabled" json:"enabled" enum:"true,false" doc:"Enable notifications via this provider" default:"false"`
 	Title    string      `koanf:"title" yaml:"title,omitempty" json:"title,omitempty" doc:"Title for alerts from this provider"`
@@ -598,7 +621,15 @@ type AlertCommon struct {
 	// events mode has no GenAI review update to wait for. The hold is
 	// bounded by alerts.general.genai.wait_timeout_seconds; on expiry the
 	// notification goes out without GenAI content.
-	SendAfterGenAI bool `koanf:"send_after_genai" yaml:"send_after_genai,omitempty" json:"send_after_genai,omitempty" doc:"Hold this profile's notification until GenAI data arrives, then send one notification with the GenAI content (requires GenAI enabled; reviews mode)" default:"false"`
+	// Fallback is the standby profile that receives the alert when
+	// this profile's delivery fails AND no other channel delivered
+	// it either (so a reroute never duplicates a notification the
+	// user already got). One hop only: the standby's own fallback
+	// never fires for a rerouted alert. The standby may be a
+	// disabled profile (standby-only); a channel switch that is off
+	// still blocks it. Absent (the default) means no rerouting.
+	Fallback       *FallbackTarget `koanf:"fallback" yaml:"fallback,omitempty" json:"fallback,omitempty" doc:"Standby profile that receives the alert when this profile fails and no other channel delivered it; absent means no rerouting"`
+	SendAfterGenAI bool            `koanf:"send_after_genai" yaml:"send_after_genai,omitempty" json:"send_after_genai,omitempty" doc:"Hold this profile's notification until GenAI data arrives, then send one notification with the GenAI content (requires GenAI enabled; reviews mode)" default:"false"`
 }
 
 type AppriseAPI struct {
@@ -765,6 +796,7 @@ type webhookYAML struct {
 	Title          string              `yaml:"title,omitempty"`
 	Filters        AlertFilter         `yaml:"filters,omitempty"`
 	SendAfterGenAI bool                `yaml:"send_after_genai,omitempty"`
+	Fallback       *FallbackTarget     `yaml:"fallback,omitempty"`
 	Server         string              `yaml:"server,omitempty"`
 	Insecure       bool                `yaml:"ignoressl,omitempty"`
 	Method         string              `yaml:"method,omitempty"`
@@ -781,6 +813,7 @@ func (w Webhook) MarshalYAML() (interface{}, error) {
 		Title:          w.Title,
 		Filters:        w.Filters,
 		SendAfterGenAI: w.SendAfterGenAI,
+		Fallback:       w.Fallback,
 		Server:         w.Server,
 		Insecure:       w.Insecure,
 		Method:         w.Method,
@@ -801,6 +834,7 @@ func (w *Webhook) UnmarshalYAML(value *yaml.Node) error {
 	w.Title = aux.Title
 	w.Filters = aux.Filters
 	w.SendAfterGenAI = aux.SendAfterGenAI
+	w.Fallback = aux.Fallback
 	w.Server = aux.Server
 	w.Insecure = aux.Insecure
 	w.Method = aux.Method

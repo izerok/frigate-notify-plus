@@ -3311,6 +3311,8 @@ Object.assign(I18N.zh, {"cfg.mqttPort": "MQTT 端口", "wiz.mqttUserLabel": "MQT
 Object.assign(I18N.en, {"cfg.mqttPort": "MQTT port", "wiz.mqttUserLabel": "MQTT username (optional)", "wiz.mqttPassLabel": "MQTT password (optional)", "wiz.mqttAuthHelp": "Fill these only if your Frigate MQTT broker requires a login; otherwise leave them empty.", "wiz.mqttBadPort": "The MQTT port looks wrong — use host:port, e.g. 192.168.1.10:1883.", "wiz.mqttAuthHalf": "Enter both the MQTT username and password, or leave both empty.", "dash.needFrigateImpactWebapi": "New events will not trigger notifications; ones already sent are unaffected.", "dash.needFrigateImpactMqtt": "New events still arrive over MQTT, but snapshots, details and AI descriptions may be missing.", "dash.needMqttImpact": "New events will not trigger notifications, and AI descriptions and switch sync are paused too.", "dash.needLastEvent": "Last event received {time} (about {ago} ago)", "dash.needNoEventYet": "No event has been received since this run started", "dash.needDownSince": "first noticed by this page about {ago} ago", "dash.agoJustNow": "a moment", "dash.agoMin": "{n} min", "dash.agoHour": "{n} h", "dash.agoDay": "{n} d", "notif.pillOnConnBad": "Notifications on · connection problem", "notif.pillOnConnBadShort": "On · problem", "dash.statRateRun": "Delivery rate (this run)", "dash.statFailedRun": "{n} failed (this run)", "fb.markedFalseToast": "Marked as a false alarm", "fb.markedUsefulToast": "Marked as useful", "fb.unmarkedToast": "Mark removed", "ctrl.sceneActivatedNamed": "Scene “{name}” is now active", "sys.loginExpiredTitle": "Your session expired", "sys.loginExpiredBody": "Sign in again — your unsaved edits stay on this page and can still be saved.", "sys.confirmPw": "Enter the new password again", "sys.pwMismatch": "The two passwords do not match. Please re-enter them.", "chan.addTopBtn": "Add a channel", "chan.addTopHint": "Add a new kind of channel (e.g. ntfy, Bark) without scrolling to the bottom."});
 Object.assign(I18N.zh, {"dash.qTitle": "首屏三问", "dash.qHandle": "现在要处理吗", "dash.qHandleNone": "不用处理，一切正常", "dash.qHandleN": "有 {n} 项要处理", "dash.qHandleUnknown": "状态未知，先刷新看看", "dash.qSilence": "静默状态", "dash.qSilenceOn": "正常提醒中", "dash.qSilencePaused": "已暂停，不会提醒", "dash.qSilenceMuted": "全部静默到 {time}", "dash.qLast": "最近一条发了什么", "dash.qLastNone": "还没发过通知", "dash.qLastAt": "{camera} · {time} 发的", "sentinel.title": "连接哨兵", "sentinel.frigate": "Frigate", "sentinel.mqtt": "MQTT", "sentinel.channels": "通知渠道", "sentinel.cameras": "相机", "sentinel.ok": "正常", "sentinel.down": "已断开 {dur}", "sentinel.unknown": "未知", "sentinel.badChannels": "{n} 个渠道最近失败", "sentinel.durMin": "{n} 分钟", "sentinel.durHour": "{h} 小时 {m} 分钟", "sentinel.durSec": "不到 1 分钟", "hist.whyNot": "最近为什么没发", "hist.whyNotNone": "最近 24 小时没有被拦下或失败的通知", "hist.whyNotLine": "{reason} ×{n}", "hist.whyNotFix": "去处理", "hist.fixVisit": "改合并强度", "hist.reason.visit_merged": "同一次到访已合并（防刷屏）", "hist.title.visitSummary": "{camera} · {label} 持续活动", "hist.detail.visitSummary": "到访汇总：持续约 {minutes} 分钟，共 {total} 次，重复提醒已合并", "cfg.visitMerge": "一次到访一条（防刷屏）", "cfg.visitQuiet": "安静", "cfg.visitBalanced": "均衡", "cfg.visitSensitive": "灵敏", "cfg.visitOff": "不合并", "cfg.visitHint": "同一相机同一对象短时间内反复触发只发第一条，活动停下来后再发一条汇总。安静合并得最久，灵敏最快再提醒。", "cfg.visitLegacy": "你已设了冷却时间，现有节奏保持不变、合并暂未启用；选一档后合并与冷却一起生效。", "cfg.visitDefault": "当前是默认「均衡」档；选一档即固定下来。", "hist.gate.visit_merge": "到访合并"});
 Object.assign(I18N.en, {"dash.qTitle": "At a glance", "dash.qHandle": "Anything to handle?", "dash.qHandleNone": "Nothing — all clear", "dash.qHandleN": "{n} item(s) need attention", "dash.qHandleUnknown": "Status unknown — refresh to check", "dash.qSilence": "Quiet state", "dash.qSilenceOn": "Alerting normally", "dash.qSilencePaused": "Paused — no alerts will fire", "dash.qSilenceMuted": "All muted until {time}", "dash.qLast": "Last alert sent", "dash.qLastNone": "No alert sent yet", "dash.qLastAt": "{camera} · {time} sent", "sentinel.title": "Connection sentinel", "sentinel.frigate": "Frigate", "sentinel.mqtt": "MQTT", "sentinel.channels": "Channels", "sentinel.cameras": "Cameras", "sentinel.ok": "OK", "sentinel.down": "down for {dur}", "sentinel.unknown": "unknown", "sentinel.badChannels": "{n} channel(s) failing recently", "sentinel.durMin": "{n} min", "sentinel.durHour": "{h} h {m} min", "sentinel.durSec": "under a minute", "hist.whyNot": "Why recent alerts did not send", "hist.whyNotNone": "Nothing was held back or failed in the last 24 hours", "hist.whyNotLine": "{reason} ×{n}", "hist.whyNotFix": "Fix it", "hist.fixVisit": "Tune merging", "hist.reason.visit_merged": "Merged into the same visit (anti-flood)", "hist.title.visitSummary": "{camera} · {label} still active", "hist.detail.visitSummary": "Visit summary: active about {minutes} min, {total} triggers, repeats merged", "cfg.visitMerge": "One alert per visit (anti-flood)", "cfg.visitQuiet": "Quiet", "cfg.visitBalanced": "Balanced", "cfg.visitSensitive": "Sensitive", "cfg.visitOff": "No merging", "cfg.visitHint": "Repeat triggers for the same camera and label send only the first alert, then one summary when activity stops. Quiet merges longest; Sensitive re-alerts soonest.", "cfg.visitLegacy": "You already set a cooldown, so your current rhythm is unchanged and merging stays off until you pick a level; then both apply together.", "cfg.visitDefault": "Currently the default Balanced level; picking a level pins it.", "hist.gate.visit_merge": "Visit merge"});
+Object.assign(I18N.zh, {"cfg.silenceRecap": "静默结束补报一条", "cfg.silenceRecapHint": "静默或静默时段结束时，若拦下过提醒，补发一条汇总（数量/最高威胁/时段）；没拦下不发，默认不勾。", "chan.fallback": "这条发不出去时，改道到", "chan.fallbackNone": "不改道（默认）", "chan.fallbackHint": "只有这条渠道失败、且其他渠道也没送达时，才改道到备用渠道发一次，避免重复响。备用可以是没启用的待命渠道；备用渠道的开关关着时不会改道。只改道一次，不会来回跳。", "chan.fallbackStandby": "（待命，未启用）", "chan.fallbackNoOther": "还没有其他渠道可作备用——先添加第二个渠道（可以不启用，专门待命），这里就能选它。", "hist.kind.silence_recap": "静默补报", "hist.title.silenceRecap": "静默结束补报", "hist.detail.silenceRecap": "静默期间拦下 {count} 条，最高威胁 {threat}", "hist.threat.0": "正常", "hist.threat.1": "可疑", "hist.threat.2": "严重", "hist.threat.unknown": "未知", "hist.deliveryFallback": "改道自 {from}", "hist.reroutedTo": "已改道到 {to} ✓", "hist.reason.fallback_duplicate": "备用渠道已试过/已改道过，不重复发", "hist.reason.fallback_missing": "备用渠道不存在（配置已变更）"});
+Object.assign(I18N.en, {"cfg.silenceRecap": "Send one recap when silence ends", "cfg.silenceRecapHint": "When silence ends with alerts held back, one summary (count / highest threat / window) is sent; nothing held, nothing sent. Off by default.", "chan.fallback": "If this channel fails, reroute to", "chan.fallbackNone": "No rerouting (default)", "chan.fallbackHint": "Reroutes once to the standby channel only when this channel fails AND no other channel delivered either, so you never get buzzed twice for one event. The standby may be a disabled, standby-only profile; its channel switch being off blocks the reroute. One hop only — never back and forth.", "chan.fallbackStandby": " (standby, disabled)", "chan.fallbackNoOther": "No other channel to stand by yet — add a second channel first (it can stay disabled, purely as standby), then pick it here.", "hist.kind.silence_recap": "Silence recap", "hist.title.silenceRecap": "Silence recap", "hist.detail.silenceRecap": "{count} alert(s) held during silence, highest threat {threat}", "hist.threat.0": "Normal", "hist.threat.1": "Suspicious", "hist.threat.2": "Critical", "hist.threat.unknown": "unknown", "hist.deliveryFallback": "rerouted from {from}", "hist.reroutedTo": "rerouted to {to} ✓", "hist.reason.fallback_duplicate": "Standby already tried / already rerouted to — not sent twice", "hist.reason.fallback_missing": "Standby channel no longer exists (config changed)"});
 Object.assign(I18N.zh, {"notif.pillMuted": "全部静默到 {time}", "notif.pillMutedShort": "静默中", "notif.pillNoChannel": "未配置渠道", "notif.pillNoChannelShort": "待配置", "sentinel.ok": "现在正常", "sentinel.recoveredToday": "现在正常 · 今日失败 {n}", "dash.statChannelsOk": "{total} 个渠道 · 现在全部正常", "dash.qSilenceMutedR": "全部静默到 {time} · {reason}", "mute.reasonLabel": "原因（可选）", "mute.reasonNone": "不填原因", "mute.reasonMaintenance": "维护", "mute.reasonGuests": "家里有客人", "mute.reasonSleep": "睡觉休息", "mute.reasonOther": "其他", "mute.autoResume": "到期自动恢复", "mute.ariaReason": "静默原因（可选）", "save.clean": "已保存", "save.dirtyN": "保存并重载 · {n} 处修改", "threat.previewTitle": "打断预览：各威胁等级在你的渠道上会怎样", "threat.previewNone": "还没有已启用的渠道；配好渠道后这里会按渠道列出普通 / 可疑 / 严重分别会不会响。", "threat.previewQuiet": "静默时段 {start}–{end} 内全部压下，不分威胁等级。", "threat.priUrgent": "最高优先，会响", "threat.priHigh": "高优先，会响", "threat.priDefault": "普通优先", "threat.priLow": "低优先，不响", "threat.priMin": "最低优先，不响", "threat.gotifyPri": "优先 {n}（越大越打断）", "threat.poEmergency": "紧急：重复响直到确认", "threat.poHigh": "高优先：穿透静音", "threat.poNormal": "普通", "threat.poQuiet": "安静送达，不响", "threat.poNone": "只记账，不通知", "threat.tgSilent": "静默送达（不响）", "threat.tgAudible": "会响", "threat.barkPassive": "静默送达，不响", "threat.barkActive": "会响", "threat.barkTimeSensitive": "时效性：穿透专注模式", "threat.barkDefault": "默认，会响", "threat.sameAll": "三档一样：{level}", "threat.noMap": "不分威胁等级，三档一样", "whatif.title": "改参预演（用昨天真实账本回放）", "whatif.btn": "用昨天数据预演", "whatif.loading": "正在回放昨天…", "whatif.result": "昨天实际发出 {n} 条；按当前页面参数（冷却 {cd} 秒 · 每小时上限 {cap} · 合并 {merge}）回放约 {m} 条。", "whatif.note": "粗略预演：只回放昨天已发出的记录，被拦下的不会因放宽参数补算进来。保存前先看方向，真实效果以账本为准。", "whatif.none": "昨天没有已发送记录，没法回放。正常用一天后再来预演。", "whatif.fail": "预演失败：拿不到昨天账本。", "whatif.capNone": "不限"});
 Object.assign(I18N.en, {"notif.pillMuted": "All muted until {time}", "notif.pillMutedShort": "Muted", "notif.pillNoChannel": "No channels yet", "notif.pillNoChannelShort": "Setup", "sentinel.ok": "OK now", "sentinel.recoveredToday": "OK now · {n} failed today", "dash.statChannelsOk": "{total} channels · all healthy now", "dash.qSilenceMutedR": "All muted until {time} · {reason}", "mute.reasonLabel": "Reason (optional)", "mute.reasonNone": "No reason", "mute.reasonMaintenance": "Maintenance", "mute.reasonGuests": "Guests over", "mute.reasonSleep": "Sleeping", "mute.reasonOther": "Other", "mute.autoResume": "resumes automatically", "mute.ariaReason": "Mute reason (optional)", "save.clean": "Saved", "save.dirtyN": "Save & reload · {n} change(s)", "threat.previewTitle": "Interrupt preview: what each threat level does on your channels", "threat.previewNone": "No enabled channels yet — once configured, this lists per channel whether Normal / Suspicious / Critical will make a sound.", "threat.previewQuiet": "During quiet hours {start}–{end} everything is held back, whatever the threat level.", "threat.priUrgent": "urgent priority, sounds", "threat.priHigh": "high priority, sounds", "threat.priDefault": "default priority", "threat.priLow": "low priority, silent", "threat.priMin": "min priority, silent", "threat.gotifyPri": "priority {n} (higher interrupts more)", "threat.poEmergency": "emergency: repeats until acknowledged", "threat.poHigh": "high: bypasses silent mode", "threat.poNormal": "normal", "threat.poQuiet": "quiet delivery, no sound", "threat.poNone": "logged only, no notification", "threat.tgSilent": "silent delivery (no sound)", "threat.tgAudible": "sounds", "threat.barkPassive": "passive delivery, no sound", "threat.barkActive": "sounds", "threat.barkTimeSensitive": "time-sensitive: breaks through Focus", "threat.barkDefault": "default, sounds", "threat.sameAll": "same for all bands: {level}", "threat.noMap": "same for all threat levels", "whatif.title": "What-if preview (replay yesterday's ledger)", "whatif.btn": "Preview with yesterday's data", "whatif.loading": "Replaying yesterday…", "whatif.result": "Yesterday {n} alerts actually sent; replaying with the values on this page (cooldown {cd}s · cap {cap}/h · merge {merge}) gives about {m}.", "whatif.note": "Rough preview: only yesterday's sent entries are replayed; held-back ones are not re-added when you loosen values. Check the direction before saving; the ledger is the truth.", "whatif.none": "Nothing was sent yesterday, so there is nothing to replay yet. Use it for a day, then preview.", "whatif.fail": "Preview failed: could not load yesterday's ledger.", "whatif.capNone": "none"});
 function t(k){ const d = I18N[LANG]; if(d && d[k] !== undefined) return d[k]; const z = I18N.zh; return (z && z[k] !== undefined) ? z[k] : k; }
@@ -5844,6 +5846,7 @@ function histDetailText(h){
   const prov = a.providers ? a.providers.split(', ').map(providerLabel).join(', ') : '';
   const join = parts => parts.filter(Boolean).join(' · ');
   switch(h.detail_code){
+    case 'silence_recap': return join([prov, t('hist.detail.silenceRecap').replace('{count}', a.count||'0').replace('{threat}', a.threat_seen==='true' ? t('hist.threat.'+(a.max_threat||'0')) : t('hist.threat.unknown')), a.drop_reason ? reasonLabel(a.drop_reason) : '']);
     case 'visit_summary': return join([prov, t('hist.detail.visitSummary').replace('{minutes}', a.minutes||'').replace('{total}', a.total||'')]);
     case 'providers': return prov;
     case 'genai_held': return join([prov, t('hist.detail.genaiHeld')]);
@@ -5937,6 +5940,7 @@ function histTitleText(h){
   switch(h.title_code){
     case 'activity_title': return t('hist.title.activity');
     case 'stats_title': return t('hist.title.stats');
+    case 'silence_recap_title': return t('hist.title.silenceRecap');
     case 'visit_summary_title': return t('hist.title.visitSummary').replace('{camera}', a.camera||'').replace('{label}', a.label||'');
     case 'system_down_title': return systemLabelText(a, false).replace(/^[^·]*· /, '');
     case 'system_recovered_title': return systemLabelText(a, true).replace(/^[^·]*· /, '');
@@ -7925,6 +7929,8 @@ function exportHistory(format){
   a.remove();
 }
 function reasonLabel(code){
+  if(code==='fallback_duplicate') return t('hist.reason.fallback_duplicate');
+  if(code==='fallback_missing') return t('hist.reason.fallback_missing');
   if(!code) return '';
   const v = t('hist.reason.'+code);
   return v === 'hist.reason.'+code ? code : v;
@@ -8211,7 +8217,8 @@ function ledgerDetailHtml(h){
   if(h.deliveries && h.deliveries.length){
     out += '<h4>'+t('hist.deliveriesTitle')+'</h4>' + h.deliveries.map(dl=>{
       const st = dl.status==='sent' ? '✓ '+t('hist.deliverySent') : (dl.status==='failed' ? '✗ '+t('hist.deliveryFailed') : '— '+t('hist.deliverySkipped'));
-      const extra = dl.status==='sent' && dl.latency_ms ? ' · '+(dl.latency_ms/1000).toFixed(1)+'s' : (dl.error ? ' · '+esc(plainErrMsg(dl.error)) : '');
+      const fbNote = dl.fallback_from ? ' · '+esc(t('hist.deliveryFallback').replace('{from}', dl.fallback_from))+(dl.fallback_reason ? ' ('+esc(plainErrMsg(dl.fallback_reason))+')' : '') : '';
+      const extra = (dl.status==='sent' && dl.latency_ms ? ' · '+(dl.latency_ms/1000).toFixed(1)+'s' : (dl.error ? ' · '+esc(plainErrMsg(dl.error)) : '')) + fbNote;
       const rawTitle = dl.error ? ' title="'+esc(dl.error)+'"' : '';
       return '<div class="ledger-gate '+(dl.status==='failed'?'drop':(dl.status==='skipped'?'skip':''))+'"'+rawTitle+'><span class="g-name">'+esc(dl.provider)+' #'+dl.index+'</span><span class="g-out">'+st+extra+'</span></div>';
     }).join('');
@@ -8323,9 +8330,12 @@ function historyGroupsHtml(picked, src, prevDay){
         const decisionLabel = t('hist.'+decision) === 'hist.'+decision ? r.label : t('hist.'+decision);
         const rowCls = decision==='partial' ? 'partial' : (decision==='held' ? 'held' : r.cls);
         const provLine = (h.deliveries||[]).filter(dl=>dl.status==='failed').map(dl=>esc(dl.provider)+' ✗').join(' · ');
+        const rerouted = (h.deliveries||[]).filter(dl=>dl.fallback_from && dl.status==='sent')
+          .map(dl=>esc(t('hist.reroutedTo').replace('{to}', dl.provider+' #'+dl.index))).join(' · ');
         const decisionParts = [];
         if(h.reason_code && reasonLabel(h.reason_code) !== decisionLabel) decisionParts.push(esc(reasonLabel(h.reason_code)));
         if(provLine) decisionParts.push(provLine);
+        if(rerouted) decisionParts.push(rerouted);
         let decisionLine = decisionParts.join(' · ');
         if(h.coalesced) decisionLine += (decisionLine?' · ':'') + t('hist.coalescedPrefix') + h.coalesced + t('hist.coalescedSuffix');
         if(h.acked) decisionLine += (decisionLine?' · ':'') + t('hist.acked') + (h.acked_via ? ' ('+esc(viaLabel(h.acked_via))+')' : '');
@@ -8982,6 +8992,8 @@ function renderConfig(){
     + cooldownPresetsHtml(gen.cooldown)
     + fieldHtml('alerts.general.max_notifications_per_hour',t('cfg.hourlyCap'), gen.max_notifications_per_hour, 'number')
     + t('cfg.hourlyCapNote')
+    + '<div style="grid-column:1/-1;display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap;margin-top:-10px">' + fieldHtml('alerts.general.silence_recap.enabled',t('cfg.silenceRecap'), !!((gen.silence_recap||{}).enabled))
+    + '<div class="muted field-help" style="flex:1;min-width:280px">'+esc(t('cfg.silenceRecapHint'))+'</div></div>'
     + whatIfHtml()
     + fieldHtml('alerts.general.camera_cooldown',t('cfg.cameraCooldown'), cameraCooldownText(gen.camera_cooldown))
     + fieldHtml('alerts.general.recheck_delay',t('cfg.recheckDelay'), gen.recheck_delay, 'number')
@@ -9125,6 +9137,34 @@ function actionButtonsHtml(key, i, p){
   out += '</div><div class="muted field-help">'+esc(t('act.buttonsHint').replace('{n}', max))+'</div></div>';
   return out;
 }
+// R14 W1: standby reroute picker on each channel card. One select,
+// human words: which other channel takes over when this one fails
+// and nothing else delivered. Disabled profiles are listed as
+// standby-only. Collected specially in collectConfig (not data-path:
+// the value is an object, and "no rerouting" must delete the key).
+function fallbackHtml(al, key, i, p){
+  const cur = (p && p.fallback && p.fallback.provider) ? p.fallback.provider+'#'+(p.fallback.index||0) : '';
+  const opts = [];
+  for(const k of PROVIDERS){
+    (Array.isArray(al[k]) ? al[k] : []).forEach((prof, pi)=>{
+      if(k===key && pi===i) return;
+      const v = k+'#'+pi;
+      opts.push('<option value="'+v+'"'+(cur===v?' selected':'')+'>'+esc(providerLabel(k)+' #'+pi+(prof.enabled===false ? t('chan.fallbackStandby') : ''))+'</option>');
+    });
+  }
+  const id = 'f_alerts_'+key+'_'+i+'_fallback';
+  let out = '<div class="field" style="grid-column:1/-1"><label for="'+id+'">'+esc(t('chan.fallback'))+'</label>'
+    + '<div class="muted mono field-path" title="alerts.'+key+'.'+i+'.fallback">'+pathHtml('alerts.'+key+'.'+i+'.fallback')+'</div>';
+  if(!opts.length){
+    out += '<div class="muted field-help">'+esc(t('chan.fallbackNoOther'))+'</div></div>';
+    return out;
+  }
+  out += '<select id="'+id+'" data-fallback-select="'+key+'#'+i+'" style="max-width:440px">'
+    + '<option value=""'+(cur===''?' selected':'')+'>'+esc(t('chan.fallbackNone'))+'</option>'
+    + opts.join('') + '</select>'
+    + '<div class="muted field-help">'+esc(t('chan.fallbackHint'))+'</div></div>';
+  return out;
+}
 function providerHtml(al){
   const configured = [], unconfigured = [];
   for(const key of PROVIDERS){
@@ -9171,7 +9211,7 @@ function providerHtml(al){
         + '</div>'
         + '<div class="prof-body"><div class="grid">';
       for(const fk of Object.keys(p)){
-        if(fk==='enabled'||fk==='filters'||fk==='send_after_genai'||fk==='action_buttons') continue;
+        if(fk==='enabled'||fk==='filters'||fk==='send_after_genai'||fk==='action_buttons'||fk==='fallback') continue;
         const v = p[fk];
         if(v!==null && typeof v==='object') continue;
         const reqMark = (typeof WIZ_REQUIRED_FIELDS!=='undefined' && (WIZ_REQUIRED_FIELDS[key]||[]).indexOf(fk) !== -1)
@@ -9203,6 +9243,7 @@ function providerHtml(al){
       if(!genaiOn){
         out += '<div class="muted field-help">'+esc(t('prov.genaiWaitDisabled'))+'</div>';
       }
+      out += fallbackHtml(al, key, i, p);
       out += actionButtonsHtml(key, i, p);
       if(key==='bark'){
         out += '<div class="muted field-help">'+esc(t('act.barkNote'))+'</div>';
@@ -10025,6 +10066,7 @@ const DEFAULT_FILL = {
   'alerts.general.ask_genai_enabled': true,
   'alerts.general.update_check_enabled': true,
   'alerts.general.metrics_enabled': false,
+  'alerts.general.silence_recap.enabled': false,
   'alerts.feedback.enabled': true,
   'alerts.feedback.min_samples': 5,
   'alerts.feedback.window_days': 14,
@@ -10152,6 +10194,13 @@ function collectConfig(){
       if(v && typeof v==='object' && v.keep) return;
       setPath(base, path.split('.').slice(3).join('.'), v);
     });
+    const fbSel = card.querySelector('[data-fallback-select]');
+    if(fbSel){
+      if(fbSel.value){
+        const parts = fbSel.value.split('#');
+        base.fallback = {provider: parts[0], index: Number(parts[1])};
+      } else delete base.fallback;
+    }
     const abBox = card.querySelector('[data-action-buttons]');
     if(abBox){
       const defaults = ACTION_DEFAULTS[key] || [];

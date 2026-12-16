@@ -314,6 +314,12 @@ func prependHistory(entry HistoryEntry) string {
 		entry.Result = ResultOf(entry)
 	}
 	stampFeedbackOnEntry(&entry)
+	// Silence recap accumulation: counts held events per mute/quiet
+	// scope. Runs under historyMu; the accumulator only touches its
+	// own state file and never calls back into history.
+	if DecisionOf(entry) == DecisionSuppressed {
+		noteRecapBlocked(entry)
+	}
 	if DecisionOf(entry) == DecisionSuppressed && entry.ReasonCode != "" {
 		key := entry.ReviewID
 		if key == "" {

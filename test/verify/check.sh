@@ -2451,5 +2451,33 @@ json.dump({"config": c}, open('/tmp/rr-restore.json', 'w'))
 EOF
 curl -fsS -X PUT -H 'Content-Type: application/json' --data @/tmp/rr-restore.json $API/api/v1/config | grep -q '"status":"ok"'
 echo "threat reremind phase ok"
+echo "--- phase 43: R14 silence recap + standby reroute config ---"
+python3 - <<'PYEOF'
+import json, urllib.request, urllib.error, copy
+API = "http://127.0.0.1:8000"
+cfg = json.load(urllib.request.urlopen(API + "/api/v1/config"))["config"]
+recap = cfg["alerts"]["general"].get("silence_recap") or {}
+assert recap.get("enabled") in (False, None), f"silence recap must default off, got {recap}"
+def put(mut):
+    c = copy.deepcopy(cfg); mut(c)
+    req = urllib.request.Request(API + "/api/v1/config", method="PUT",
+        data=json.dumps({"config": c}).encode(),
+        headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req) as r: return r.status, r.read().decode()
+    except urllib.error.HTTPError as e:
+        return e.code, e.read().decode()
+code, body = put(lambda c: c["alerts"]["webhook"][0].update(
+    {"fallback": {"provider": "webhook", "index": 0}}))
+assert code == 422 and "fallback" in body, (code, body[:400])
+code, body = put(lambda c: c["alerts"]["webhook"][0].update(
+    {"fallback": {"provider": "bark", "index": 9}}))
+assert code == 422 and "fallback" in body, (code, body[:400])
+html = open('webui/index.html', encoding='utf-8').read()
+for marker in ('cfg.silenceRecap', 'chan.fallback', 'data-fallback-select',
+               'hist.kind.silence_recap', 'fallback_from'):
+    assert marker in html, f"R14 marker missing: {marker}"
+print("R14 config ok: recap default off, self/unknown standby rejected, UI markers present")
+PYEOF
 
 echo "ALL CHECKS PASSED"

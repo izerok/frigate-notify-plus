@@ -112,6 +112,11 @@ func (c *Config) validate(offline bool) []string {
 		validationErrors = append(validationErrors, results...)
 	}
 
+	// Validate per-profile standby (fallback) targets
+	if results := c.validateFallbacks(); len(results) > 0 {
+		validationErrors = append(validationErrors, results...)
+	}
+
 	// Validate routing rules & threat-priority mapping
 	if results := c.validateRouting(); len(results) > 0 {
 		validationErrors = append(validationErrors, results...)
@@ -747,6 +752,9 @@ func (c *Config) normalizePointerDefaults() {
 	if c.Alerts.Controls.HomekitEnabled == nil {
 		c.Alerts.Controls.HomekitEnabled = models.BoolPtr(true)
 	}
+	if c.Alerts.General.SilenceRecap.Enabled == nil {
+		c.Alerts.General.SilenceRecap.Enabled = models.BoolPtr(false)
+	}
 	if c.Alerts.General.AskGenAIEnabled == nil {
 		c.Alerts.General.AskGenAIEnabled = models.BoolPtr(true)
 	}
@@ -1302,6 +1310,71 @@ func (c *Config) validateProxy() []string {
 		check(fmt.Sprintf("alerts.webhook.%d.proxy", i), p.Proxy)
 	}
 	return proxyErrors
+}
+
+// validateFallbacks checks every profile's standby target: the
+// provider must exist, the index must name a real profile, and a
+// profile may not be its own standby. Mutual standbys (A->B, B->A)
+// are allowed: rerouting is one hop only, so they cannot loop. A
+// disabled standby is allowed on purpose (standby-only profile).
+func (c *Config) validateFallbacks() []string {
+	var errs []string
+	check := func(provider string, index int, fb *models.FallbackTarget) {
+		if fb == nil {
+			return
+		}
+		path := fmt.Sprintf("alerts.%s.%d.fallback", provider, index)
+		count, ok := providerProfileCount(c, fb.Provider)
+		if !ok {
+			errs = append(errs, fmt.Sprintf("%s.provider: unknown standby provider %q", path, fb.Provider))
+			return
+		}
+		idx := models.DerefInt(fb.Index, 0)
+		if idx < 0 || idx >= count {
+			errs = append(errs, fmt.Sprintf("%s.index: standby provider %q index %d is out of range (profiles: %d)", path, fb.Provider, idx, count))
+			return
+		}
+		if fb.Provider == provider && idx == index {
+			errs = append(errs, fmt.Sprintf("%s: a channel cannot be its own standby", path))
+		}
+	}
+	for i := range c.Alerts.AppriseAPI {
+		check("apprise_api", i, c.Alerts.AppriseAPI[i].Fallback)
+	}
+	for i := range c.Alerts.Bark {
+		check("bark", i, c.Alerts.Bark[i].Fallback)
+	}
+	for i := range c.Alerts.Discord {
+		check("discord", i, c.Alerts.Discord[i].Fallback)
+	}
+	for i := range c.Alerts.Gotify {
+		check("gotify", i, c.Alerts.Gotify[i].Fallback)
+	}
+	for i := range c.Alerts.Matrix {
+		check("matrix", i, c.Alerts.Matrix[i].Fallback)
+	}
+	for i := range c.Alerts.Mattermost {
+		check("mattermost", i, c.Alerts.Mattermost[i].Fallback)
+	}
+	for i := range c.Alerts.Ntfy {
+		check("ntfy", i, c.Alerts.Ntfy[i].Fallback)
+	}
+	for i := range c.Alerts.Pushover {
+		check("pushover", i, c.Alerts.Pushover[i].Fallback)
+	}
+	for i := range c.Alerts.Signal {
+		check("signal", i, c.Alerts.Signal[i].Fallback)
+	}
+	for i := range c.Alerts.SMTP {
+		check("smtp", i, c.Alerts.SMTP[i].Fallback)
+	}
+	for i := range c.Alerts.Telegram {
+		check("telegram", i, c.Alerts.Telegram[i].Fallback)
+	}
+	for i := range c.Alerts.Webhook {
+		check("webhook", i, c.Alerts.Webhook[i].Fallback)
+	}
+	return errs
 }
 
 // providerProfileCount returns how many profiles are configured for a
