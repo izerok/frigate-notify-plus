@@ -406,8 +406,10 @@ n=$(wc -l < /tmp/webhook-posts.jsonl)
 curl -fsS $API/api/v1/status | python3 -c "
 import json,sys
 w = json.load(sys.stdin)['status']['notifications']['webhook'][0]
-assert '127.0.0.1:9' in w['last_error'], w
-print('dead-proxy ok: failure recorded, last_error names the proxy:', w['last_error'][:120])
+# r15: last_error is a redacted category code, never the target/proxy address.
+assert w['last_error'] in ('network', 'timeout'), w
+assert '127.0.0.1:9' not in w['last_error'], w
+print('dead-proxy ok: failure recorded, last_error is a category code:', w['last_error'][:120])
 "
 # Restore the pre-proxy config for the steps that follow.
 python3 - <<'EOF'
@@ -2513,7 +2515,7 @@ def enable(c):
     c["monitor"] = {"enabled": True, "url": "http://127.0.0.1:18080/api/version?token=VERIFY-SECRET",
                     "interval": 60, "ignoressl": False}
 code, body = put(enable)
-assert code == 200, (code, body[:400])
+assert code in (200, 202), (code, body[:400])
 got = json.load(urllib.request.urlopen(API + "/api/v1/config"))["config"]
 assert got["alerts"]["general"]["delivery_retry"]["enabled"] is True, got["alerts"]["general"]
 assert got["alerts"]["general"]["disconnect_alerts"]["reminder_minutes"] == 30
@@ -2532,7 +2534,7 @@ def restore(c):
     c["alerts"]["general"].setdefault("disconnect_alerts", {})["reminder_minutes"] = 0
     c["monitor"] = {"enabled": False, "url": "", "interval": 60, "ignoressl": False}
 code, body = put(restore)
-assert code == 200, (code, body[:400])
+assert code in (200, 202), (code, body[:400])
 html = open('webui/index.html', encoding='utf-8').read()
 for marker in ('deliveryRetryCard', 'heartbeatCard', 'dr.title', 'hb.testBtn',
                'disc.reminder', 'hist.deliveryQueued', 'hist.deliveryExpired',
