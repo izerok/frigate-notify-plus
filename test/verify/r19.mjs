@@ -103,6 +103,10 @@ try {
     });
 
     await probe(`what-if backend replay ${lang}`, async () => {
+      // Earlier phases may leave the form dirty/invalid; preview the
+      // saved config (plus simulated grouping) from a clean form.
+      await page.evaluate(() => { try { undoChanges(); } catch (e) {} });
+      await page.waitForTimeout(300);
       await page.check('#whatIfSimIncident');
       await page.click('#whatIfBtn');
       await page.waitForFunction(() => {
@@ -112,7 +116,7 @@ try {
       const txt = await page.evaluate(() =>
         document.getElementById('whatIfResult')?.textContent.trim() || '');
       const want = lang === 'zh' ? /账本|没有可回放/ : /ledger|No replayable/i;
-      check(`what-if result from backend ${lang}`, want.test(txt), txt.slice(0, 200));
+      check(`what-if result from backend ${lang}`, want.test(txt), txt.slice(0, 600));
       await page.uncheck('#whatIfSimIncident');
     });
 
@@ -152,9 +156,9 @@ try {
         inp.dispatchEvent(new Event('change', { bubbles: true }));
         return out;
       });
-      const want = lang === 'zh' ? /账本|预演|没有可回放/ : /ledger|Preview|No replayable/i;
+      const want = lang === 'zh' ? /账本 \d|没有可回放/ : /ledger entries|No replayable/i;
       check(`cooldown save shows modal + replay ${lang}`,
-        st.modalShown && want.test(st.replay), JSON.stringify(st).slice(0, 240));
+        st.modalShown && want.test(st.replay), JSON.stringify(st).slice(0, 600));
     });
 
     await probe(`ledger incident fix-it ${lang}`, async () => {
