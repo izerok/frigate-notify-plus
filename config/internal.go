@@ -12,7 +12,7 @@ var Internal models.InternalConfig
 // release workflows on tag == fallback, after v0.14.0 shipped a binary
 // that reported v0.13.0 in the version API, diagnostics bundle, update
 // check, backup manifest, metrics and HomeKit firmware version.
-var Version = "v0.20.0"
+var Version = "v0.21.0"
 
 func init() {
 	Internal.Status.Notifications.Enabled = true
