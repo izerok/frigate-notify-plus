@@ -58,7 +58,9 @@ type HistoryEntry struct {
 	Description   string   `json:"description,omitempty"`
 	Providers     []string `json:"providers,omitempty"`
 	IsGenAIUpdate bool     `json:"is_genai_update,omitempty"`
-	IsTest        bool     `json:"is_test,omitempty"`
+	// Backfill marks an entry recovered after an MQTT outage.
+	Backfill bool `json:"backfill,omitempty"`
+	IsTest   bool `json:"is_test,omitempty"`
 	// Held marks the "waiting for GenAI" entry recorded when a
 	// send_after_genai profile holds its notification. It is a state
 	// note, not a dispatch: the stats counters skip it, and the eventual

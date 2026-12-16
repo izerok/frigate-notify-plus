@@ -18,7 +18,8 @@ import (
 
 type DeliveryQueueOutput struct {
 	Body struct {
-		Queue notifier.DeliveryQueueSnapshot `json:"delivery_queue"`
+		Queue    notifier.DeliveryQueueSnapshot `json:"delivery_queue"`
+		Backfill models.MQTTBackfillStatus      `json:"mqtt_backfill"`
 	}
 }
 
@@ -32,6 +33,7 @@ func GetDeliveryQueue(ctx context.Context, input *struct{}) (*DeliveryQueueOutpu
 		Msg("Received API request")
 	resp := &DeliveryQueueOutput{}
 	resp.Body.Queue = notifier.GetDeliveryQueueSnapshot()
+	resp.Body.Backfill = notifier.GetBackfillStatus()
 	return resp, nil
 }
 

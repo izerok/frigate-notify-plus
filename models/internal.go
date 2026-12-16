@@ -33,6 +33,7 @@ type Status struct {
 	Monitor          string              `json:"monitor" example:"ok" doc:"Health of reporting state to external health monitor app: ok, error or n/a (never the raw error, which can embed the secret ping URL)"`
 	MonitorDetail    MonitorStatus       `json:"monitor_detail" doc:"External heartbeat check-in detail (no URL: it is a secret)"`
 	DeliveryQueue    DeliveryQueueStatus `json:"delivery_queue" doc:"Opt-in redelivery queue summary"`
+	MQTTBackfill     MQTTBackfillStatus  `json:"mqtt_backfill" doc:"Last MQTT outage backfill outcome (recovered/skipped/expired counts)"`
 }
 
 // MonitorStatus is the external heartbeat (dead-man's switch)
@@ -56,6 +57,20 @@ type DeliveryQueueStatus struct {
 	Enabled  bool      `json:"enabled"`
 	Pending  int       `json:"pending"`
 	OldestAt time.Time `json:"oldest_at,omitempty"`
+}
+
+// MQTTBackfillStatus is the outcome of the last outage-backfill
+// pass: how long MQTT was down and how many reviews were recovered,
+// skipped as already known, expired past the replay age, or folded
+// into the overflow summary. Zero LastCheckAt means never ran.
+type MQTTBackfillStatus struct {
+	Enabled     bool      `json:"enabled"`
+	LastCheckAt time.Time `json:"last_check_at,omitempty"`
+	DownMinutes int       `json:"down_minutes,omitempty"`
+	Recovered   int       `json:"recovered"`
+	Skipped     int       `json:"skipped"`
+	Expired     int       `json:"expired"`
+	Overflow    int       `json:"overflow"`
 }
 
 // SentinelSource is one watched connection (frigate, mqtt or a camera)

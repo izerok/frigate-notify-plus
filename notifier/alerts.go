@@ -332,7 +332,16 @@ func sendAlert(events []models.Event, opts sendOptions) {
 			reason = ReasonChannelSwitchOff
 		}
 		log.Info().Str("event_id", events[0].ID).Str("reason_code", reason).Msg("Notification dropped - No eligible provider")
-		suppress(reason, args, reason)
+		detail := reason
+		if isGenAIUpdate && reason == ReasonProviderFilter && allChannelQuiet(filtered) {
+			// Every channel is in its own quiet hours: say the update
+			// did not go out and the original message is unchanged,
+			// instead of a bare provider_filter code.
+			entry.DetailCode = "muted_update"
+			entry.DetailArgs = map[string]string{"scope": "channel", "reason_code": reason}
+			detail = "这是已发告警的更新，各渠道都在静默时段内，没发出去，原消息保持不变"
+		}
+		suppress(reason, args, detail)
 		return
 	}
 
@@ -378,13 +387,13 @@ func sendAlert(events []models.Event, opts sendOptions) {
 		if muted, until := GlobalMuted(); muted {
 			log.Info().Time("muted_until", until).Str("reason_code", ReasonMutedGlobal).Msg("Notification dropped - Global timed mute")
 			addGate("mute", GateDrop, ReasonMutedGlobal+" until "+until.Format("15:04"))
-			suppress(ReasonMutedGlobal, map[string]string{"muted_until": until.Format(time.RFC3339)}, "已静默至 "+until.Format("15:04"))
+			suppress(ReasonMutedGlobal, map[string]string{"muted_until": until.Format(time.RFC3339)}, mutedDetail(&entry, isGenAIUpdate, "global", ReasonMutedGlobal, until))
 			return
 		}
 		if muted, until := IsMuted(events[0].Camera); muted {
 			log.Info().Str("camera", events[0].Camera).Time("muted_until", until).Str("reason_code", ReasonMutedCamera).Msg("Notification dropped - Camera muted")
 			addGate("mute", GateDrop, ReasonMutedCamera+" until "+until.Format("15:04"))
-			suppress(ReasonMutedCamera, map[string]string{"muted_until": until.Format(time.RFC3339)}, "已静默至 "+until.Format("15:04"))
+			suppress(ReasonMutedCamera, map[string]string{"muted_until": until.Format(time.RFC3339)}, mutedDetail(&entry, isGenAIUpdate, "camera", ReasonMutedCamera, until))
 			return
 		}
 		addGate("mute", GatePass, "")
@@ -604,6 +613,37 @@ func sendAlert(events []models.Event, opts sendOptions) {
 	} else {
 		go finish()
 	}
+}
+
+// mutedDetail renders a timed-mute drop. A GenAI update swallowed
+// by a mute gets its own structured explanation — the update did
+// not go out and the original message keeps its old content —
+// instead of reading exactly like a swallowed new alert. The
+// reason_code is unchanged, so statistics and filters keep working.
+func mutedDetail(entry *HistoryEntry, isGenAIUpdate bool, scope, reason string, until time.Time) string {
+	if !isGenAIUpdate {
+		return "已静默至 " + until.Format("15:04")
+	}
+	entry.DetailCode = "muted_update"
+	entry.DetailArgs = map[string]string{
+		"scope": scope, "reason_code": reason,
+		"muted_until": until.Format(time.RFC3339),
+	}
+	return "这是已发告警的更新，静默期间没发出去，原消息保持不变，静默至 " + until.Format("15:04")
+}
+
+// allChannelQuiet reports whether every filtered profile was
+// dropped by its own quiet hours (and at least one was).
+func allChannelQuiet(filtered []Delivery) bool {
+	if len(filtered) == 0 {
+		return false
+	}
+	for _, d := range filtered {
+		if d.Error != "provider_filter:quiet" {
+			return false
+		}
+	}
+	return true
 }
 
 // skippedDetail renders skipped deliveries as "provider#index:reason".
