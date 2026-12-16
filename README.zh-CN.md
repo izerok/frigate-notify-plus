@@ -72,7 +72,7 @@ docker run -d --name frigate-notify-plus --network host \
 # Docker Hub: zerozzcc/frigate-notify-plus:v0.26.0
 ```
 
-打开 `http://<主机>:8000` 跟首次引导走四步（连 Frigate、选事件来源、配第一个渠道、发测试；完成页可选提醒节奏并提示设控制台密码）。全部状态在挂载的 `/data` 里，升级换镜像 tag 即可。Compose 与离线 tar 包见[安装文档](docs/install.md)。
+打开 `http://<主机>:8000` 跟首次引导走四步（连 Frigate、选事件来源、配第一个渠道、发测试；完成页可选提醒节奏并提示设控制台密码）。`--network host` 让容器能直达局域网内的 Frigate/MQTT，并直接提供控制台（8000）、HomeKit（51826）与 mDNS 服务。全部状态在挂载的 `/data` 里，升级换镜像 tag 即可。Compose 与离线 tar 包见[安装文档](docs/install.md)。
 
 > [!WARNING]
 > 控制台默认无密码、仅限局域网（可选密码可开启）。不要把 8000 端口暴露到公网。
