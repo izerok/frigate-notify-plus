@@ -128,3 +128,67 @@ func TestChannelRates7dSampleGuard(t *testing.T) {
 		t.Fatal("skipped-only profile must not appear")
 	}
 }
+
+// Coverage honesty: a ledger truncated by the retention cap reports
+// the days it actually covers (never a fake 7), a young ledger
+// reports its short span without the truncated mark, and a ledger
+// reaching past the window reports the full 7. The fields ride both
+// the channel rates and the storm suggestion.
+func TestLedgerCoverageHonesty(t *testing.T) {
+	now := time.Date(2026, 12, 16, 12, 0, 0, 0, time.Local)
+	orig := config.ConfigData
+	t.Cleanup(func() { config.ConfigData = orig })
+	config.ConfigData = replayCfg(models.General{IncidentGrouping: models.IncidentGrouping{
+		Enabled: models.BoolPtr(true)}})
+	SetInsightsStateFile(filepath.Join(t.TempDir(), "insights.json"))
+	t.Cleanup(func() { SetInsightsStateFile("") })
+	t.Cleanup(func() { SetHistoryRetention(DefaultHistoryRetention) })
+
+	// Truncated: ledger at the retention cap, oldest entry 2 days old.
+	SetHistoryRetention(MinHistoryRetention)
+	var entries []HistoryEntry
+	for i := 0; i < MinHistoryRetention; i++ {
+		e := sentEntry("cov-"+itoa(i), "front_door", "person",
+			now.Add(-2*24*time.Hour).Add(time.Duration(i)*time.Minute))
+		e.Deliveries = []Delivery{{Provider: "bark", Index: 0, Status: DeliverySent}}
+		entries = append(entries, e)
+	}
+	seedReplayHistory(t, entries)
+	days, truncated := ledgerCoverage(now, 7)
+	if days < 1.9 || days > 2.1 || !truncated {
+		t.Fatalf("truncated coverage = %v days truncated=%v, want ~2/true", days, truncated)
+	}
+	rates := ChannelRates7d(now)
+	if len(rates) != 1 || rates[0].CoverageDays != days || !rates[0].CoverageTruncated {
+		t.Fatalf("rates coverage = %+v, want %v/true", rates, days)
+	}
+	if st := DetectStorm(now); st.CoverageDays != days || !st.CoverageTruncated {
+		t.Fatalf("storm coverage = %+v, want %v/true", st, days)
+	}
+
+	// Young install: short span, no truncation mark.
+	SetHistoryRetention(DefaultHistoryRetention)
+	seedReplayHistory(t, []HistoryEntry{
+		sentEntry("young", "front_door", "person", now.Add(-24*time.Hour)),
+	})
+	days, truncated = ledgerCoverage(now, 7)
+	if days < 0.9 || days > 1.1 || truncated {
+		t.Fatalf("young coverage = %v truncated=%v, want ~1/false", days, truncated)
+	}
+
+	// Full: oldest entry predates the window.
+	seedReplayHistory(t, []HistoryEntry{
+		sentEntry("old", "front_door", "person", now.Add(-8*24*time.Hour)),
+		sentEntry("new", "front_door", "person", now.Add(-time.Hour)),
+	})
+	days, truncated = ledgerCoverage(now, 7)
+	if days != 7 || truncated {
+		t.Fatalf("full coverage = %v truncated=%v, want 7/false", days, truncated)
+	}
+
+	// Empty ledger covers nothing and claims nothing.
+	seedReplayHistory(t, nil)
+	if days, truncated = ledgerCoverage(now, 7); days != 0 || truncated {
+		t.Fatalf("empty coverage = %v truncated=%v, want 0/false", days, truncated)
+	}
+}

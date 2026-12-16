@@ -9,7 +9,6 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"github.com/izerok/frigate-notify-plus/config"
-	"github.com/izerok/frigate-notify-plus/controls"
 	"github.com/izerok/frigate-notify-plus/models"
 )
 
@@ -137,10 +136,12 @@ func StartVisitMergeMonitor() {
 // tests never deliver through real configured channels.
 var visitSummaryDispatch = dispatchVisitSummary
 
-// dispatchVisitSummary sends the one closing summary for a visit. Like
-// disconnect alerts it respects the global switch only and bypasses
-// cooldown/hourly cap: it is the second half of an alert that already
-// passed every gate, and dropping it would silently lose the count.
+// dispatchVisitSummary sends the one closing summary for a visit. It
+// bypasses cooldown/hourly cap — it is the second half of an alert
+// that already passed every gate — but the unified silence gate
+// applies: a mute or quiet hours started after the first ring holds
+// the summary back, and the ledger entry keeps the count visible
+// instead of losing it silently.
 func dispatchVisitSummary(v *visitState) {
 	lang := notifyLang()
 	minutes := int(v.last.Sub(v.first).Round(time.Minute) / time.Minute)
@@ -164,10 +165,11 @@ func dispatchVisitSummary(v *visitState) {
 	event.Extra.CameraName = v.camera
 
 	label := "到访汇总 · " + v.camera + " " + v.label
-	if !controls.GlobalEnabled() {
-		log.Info().Str("camera", v.camera).Msg("Visit summary dropped - Global switch off")
-		recordSystemEntryCoded(event, nil, label+" · 全局通知已关闭", ReasonGlobalSwitchOff,
-			"visit_summary", args, "visit_summary_title", args)
+	if drop := summarySilenceGate([]string{v.camera}, time.Now()); drop != nil {
+		log.Info().Str("camera", v.camera).Str("reason_code", drop.reason).
+			Msg("Visit summary dropped - silence gate")
+		recordSystemEntryCoded(event, nil, label+" · "+drop.suffix, drop.reason,
+			"visit_summary", mergeArgs(args, drop.args), "visit_summary_title", args)
 		return
 	}
 	senders := allAlertSenders()

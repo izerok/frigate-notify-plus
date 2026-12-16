@@ -2,6 +2,7 @@ package notifier
 
 import (
 	"encoding/json"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -43,6 +44,40 @@ type ChannelRate7d struct {
 	Sufficient bool `json:"sufficient"`
 	// MedianLatencyMs over sent deliveries with a recorded latency.
 	MedianLatencyMs int64 `json:"median_latency_ms,omitempty"`
+	// CoverageDays is how much of the 7-day window the retained
+	// ledger actually covers (7 when it reaches past the window
+	// start); CoverageTruncated marks the retention cap as the
+	// reason it falls short, so "last 7 days" never overclaims.
+	CoverageDays      float64 `json:"coverage_days"`
+	CoverageTruncated bool    `json:"coverage_truncated,omitempty"`
+}
+
+// ledgerCoverage reports how many days of the trailing window
+// ending at now the retained ledger covers, and whether the
+// retention cap truncated it (ledger full and its oldest entry
+// younger than the window start — the same judgement the replay
+// preview makes). A young install with few entries covers less
+// than the window without being truncated.
+func ledgerCoverage(now time.Time, windowDays int) (days float64, truncated bool) {
+	all := History()
+	if len(all) == 0 {
+		return 0, false
+	}
+	oldest := all[0].Time
+	for _, e := range all {
+		if e.Time.Before(oldest) {
+			oldest = e.Time
+		}
+	}
+	from := now.Add(-time.Duration(windowDays) * 24 * time.Hour)
+	if !oldest.After(from) {
+		return float64(windowDays), false
+	}
+	days = math.Round(now.Sub(oldest).Hours()/24*10) / 10
+	if days < 0 {
+		days = 0
+	}
+	return days, len(all) >= HistoryRetention()
 }
 
 const channelRateMinSample = 10
@@ -84,12 +119,14 @@ func ChannelRates7d(now time.Time) []ChannelRate7d {
 		}
 	}
 	sort.Strings(keys)
+	coverageDays, coverageTruncated := ledgerCoverage(now, 7)
 	out := []ChannelRate7d{}
 	for _, key := range keys {
 		a := byKey[key]
 		provider, index := splitSenderKey(key)
 		r := ChannelRate7d{Provider: provider, Index: index,
-			Sent: a.sent, Failed: a.failed, Sample: a.sent + a.failed}
+			Sent: a.sent, Failed: a.failed, Sample: a.sent + a.failed,
+			CoverageDays: coverageDays, CoverageTruncated: coverageTruncated}
 		if r.Sample >= channelRateMinSample {
 			rate := a.sent * 100 / r.Sample
 			r.Rate = &rate
@@ -155,6 +192,11 @@ type StormSuggestion struct {
 	// DismissedUntil is set while the dismissal cooldown runs; the
 	// console hides the suggestion until then.
 	DismissedUntil *time.Time `json:"dismissed_until,omitempty"`
+	// CoverageDays / CoverageTruncated: how much of the 7-day scan
+	// window the retained ledger actually covers, and whether the
+	// retention cap cut it short (see ledgerCoverage).
+	CoverageDays      float64 `json:"coverage_days"`
+	CoverageTruncated bool    `json:"coverage_truncated,omitempty"`
 }
 
 const (
@@ -170,8 +212,10 @@ const (
 // replay. Read-only: it never enables anything.
 func DetectStorm(now time.Time) StormSuggestion {
 	cfg := config.ConfigData
+	coverageDays, coverageTruncated := ledgerCoverage(now, stormPreviewDays)
 	if cfg.Alerts.General.IncidentGroupingOn() {
-		return StormSuggestion{WindowMinutes: int(stormWindow / time.Minute)}
+		return StormSuggestion{WindowMinutes: int(stormWindow / time.Minute),
+			CoverageDays: coverageDays, CoverageTruncated: coverageTruncated}
 	}
 	labels := cfg.Alerts.General.IncidentLabels()
 	from := now.Add(-stormPreviewDays * 24 * time.Hour)
@@ -229,7 +273,8 @@ func DetectStorm(now time.Time) StormSuggestion {
 		cameras[r.camera] = true
 		days[r.at.Format("2006-01-02")] = true
 	}
-	out := StormSuggestion{WindowMinutes: int(stormWindow / time.Minute)}
+	out := StormSuggestion{WindowMinutes: int(stormWindow / time.Minute),
+		CoverageDays: coverageDays, CoverageTruncated: coverageTruncated}
 	if burst == 0 || len(days) < stormMinDays {
 		return out
 	}

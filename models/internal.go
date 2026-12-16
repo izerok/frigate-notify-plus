@@ -69,6 +69,12 @@ type DeliveryQueueStatus struct {
 // pass: how long MQTT was down and how many reviews were recovered,
 // skipped as already known, expired past the replay age, or folded
 // into the overflow summary. Zero LastCheckAt means never ran.
+// The honesty fields are additive: Effective says whether the
+// toggle can actually run under the current mode/MQTT config (and
+// EffectiveReason names why not), FetchTruncated marks a fetch that
+// hit the pull cap so the counts may understate a long outage, and
+// LastError/LastErrorAt record a failed attempt without overwriting
+// the last successful counts.
 type MQTTBackfillStatus struct {
 	Enabled     bool      `json:"enabled"`
 	LastCheckAt time.Time `json:"last_check_at,omitempty"`
@@ -77,6 +83,23 @@ type MQTTBackfillStatus struct {
 	Skipped     int       `json:"skipped"`
 	Expired     int       `json:"expired"`
 	Overflow    int       `json:"overflow"`
+	// Effective is true only when backfill can really run: toggle
+	// on, Frigate MQTT enabled, and reviews mode. Computed from the
+	// live config on every read, like Enabled.
+	Effective bool `json:"effective"`
+	// EffectiveReason is "" when Effective (or the toggle is off),
+	// else "mode_not_reviews" or "mqtt_disabled".
+	EffectiveReason string `json:"effective_reason,omitempty"`
+	// FetchTruncated marks a pass whose review fetch returned the
+	// full pull cap (FetchLimit): older reviews in the gap may not
+	// have been pulled at all, so the counts are a floor.
+	FetchTruncated bool `json:"fetch_truncated,omitempty"`
+	FetchLimit     int  `json:"fetch_limit,omitempty"`
+	// LastError is the category of the last failed attempt
+	// ("fetch_failed" / "undecodable", never raw error text) and
+	// LastErrorAt when it happened. Cleared by the next success.
+	LastError   string    `json:"last_error,omitempty"`
+	LastErrorAt time.Time `json:"last_error_at,omitempty"`
 }
 
 // SentinelSource is one watched connection (frigate, mqtt or a camera)

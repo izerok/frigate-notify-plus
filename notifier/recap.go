@@ -13,7 +13,6 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"github.com/izerok/frigate-notify-plus/config"
-	"github.com/izerok/frigate-notify-plus/controls"
 	"github.com/izerok/frigate-notify-plus/models"
 )
 
@@ -23,9 +22,11 @@ import (
 // here — count, highest threat, cameras/labels, window. When the
 // silence ends (expiry, manual unmute, or quiet hours ending) ONE
 // summary goes out, never one per held event, and nothing goes out
-// when nothing was held. The recap is recorded in the ledger like
-// every other dispatch, including when a switch or the hourly cap
-// drops it, so the summary itself never vanishes unexplained.
+// when nothing was held. If another silence layer is still on when
+// this one ends (or the hourly cap / no usable channel holds it),
+// the bucket is kept and retried instead of swallowed: the hold is
+// recorded in the ledger once per reason, and the summary rings
+// when the last layer clears, so the count never vanishes.
 //
 // Accumulation runs even while the recap is off (counts only, no
 // content), so turning it on mid-mute still recaps the whole
@@ -49,6 +50,12 @@ type recapBucket struct {
 	Cameras     map[string]bool `json:"cameras,omitempty"`
 	Labels      map[string]bool `json:"labels,omitempty"`
 	Seen        map[string]bool `json:"seen,omitempty"` // review/event ids counted
+	// BlockedReason is the last hold reason already written to the
+	// ledger while this bucket waits for another silence layer (or
+	// the hourly cap / a usable channel) to clear, so the 15s retry
+	// tick records the hold once per reason instead of spamming.
+	// Additive: old state files load with it empty.
+	BlockedReason string `json:"blocked_reason,omitempty"`
 }
 
 var (
@@ -151,7 +158,14 @@ func saveRecapLocked() {
 	if err != nil {
 		return
 	}
-	_ = os.WriteFile(recapFilePath(), data, 0644)
+	// Atomic replace at 0600: the file holds the household's held
+	// activity counts/cameras, and a crash mid-write must not leave
+	// a torn bucket file behind.
+	tmp := recapFilePath() + ".tmp"
+	_ = os.Remove(tmp) // a stale tmp must not keep its old mode
+	if os.WriteFile(tmp, data, 0o600) == nil {
+		_ = os.Rename(tmp, recapFilePath())
+	}
 }
 
 func loadRecap() {
@@ -245,8 +259,97 @@ func quietHoursActive(now time.Time, q models.Quiet) bool {
 	return cur >= q.Start && cur < q.End
 }
 
-// flushRecapScope claims one bucket and, when the recap is enabled,
-// sends the single summary. Safe to call when no bucket exists.
+// recapGateCameras names the camera scope a bucket's summary is
+// tied to for the unified silence gate; all-camera scopes pass nil.
+func recapGateCameras(scope string) []string {
+	if strings.HasPrefix(scope, "camera:") {
+		return []string{strings.TrimPrefix(scope, "camera:")}
+	}
+	return nil
+}
+
+// recapHold judges whether a recap may ring now: the unified
+// silence gate (another silence layer still on — a camera recap
+// must not break an all-camera mute or quiet hours, and vice versa),
+// a usable channel, and the hourly cap (peeked, not reserved: the
+// reservation happens in dispatchRecap). A hold is retryable: the
+// bucket stays and the tick tries again, so held counts are never
+// swallowed by a layer that ends later.
+func recapHold(scope string, now time.Time) *summaryGateDrop {
+	if drop := summarySilenceGate(recapGateCameras(scope), now); drop != nil {
+		return drop
+	}
+	if len(allAlertSenders()) == 0 {
+		return &summaryGateDrop{reason: ReasonNoEligibleProvider, suffix: "没有可用渠道"}
+	}
+	if !hourlyCap.peek(config.ConfigData.Alerts.General.MaxNotificationsPerHour) {
+		return &summaryGateDrop{reason: ReasonHourlyCap, suffix: "已达每小时上限"}
+	}
+	return nil
+}
+
+func cloneRecapBucket(b *recapBucket) *recapBucket {
+	cp := *b
+	cp.Cameras = map[string]bool{}
+	for k := range b.Cameras {
+		cp.Cameras[k] = true
+	}
+	cp.Labels = map[string]bool{}
+	for k := range b.Labels {
+		cp.Labels[k] = true
+	}
+	cp.Seen = map[string]bool{}
+	for k := range b.Seen {
+		cp.Seen[k] = true
+	}
+	return &cp
+}
+
+// rebucketRecap puts a claimed bucket back after dispatch was held
+// by a race (the hold appeared between the pre-check and the send),
+// merging into any bucket that started accumulating meanwhile.
+func rebucketRecap(b *recapBucket, reason string) {
+	recapMu.Lock()
+	defer recapMu.Unlock()
+	cur := recapBuckets[b.Scope]
+	if cur == nil {
+		b.BlockedReason = reason
+		recapBuckets[b.Scope] = b
+		saveRecapLocked()
+		return
+	}
+	cur.Count += b.Count
+	cur.UpdateCount += b.UpdateCount
+	if b.MaxThreat > cur.MaxThreat {
+		cur.MaxThreat = b.MaxThreat
+	}
+	cur.ThreatSeen = cur.ThreatSeen || b.ThreatSeen
+	if cur.First.IsZero() || b.First.Before(cur.First) {
+		cur.First = b.First
+	}
+	if b.Last.After(cur.Last) {
+		cur.Last = b.Last
+	}
+	for k := range b.Cameras {
+		cur.Cameras[k] = true
+	}
+	for k := range b.Labels {
+		cur.Labels[k] = true
+	}
+	for k := range b.Seen {
+		if len(cur.Seen) < recapSeenCap {
+			cur.Seen[k] = true
+		}
+	}
+	cur.BlockedReason = reason
+	saveRecapLocked()
+}
+
+// flushRecapScope sends one bucket's summary when the recap is
+// enabled and no other silence layer holds it back. A held bucket
+// stays put (counts keep accumulating) and the hold is recorded in
+// the ledger once per reason; the tick retries until it can ring.
+// Safe to call when no bucket exists.
 func flushRecapScope(scope string) {
 	recapMu.Lock()
 	b := recapBuckets[scope]
@@ -254,15 +357,50 @@ func flushRecapScope(scope string) {
 		recapMu.Unlock()
 		return
 	}
-	delete(recapBuckets, scope)
-	saveRecapLocked()
-	recapMu.Unlock()
 	if !config.ConfigData.Alerts.General.SilenceRecapOn() {
+		delete(recapBuckets, scope)
+		saveRecapLocked()
+		recapMu.Unlock()
 		log.Debug().Str("scope", scope).Int("held", b.Count).
 			Msg("Silence ended; recap disabled, held count discarded")
 		return
 	}
-	dispatchRecap(b)
+	snapshot := cloneRecapBucket(b)
+	recapMu.Unlock()
+
+	if hold := recapHold(scope, time.Now()); hold != nil {
+		recapMu.Lock()
+		cur := recapBuckets[scope]
+		record := cur != nil && cur.BlockedReason != hold.reason
+		if record {
+			cur.BlockedReason = hold.reason
+			saveRecapLocked()
+		}
+		recapMu.Unlock()
+		if record {
+			log.Info().Str("scope", scope).Int("held", snapshot.Count).
+				Str("reason_code", hold.reason).
+				Msg("Silence recap held back; bucket kept for retry")
+			recordRecapEntry(snapshot, nil, hold.reason, hold.args, hold.suffix, nil)
+		}
+		return
+	}
+
+	recapMu.Lock()
+	b = recapBuckets[scope]
+	if b == nil || b.Count+b.UpdateCount == 0 {
+		recapMu.Unlock()
+		return
+	}
+	delete(recapBuckets, scope)
+	saveRecapLocked()
+	recapMu.Unlock()
+	if reason := dispatchRecap(b); reason != "" {
+		// A hold appeared between pre-check and dispatch; the
+		// ledger already names it, and the count goes back to
+		// the bucket instead of vanishing.
+		rebucketRecap(b, reason)
+	}
 }
 
 func recapScopeLabel(scope, lang string) string {
@@ -329,12 +467,11 @@ func recapText(b *recapBucket, lang string) (title, body string) {
 	return title, body
 }
 
-// dispatchRecap sends the summary through every enabled channel
-// (per-provider filters and routing do not apply: it covers the
-// whole silence), respecting the global switch, a still-active
-// global mute (a camera recap must not break an all-camera mute),
-// and the hourly cap. Every outcome is ledger-recorded.
-func dispatchRecap(b *recapBucket) {
+// recordRecapEntry writes one recap outcome to the ledger: sent
+// (deliveries non-nil) or held back (reason + gate args, rendered
+// by the console from drop_reason). Shared by the dispatch path and
+// the held-bucket pre-check so both name the hold the same way.
+func recordRecapEntry(b *recapBucket, providers []string, reason string, gateArgs map[string]string, suffix string, deliveries []Delivery) {
 	lang := notifyLang()
 	title, body := recapText(b, lang)
 	event := summaryEvent(body, b.First)
@@ -352,58 +489,65 @@ func dispatchRecap(b *recapBucket) {
 		"cameras": strings.Join(sortedKeys(b.Cameras), ","),
 		"labels":  strings.Join(sortedKeys(b.Labels), ","),
 	}
-	record := func(providers []string, reason string, deliveries []Delivery) {
-		entry := baseEntry(event)
-		if entry.Camera == "" {
-			entry.Camera = "全部相机"
-		}
-		entry.Kind = KindSilenceRecap
-		entry.Detail = title + " · " + body
-		entry.DetailCode = "silence_recap"
-		entry.DetailArgs = mergeArgs(args, map[string]string{"providers": strings.Join(providers, ", ")})
-		entry.TitleCode = "silence_recap_title"
-		entry.TitleArgs = args
-		entry.ReasonArgs = args
-		if deliveries != nil {
-			entry.Gates = []GateOutcome{{Gate: "delivery", Outcome: deliveryGateOutcome(deliveries), Detail: deliveryDetail(deliveries)}}
-			recordDispatch(entry, deliveries)
-			return
-		}
-		entry.Decision = DecisionSuppressed
-		entry.ReasonCode = reason
-		entry.OK = false
-		entry.Result = resultForDecision(DecisionSuppressed, reason)
-		if reason != "" {
-			entry.DetailArgs["drop_reason"] = reason
-		}
-		prependHistory(entry)
+	entry := baseEntry(event)
+	if entry.Camera == "" {
+		entry.Camera = "全部相机"
 	}
-	if !controls.GlobalEnabled() {
-		record(nil, ReasonGlobalSwitchOff, nil)
+	entry.Kind = KindSilenceRecap
+	entry.Detail = title + " · " + body
+	if suffix != "" {
+		entry.Detail += " · " + suffix
+	}
+	entry.DetailCode = "silence_recap"
+	entry.DetailArgs = mergeArgs(mergeArgs(args, gateArgs),
+		map[string]string{"providers": strings.Join(providers, ", ")})
+	entry.TitleCode = "silence_recap_title"
+	entry.TitleArgs = args
+	entry.ReasonArgs = mergeArgs(args, gateArgs)
+	if deliveries != nil {
+		entry.Gates = []GateOutcome{{Gate: "delivery", Outcome: deliveryGateOutcome(deliveries), Detail: deliveryDetail(deliveries)}}
+		recordDispatch(entry, deliveries)
 		return
 	}
-	if b.Scope != "global" {
-		if muted, _ := GlobalMuted(); muted {
-			// Another silence layer is still on; do not break it.
-			// The bucket is gone, but the ledger entry keeps the
-			// count visible instead of vanishing.
-			record(nil, ReasonMutedGlobal, nil)
-			return
-		}
+	entry.Decision = DecisionSuppressed
+	entry.ReasonCode = reason
+	entry.OK = false
+	entry.Result = resultForDecision(DecisionSuppressed, reason)
+	if reason != "" {
+		entry.DetailArgs["drop_reason"] = reason
 	}
-	senders := allAlertSenders()
-	if len(senders) == 0 {
-		record(nil, ReasonNoEligibleProvider, nil)
-		return
+	prependHistory(entry)
+}
+
+// dispatchRecap sends the summary through every enabled channel
+// (per-provider filters and routing do not apply: it covers the
+// whole silence), re-checking the unified silence gate, a usable
+// channel and the hourly cap at send time. Every outcome is
+// ledger-recorded; a hold returns its reason so the caller can put
+// the count back in the bucket instead of losing it.
+func dispatchRecap(b *recapBucket) string {
+	lang := notifyLang()
+	title, body := recapText(b, lang)
+	event := summaryEvent(body, b.First)
+	event.Extra.GenAITitle = title
+	if strings.HasPrefix(b.Scope, "camera:") {
+		event.Camera = strings.TrimPrefix(b.Scope, "camera:")
+		event.Extra.CameraName = event.Camera
+	}
+	if hold := recapHold(b.Scope, time.Now()); hold != nil {
+		recordRecapEntry(b, nil, hold.reason, hold.args, hold.suffix, nil)
+		return hold.reason
 	}
 	if !hourlyCap.allow(config.ConfigData.Alerts.General.MaxNotificationsPerHour) {
-		record(nil, ReasonHourlyCap, nil)
-		return
+		recordRecapEntry(b, nil, ReasonHourlyCap, nil, "已达每小时上限", nil)
+		return ReasonHourlyCap
 	}
+	senders := allAlertSenders()
 	config.Internal.Status.LastNotification = time.Now()
 	results := deliverWithFallback(senders, event, nil, true)
-	record(senderNames(senders), "", results)
+	recordRecapEntry(b, senderNames(senders), "", nil, "", results)
 	log.Info().Str("scope", b.Scope).Int("held", b.Count).Msg("Silence recap dispatched")
+	return ""
 }
 
 // resetRecapForTest clears buckets (tests only).

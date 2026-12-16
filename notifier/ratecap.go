@@ -29,6 +29,25 @@ func (t *hourlyCapTracker) allow(cap int) bool {
 	return t.allowAt(cap, t.now())
 }
 
+// peek reports whether one more dispatch would fit under cap,
+// without reserving the slot. The recap hold pre-check uses it so a
+// bucket waiting out the cap does not consume slots by retrying.
+func (t *hourlyCapTracker) peek(cap int) bool {
+	if cap <= 0 {
+		return true
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	cutoff := t.now().Add(-time.Hour)
+	n := 0
+	for _, s := range t.stamps {
+		if s.After(cutoff) {
+			n++
+		}
+	}
+	return n < cap
+}
+
 // allowAt is the testable core: prune stamps older than one hour, then
 // admit when fewer than cap dispatches remain in the window. The caller
 // must hold mu.

@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/izerok/frigate-notify-plus/config"
 	"github.com/izerok/frigate-notify-plus/models"
 )
 
@@ -165,5 +166,69 @@ func TestBackfillOverflowRecordedInLedger(t *testing.T) {
 	}
 	if n != 2 {
 		t.Fatalf("overflow ledger entries=%d, want 2", n)
+	}
+}
+
+// Effective honesty: the toggle alone never claims backfill can
+// run — reviews mode and Frigate MQTT must both be on, and the
+// status names which one is missing.
+func TestBackfillEffectiveHonesty(t *testing.T) {
+	orig := config.ConfigData
+	t.Cleanup(func() { config.ConfigData = orig })
+	t.Cleanup(func() { SetBackfillStatus(BackfillStatus{}) })
+	mk := func(mode string, mqtt bool) {
+		config.ConfigData = config.Config{
+			App:     models.App{Mode: mode},
+			Frigate: models.Frigate{MQTT: models.MQTT{Enabled: mqtt}},
+			Alerts: models.Alerts{General: models.General{
+				MQTTBackfill: models.MQTTBackfill{Enabled: models.BoolPtr(true)}}},
+		}
+	}
+	mk("events", true)
+	if st := GetBackfillStatus(); !st.Enabled || st.Effective ||
+		st.EffectiveReason != "mode_not_reviews" {
+		t.Errorf("events mode status = %+v, want enabled, not effective, mode_not_reviews", st)
+	}
+	mk("reviews", false)
+	if st := GetBackfillStatus(); st.Effective || st.EffectiveReason != "mqtt_disabled" {
+		t.Errorf("mqtt off status = %+v, want not effective, mqtt_disabled", st)
+	}
+	mk("reviews", true)
+	if st := GetBackfillStatus(); !st.Effective || st.EffectiveReason != "" {
+		t.Errorf("reviews+mqtt status = %+v, want effective", st)
+	}
+	config.ConfigData.Alerts.General.MQTTBackfill.Enabled = models.BoolPtr(false)
+	if st := GetBackfillStatus(); st.Enabled || st.Effective || st.EffectiveReason != "" {
+		t.Errorf("toggle off status = %+v, want off, no reason", st)
+	}
+}
+
+// Truncation and failure honesty in the result sentence and the
+// status snapshot: truncated counts say so in both languages, and
+// a recorded failure keeps the last successful counts.
+func TestBackfillTruncationAndFailureHonesty(t *testing.T) {
+	t.Cleanup(func() { SetBackfillStatus(BackfillStatus{}) })
+	st := BackfillStatus{DownMinutes: 90, Recovered: 5, Skipped: 1, Expired: 40,
+		Overflow: 3, FetchTruncated: true, FetchLimit: 200}
+	if zh := backfillResultText("zh", st); !strings.Contains(zh, "只拉回最近 200 条") {
+		t.Errorf("zh truncated sentence = %q", zh)
+	}
+	if en := backfillResultText("en", st); hasCJK(en) ||
+		!strings.Contains(en, "newest 200 reviews") {
+		t.Errorf("en truncated sentence = %q", en)
+	}
+	st.FetchTruncated = false
+	if zh := backfillResultText("zh", st); strings.Contains(zh, "只拉回") {
+		t.Errorf("untruncated sentence claims truncation: %q", zh)
+	}
+
+	prevCheck := time.Now().Add(-time.Hour)
+	SetBackfillStatus(BackfillStatus{Enabled: true, LastCheckAt: prevCheck,
+		DownMinutes: 9, Recovered: 3})
+	RecordBackfillFailure("fetch_failed", time.Now(), 30)
+	got := GetBackfillStatus()
+	if got.LastError != "fetch_failed" || got.LastErrorAt.IsZero() ||
+		got.Recovered != 3 || !got.LastCheckAt.Equal(prevCheck) {
+		t.Errorf("after failure status = %+v, want error recorded, counts preserved", got)
 	}
 }

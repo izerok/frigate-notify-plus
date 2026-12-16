@@ -230,7 +230,8 @@ func persistDeliveryQueueLocked() {
 		log.Warn().Err(err).Msg("Cannot create delivery queue directory")
 		return
 	}
-	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+	_ = os.Remove(tmp) // a stale tmp must not keep its old mode
+	if err := os.WriteFile(tmp, data, 0o600); err != nil {
 		log.Warn().Err(err).Msg("Cannot write delivery queue state")
 		return
 	}

@@ -57,7 +57,7 @@ try {
       });
       check(`four silence layers ${lang}`, st.rows === 4, JSON.stringify(st));
       check(`quiet-hours honesty ${lang}`,
-        lang === 'zh' ? /只拦新事件/.test(st.text) : /new events only/.test(st.text), st.text.slice(0, 200));
+        lang === 'zh' ? /拦新事件和汇总类通知/.test(st.text) : /summary-class notifications/.test(st.text), st.text.slice(0, 200));
     });
     await probe(`search aliases ${lang}`, async () => {
       const cases = lang === 'zh'
