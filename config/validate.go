@@ -703,6 +703,15 @@ func (c *Config) validateAlertGeneral() []string {
 	if msg := validateTemplate("Alert Title", c.Alerts.General.Title); msg != "" {
 		alertErrors = append(alertErrors, msg)
 	}
+	if w := c.Alerts.General.IncidentGrouping.WindowSeconds; w != nil && (*w < 30 || *w > 600) {
+		alertErrors = append(alertErrors, "alerts.general.incident_grouping.window_seconds: cross-camera grouping window must be 30-600 seconds (unset means 180)")
+	}
+	for _, label := range c.Alerts.General.IncidentGrouping.Labels {
+		if label == "" {
+			alertErrors = append(alertErrors, "alerts.general.incident_grouping.labels: labels must not be empty (unset means [person])")
+			break
+		}
+	}
 	if c.Alerts.General.MaxNotificationsPerHour < 0 {
 		alertErrors = append(alertErrors, "alerts.general.max_notifications_per_hour: hourly notification cap must be non-negative (0 = unlimited)")
 	}
@@ -751,6 +760,12 @@ func (c *Config) normalizePointerDefaults() {
 	}
 	if c.Alerts.Controls.HomekitEnabled == nil {
 		c.Alerts.Controls.HomekitEnabled = models.BoolPtr(true)
+	}
+	if c.Alerts.General.IncidentGrouping.Enabled == nil {
+		c.Alerts.General.IncidentGrouping.Enabled = models.BoolPtr(false)
+	}
+	if c.Alerts.General.IncidentGrouping.WindowSeconds == nil {
+		c.Alerts.General.IncidentGrouping.WindowSeconds = models.IntPtr(180)
 	}
 	if c.Alerts.General.SilenceRecap.Enabled == nil {
 		c.Alerts.General.SilenceRecap.Enabled = models.BoolPtr(false)

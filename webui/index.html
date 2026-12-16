@@ -2544,6 +2544,16 @@ details.menu-up>.menu-items,details.menu-up>.prof-menu-items,details.menu-up>.ro
 .threat-preview .tp-chan{font-weight:600;min-width:96px}
 .threat-preview .tp-band{color:var(--fn-text-muted)}
 .whatif-box .whatif-result{margin:8px 0 0;font-size:var(--t-body)}
+.whatif-controls{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin:4px 0 8px}
+.whatif-controls label{display:inline-flex;align-items:center;gap:6px;font-size:var(--t-body)}
+.replay-lines{margin:8px 0 0;padding:0;list-style:none;font-size:var(--t-body)}
+.replay-lines li{padding:2px 0}
+.replay-lines .replay-head{font-weight:600}
+.replay-lines .replay-warn{color:var(--fn-danger);font-weight:600}
+.replay-lines .replay-muted{color:var(--fn-text-muted);font-size:var(--t-sub)}
+#saveReplayBox{margin-top:10px}
+#saveReplayBox:empty{display:none}
+.fb-preview{margin-top:8px;font-size:var(--t-body)}
 .mute-reason{color:var(--fn-warn);font-weight:600}
 /* B5: mobile tap targets — the controls themselves reach 32px+ */
 @media (max-width:720px){
@@ -3109,6 +3119,7 @@ details.menu-up>.menu-items,details.menu-up>.prof-menu-items,details.menu-up>.ro
     <div class="modal-body">
       <p class="muted" style="margin-top:0" data-i18n="save.modalSub">保存后会立即重载配置并生效。请确认下面列出的字段。</p>
       <div id="saveDiffBox"></div>
+      <div id="saveReplayBox" aria-live="polite"></div>
       <p class="muted" style="margin:10px 0 0" data-i18n="save.keysHint">Ctrl+S 确认保存，Esc 关闭。</p>
     </div>
     <div class="modal-foot">
@@ -3339,6 +3350,8 @@ Object.assign(I18N.zh, {"cfg.silenceRecap": "静默结束补报一条", "cfg.sil
 Object.assign(I18N.en, {"cfg.silenceRecap": "Send one recap when silence ends", "cfg.silenceRecapHint": "When silence ends with alerts held back, one summary (count / highest threat / window) is sent; nothing held, nothing sent. Off by default.", "chan.fallback": "If this channel fails, reroute to", "chan.fallbackNone": "No rerouting (default)", "chan.fallbackHint": "Reroutes once to the standby channel only when this channel fails AND no other channel delivered either, so you never get buzzed twice for one event. The standby may be a disabled, standby-only profile; its channel switch being off blocks the reroute. One hop only — never back and forth.", "chan.fallbackStandby": " (standby, disabled)", "chan.fallbackNoOther": "No other channel to stand by yet — add a second channel first (it can stay disabled, purely as standby), then pick it here.", "hist.kind.silence_recap": "Silence recap", "hist.title.silenceRecap": "Silence recap", "hist.detail.silenceRecap": "{count} alert(s) held during silence, highest threat {threat}", "hist.threat.0": "Normal", "hist.threat.1": "Suspicious", "hist.threat.2": "Critical", "hist.threat.unknown": "unknown", "hist.deliveryFallback": "rerouted from {from}", "hist.reroutedTo": "rerouted to {to} ✓", "hist.reason.fallback_duplicate": "Standby already tried / already rerouted to — not sent twice", "hist.reason.fallback_missing": "Standby channel no longer exists (config changed)"});
 Object.assign(I18N.zh, {"notif.pillMuted": "全部静默到 {time}", "notif.pillMutedShort": "静默中", "notif.pillNoChannel": "未配置渠道", "notif.pillNoChannelShort": "待配置", "sentinel.ok": "现在正常", "sentinel.recoveredToday": "现在正常 · 今日失败 {n}", "dash.statChannelsOk": "{total} 个渠道 · 现在全部正常", "dash.qSilenceMutedR": "全部静默到 {time} · {reason}", "mute.reasonLabel": "原因（可选）", "mute.reasonNone": "不填原因", "mute.reasonMaintenance": "维护", "mute.reasonGuests": "家里有客人", "mute.reasonSleep": "睡觉休息", "mute.reasonOther": "其他", "mute.autoResume": "到期自动恢复", "mute.ariaReason": "静默原因（可选）", "save.clean": "已保存", "save.dirtyN": "保存并重载 · {n} 处修改", "threat.previewTitle": "打断预览：各威胁等级在你的渠道上会怎样", "threat.previewNone": "还没有已启用的渠道；配好渠道后这里会按渠道列出普通 / 可疑 / 严重分别会不会响。", "threat.previewQuiet": "静默时段 {start}–{end} 内全部压下，不分威胁等级。", "threat.priUrgent": "最高优先，会响", "threat.priHigh": "高优先，会响", "threat.priDefault": "普通优先", "threat.priLow": "低优先，不响", "threat.priMin": "最低优先，不响", "threat.gotifyPri": "优先 {n}（越大越打断）", "threat.poEmergency": "紧急：重复响直到确认", "threat.poHigh": "高优先：穿透静音", "threat.poNormal": "普通", "threat.poQuiet": "安静送达，不响", "threat.poNone": "只记账，不通知", "threat.tgSilent": "静默送达（不响）", "threat.tgAudible": "会响", "threat.barkPassive": "静默送达，不响", "threat.barkActive": "会响", "threat.barkTimeSensitive": "时效性：穿透专注模式", "threat.barkDefault": "默认，会响", "threat.sameAll": "三档一样：{level}", "threat.noMap": "不分威胁等级，三档一样", "whatif.title": "改参预演（用昨天真实账本回放）", "whatif.btn": "用昨天数据预演", "whatif.loading": "正在回放昨天…", "whatif.result": "昨天实际发出 {n} 条；按当前页面参数（冷却 {cd} 秒 · 每小时上限 {cap} · 合并 {merge}）回放约 {m} 条。", "whatif.note": "粗略预演：只回放昨天已发出的记录，被拦下的不会因放宽参数补算进来。保存前先看方向，真实效果以账本为准。", "whatif.none": "昨天没有已发送记录，没法回放。正常用一天后再来预演。", "whatif.fail": "预演失败：拿不到昨天账本。", "whatif.capNone": "不限"});
 Object.assign(I18N.en, {"notif.pillMuted": "All muted until {time}", "notif.pillMutedShort": "Muted", "notif.pillNoChannel": "No channels yet", "notif.pillNoChannelShort": "Setup", "sentinel.ok": "OK now", "sentinel.recoveredToday": "OK now · {n} failed today", "dash.statChannelsOk": "{total} channels · all healthy now", "dash.qSilenceMutedR": "All muted until {time} · {reason}", "mute.reasonLabel": "Reason (optional)", "mute.reasonNone": "No reason", "mute.reasonMaintenance": "Maintenance", "mute.reasonGuests": "Guests over", "mute.reasonSleep": "Sleeping", "mute.reasonOther": "Other", "mute.autoResume": "resumes automatically", "mute.ariaReason": "Mute reason (optional)", "save.clean": "Saved", "save.dirtyN": "Save & reload · {n} change(s)", "threat.previewTitle": "Interrupt preview: what each threat level does on your channels", "threat.previewNone": "No enabled channels yet — once configured, this lists per channel whether Normal / Suspicious / Critical will make a sound.", "threat.previewQuiet": "During quiet hours {start}–{end} everything is held back, whatever the threat level.", "threat.priUrgent": "urgent priority, sounds", "threat.priHigh": "high priority, sounds", "threat.priDefault": "default priority", "threat.priLow": "low priority, silent", "threat.priMin": "min priority, silent", "threat.gotifyPri": "priority {n} (higher interrupts more)", "threat.poEmergency": "emergency: repeats until acknowledged", "threat.poHigh": "high: bypasses silent mode", "threat.poNormal": "normal", "threat.poQuiet": "quiet delivery, no sound", "threat.poNone": "logged only, no notification", "threat.tgSilent": "silent delivery (no sound)", "threat.tgAudible": "sounds", "threat.barkPassive": "passive delivery, no sound", "threat.barkActive": "sounds", "threat.barkTimeSensitive": "time-sensitive: breaks through Focus", "threat.barkDefault": "default, sounds", "threat.sameAll": "same for all bands: {level}", "threat.noMap": "same for all threat levels", "whatif.title": "What-if preview (replay yesterday's ledger)", "whatif.btn": "Preview with yesterday's data", "whatif.loading": "Replaying yesterday…", "whatif.result": "Yesterday {n} alerts actually sent; replaying with the values on this page (cooldown {cd}s · cap {cap}/h · merge {merge}) gives about {m}.", "whatif.note": "Rough preview: only yesterday's sent entries are replayed; held-back ones are not re-added when you loosen values. Check the direction before saving; the ledger is the truth.", "whatif.none": "Nothing was sent yesterday, so there is nothing to replay yet. Use it for a day, then preview.", "whatif.fail": "Preview failed: could not load yesterday's ledger.", "whatif.capNone": "none"});
+Object.assign(I18N.zh, {"cfg.incident": "跨相机分组（同一个人走过多个相机只响一次）", "cfg.incidentHint": "同一台相机的重复仍归上面的到访合并管。默认关，关着时与以前完全一样；状态只在内存里，重启后未汇总的分组会丢。", "cfg.incidentWindow": "分组安静窗口", "cfg.incident2m": "2 分钟", "cfg.incident3m": "3 分钟", "cfg.incident5m": "5 分钟", "cfg.incidentLabels": "参与分组的标签（逗号分隔）", "cfg.incidentLabelsHint": "默认只有 person。车在两台相机上可能是两辆车，所以默认不合并 car；需要时自己加上。", "cfg.incidentSentence": "开启后：{labels} 在 {win} 分钟安静窗口内走过新相机只合并、不再响，之后补一条汇总。", "whatif.title": "改参预演（用真实账本回放）", "whatif.btn": "按当前页面参数预演", "whatif.loading": "正在回放账本…", "whatif.note": "后端用真实判定回放账本（冷却/到访合并/小时上限/跨相机分组/路由/渠道过滤都算），只读：不保存、不发送。算不出的条目会进「未知」并写明原因，不会假装算过。", "whatif.none": "这段时间账本里没有可回放的记录。正常用一阵子后再来预演。", "whatif.fail": "预演没跑成：拿不到预演结果。保存不受影响。", "whatif.days": "回放天数", "whatif.simIncident": "模拟开启跨相机分组（只预演，不保存）", "whatif.headline": "过去 {days} 天账本 {sample} 条：按这套参数会响 {send} 条，另有汇总 {summaries} 条。", "whatif.newlySuppressed": "比实际少响 {n} 条", "whatif.newlyReleased": "比实际多响 {n} 条（以前被拦下的会放行）", "whatif.incidentLine": "跨相机分组会合并 {folded} 条重复，补 {summaries} 条汇总。", "whatif.useful": "注意：标过「有用」的有 {n} 条会被拦下。", "whatif.falseAlarm": "标过「误报」的有 {n} 条会被拦下。", "whatif.unknown": "未知 {n} 条（算不出，不计入上面的数字）", "whatif.unknownWhy.score_or_sublabel_filter": "渠道按分数/子标签过滤，账本没存分数和子标签", "whatif.unknownWhy.upstream_filter": "在发送判定之前就被标签/区域/静默等过滤拦下，账本信息不够重判", "whatif.unknownWhy.threat_unknown": "路由规则带威胁等级门槛，但这条当时威胁未知", "whatif.unknownWhy.missing_label_or_camera": "账本条目缺相机或标签", "whatif.coverage": "实际覆盖 {from} 至 {to}（约 {hours} 小时）", "whatif.truncated": "账本已达保留上限，更早的记录可能已被截断，覆盖窗以实际为准。", "whatif.unreliable": "样本太少（少于 20 条或覆盖不足 1 天），下面的数字只能参考方向，不能当准数。", "whatif.assumptions": "假设：开关都开着、没有静默（账本没存开关/静默的历史状态）。", "whatif.highestThreat": "被新拦下的最高威胁：{level}", "save.replayLoading": "正在预演这套参数对过去 7 天账本的影响…", "save.replayFail": "预演没跑成（不影响保存）。", "fb.previewBtn": "预演批准效果", "fb.previewLoading": "正在预演…", "fb.previewFail": "预演没跑成（不影响批准）。", "fb.approvePreview": "批准前预演：", "hist.reason.incident_merged": "跨相机分组已合并", "hist.gate.incident_group": "跨相机分组", "hist.fixIncident": "去调跨相机分组", "hist.detail.incidentSummary": "{chain} · 共触发 {total} 次，跨相机重复已合并", "hist.title.incidentSummary": "{label} 先后出现在 {chain}", "search.incidentLabel": "多相机重复提醒只响一次（跨相机分组）", "search.incidentSub": "通知策略 · 通用提醒", "search.replayLabel": "改参数前先预演（会不会漏报）", "search.replaySub": "通知策略 · 通用提醒"});
+Object.assign(I18N.en, {"cfg.incident": "Cross-camera grouping (one person, several cameras, one ring)", "cfg.incidentHint": "Same-camera repeats stay with visit merge above. Off by default, and off is exactly the old behaviour; state is in memory, so a restart drops an open group without its summary.", "cfg.incidentWindow": "Grouping quiet window", "cfg.incident2m": "2 min", "cfg.incident3m": "3 min", "cfg.incident5m": "5 min", "cfg.incidentLabels": "Labels that group across cameras (comma separated)", "cfg.incidentLabelsHint": "Person only by default. A car on two cameras may be two cars, so car does not fold unless you add it.", "cfg.incidentSentence": "When on: {labels} crossing to a new camera within a {win}-minute quiet window folds instead of ringing, with one summary after.", "whatif.title": "What-if preview (replay the real ledger)", "whatif.btn": "Preview with the values on this page", "whatif.loading": "Replaying the ledger…", "whatif.note": "The backend replays the ledger through the real decision gates (cooldown, visit merge, hourly cap, cross-camera grouping, routing, channel filters). Read-only: nothing is saved or sent. Entries that cannot be judged land in Unknown with the reason, never silently counted.", "whatif.none": "No replayable ledger entries in this window yet. Use it for a while, then preview.", "whatif.fail": "Preview did not run: no result came back. Saving is unaffected.", "whatif.days": "Replay window", "whatif.simIncident": "Simulate cross-camera grouping on (preview only, not saved)", "whatif.headline": "Last {days} days, {sample} ledger entries: these settings would ring {send} time(s), plus {summaries} summary message(s).", "whatif.newlySuppressed": "{n} fewer ring(s) than actually happened", "whatif.newlyReleased": "{n} more ring(s) than actually happened (previously held back, now released)", "whatif.incidentLine": "Cross-camera grouping would fold {folded} repeat(s) into {summaries} summary message(s).", "whatif.useful": "Careful: {n} alert(s) you marked useful would be held back.", "whatif.falseAlarm": "{n} alert(s) you marked false alarm would be held back.", "whatif.unknown": "Unknown: {n} entr(ies) cannot be judged and are not in the numbers above", "whatif.unknownWhy.score_or_sublabel_filter": "a channel filters by score/sub-label, which the ledger does not store", "whatif.unknownWhy.upstream_filter": "held back before the send decision (label/zone/quiet filters); the ledger lacks enough to re-judge", "whatif.unknownWhy.threat_unknown": "a routing rule has a threat bound, but this entry's threat was never known", "whatif.unknownWhy.missing_label_or_camera": "the ledger entry has no camera or label", "whatif.coverage": "Actual coverage {from} to {to} (about {hours} hours)", "whatif.truncated": "The ledger is at its retention cap; older entries may have been trimmed, so coverage is as shown.", "whatif.unreliable": "Too little data (under 20 entries or under a day of coverage): treat the numbers as direction only, not exact counts.", "whatif.assumptions": "Assumes switches were on and nothing was muted (the ledger does not store switch/mute history).", "whatif.highestThreat": "Highest threat among newly held back: {level}", "save.replayLoading": "Previewing these settings against the last 7 days of ledger…", "save.replayFail": "Preview did not run (saving is unaffected).", "fb.previewBtn": "Preview approval effect", "fb.previewLoading": "Previewing…", "fb.previewFail": "Preview did not run (approving is unaffected).", "fb.approvePreview": "Before you approve: ", "hist.reason.incident_merged": "Folded into cross-camera group", "hist.gate.incident_group": "Cross-camera grouping", "hist.fixIncident": "Adjust cross-camera grouping", "hist.detail.incidentSummary": "{chain} · {total} triggers, cross-camera repeats folded", "hist.title.incidentSummary": "{label} seen on {chain}", "search.incidentLabel": "Same person on several cameras rings once (cross-camera grouping)", "search.incidentSub": "Notification policy · General alerts", "search.replayLabel": "Preview before changing settings (will it miss alerts?)", "search.replaySub": "Notification policy · General alerts"});
 function t(k){ const d = I18N[LANG]; if(d && d[k] !== undefined) return d[k]; const z = I18N.zh; return (z && z[k] !== undefined) ? z[k] : k; }
 function secLabel(s){ return (s && s.labelKey) ? t(s.labelKey) : t('nav.config'); }
 function applyStaticI18n(){
@@ -3867,6 +3880,8 @@ const ENUM_LABELS_EN = {
 const TPL_LABELS_EN = {plaintext:'Plain text', markdown:'Markdown', html:'HTML'};
 function tplLabel(k){ return LANG==='en' ? (TPL_LABELS_EN[k] || k) : (TPL_LABELS[k] || k); }
 
+Object.assign(FIELD_LABELS,{incident_grouping:'跨相机分组',window_seconds:'分组安静窗口（秒）'});
+Object.assign(FIELD_LABELS_EN,{incident_grouping:'Cross-camera grouping',window_seconds:'Grouping quiet window (seconds)'});
 function fieldLabel(leaf){ const m = LANG==='en' ? FIELD_LABELS_EN : FIELD_LABELS; return m[leaf] || FIELD_LABELS[leaf] || leaf; }
 
 function toggleHelp(btn){
@@ -5228,7 +5243,13 @@ const SEARCH_ALIASES = {
   '现在别发':'静默 mute','no notification':'账本 历史 ledger','not receiving':'账本 历史 ledger',
   'missed notification':'账本 历史 ledger','why no alerts':'账本 历史 ledger',
   'too many notifications':'冷却 cooldown','flooding':'冷却 cooldown','repeat alerts':'冷却 cooldown',
-  'quiet at night':'静默 安静 quiet','ask notifications':'账本 历史 ledger ask'
+  'quiet at night':'静默 安静 quiet','ask notifications':'账本 历史 ledger ask',
+  '多相机':'跨相机 分组 incident grouping','同一个人':'跨相机 分组 incident','走来走去':'跨相机 分组 incident',
+  '跨相机':'分组 incident grouping','重复提醒':'跨相机 分组 冷却 incident cooldown',
+  '预演':'回放 预演 replay preview whatif','改了会怎样':'预演 回放 replay preview',
+  '会不会漏报':'预演 回放 replay preview','模拟':'预演 回放 replay preview',
+  'cross camera':'跨相机 分组 incident grouping','same person':'跨相机 分组 incident',
+  'preview changes':'预演 回放 replay preview','what if':'预演 回放 replay preview'
 };
 // Keywords are bilingual on purpose: the zh UI must answer English
 // queries and the en UI must answer Chinese ones.
@@ -5250,7 +5271,7 @@ const SEARCH_KEYWORDS = {
   quiet:'安静与过滤 静默 安静 过滤 免打扰 勿扰 夜间 quiet mute silence do not disturb dnd night filter',
   providers:'通知渠道 渠道 推送 添加渠道 微信 邮件 短信 声音 测试 密钥 token 推送 channel channels secret add test wechat email sms sound telegram discord gotify matrix mattermost ntfy pushover signal smtp webhook apprise bark',
   routing:'路由规则 路由 规则 升级 转发 黑名单 白名单 区域 标签 只报人 只看人 车牌 音频 声音事件 routing rules escalation forward blacklist whitelist zone label person plate audio',
-  general:'通用提醒 提醒规则 冷却 标题 上限 频率 间隔 合并 去重 代理 动作 按钮 按钮没反应 回调 确认 稍后 general cooldown title limit frequency interval merge dedupe proxy hourly actions button callback ack snooze'
+  general:'通用提醒 提醒规则 冷却 标题 上限 频率 间隔 合并 去重 跨相机 分组 预演 回放 代理 动作 按钮 按钮没反应 回调 确认 稍后 general cooldown title limit frequency interval merge dedupe incident grouping cross camera replay preview proxy hourly actions button callback ack snooze'
 };
 const SEARCH_LEAF_KW = {
   'app:mode':'提醒模式 模式 mode','app:port':'网页端口 端口 port',
@@ -5332,6 +5353,14 @@ const SEARCH_PINYIN = {
 // neighbours (静默 -> 定时静默, not the policy section; 升级 ->
 // 版本与指标, not GenAI escalation, unless they said GenAI 升级).
 const SEARCH_INTENT = [
+  // R19 discovery: cross-camera grouping + replay preview symptom
+  // words pin before generic neighbours (漏报 would land on backfill,
+  // 重复 on cooldown, 模拟 nowhere).
+  ['会不会漏报','symptom:replay'],['改了会怎样','symptom:replay'],['预演','symptom:replay'],
+  ['模拟开启','symptom:replay'],['preview changes','symptom:replay'],['what if','symptom:replay'],
+  ['多相机','symptom:incident'],['同一个人','symptom:incident'],['走来走去','symptom:incident'],
+  ['跨相机','symptom:incident'],['重复提醒','symptom:incident'],
+  ['cross camera','symptom:incident'],['same person','symptom:incident'],
   // R18 C2 symptom words that used to be zero-hit (audit C probe
   // battery): specific phrases pin before generic neighbours below.
   ['没图','capability'],['看不到图','capability'],['图片不显示','capability'],
@@ -5445,6 +5474,14 @@ function searchIndex(){
     "if(cfgGo('general')!==false){showPage('config');setTimeout(()=>tocGo('f_alerts_general_cooldown'),80)}",
     '刷屏 重复通知 通知太多 一直响 冷却 flooding too many notifications repeat cooldown',
     'leaf:general:cooldown', 2);
+  add('symptom:incident', t('search.incidentLabel'), t('search.incidentSub'),
+    "if(cfgGo('general')!==false){showPage('config');setTimeout(()=>tocGo('f_alerts_general_incident_grouping'),80)}",
+    '多相机 同一个人 走来走去 跨相机 重复提醒 分组 合并 cross camera same person grouping incident fold repeats',
+    'leaf:general:incident', 2);
+  add('symptom:replay', t('search.replayLabel'), t('search.replaySub'),
+    "if(cfgGo('general')!==false){showPage('config');setTimeout(()=>tocGo('whatIfBox'),80)}",
+    '预演 改了会怎样 会不会漏报 模拟 回放 预览 preview replay what if simulate changes',
+    'leaf:general:replay', 2);
   add('symptom:night', t('search.nightLabel'), t('search.nightSub'),
     "if(cfgGo('quiet')!==false) showPage('config')",
     '晚上别发 夜间别发 每晚 静默时段 免打扰 quiet at night quiet hours dnd',
@@ -5962,6 +5999,7 @@ function histDetailTextInner(h){
     case 'mqtt_backfill': return t('hist.detail.mqttBackfill').replace('{down}', a.down_minutes||'0').replace('{recovered}', a.recovered||'0').replace('{skipped}', a.skipped||'0').replace('{expired}', a.expired||'0') + ((a.overflow && a.overflow!=='0') ? ' ' + t('bf.statusOverflow').replace('{n}', a.overflow) : '');
     case 'mqtt_backfill_overflow': return join([prov, t('hist.detail.mqttBackfillOverflow').replace('{n}', a.count||'0'), a.drop_reason ? reasonLabel(a.drop_reason) : '']);
     case 'visit_summary': return join([prov, t('hist.detail.visitSummary').replace('{minutes}', a.minutes||'').replace('{total}', a.total||'')]);
+    case 'incident_summary': return join([prov, t('hist.detail.incidentSummary').replace('{chain}', a.chain || (a.cameras||'').split(',').join(' → ')).replace('{total}', a.total||'')]);
     case 'providers': return prov;
     case 'genai_held': return join([prov, t('hist.detail.genaiHeld')]);
     case 'genai_released': return join([prov, t('hist.detail.genaiReleased')]);
@@ -6064,6 +6102,7 @@ function histTitleText(h){
     case 'mqtt_backfill_title': return t('hist.title.mqttBackfill');
     case 'mqtt_backfill_overflow_title': return t('hist.title.mqttBackfillOverflow');
     case 'visit_summary_title': return t('hist.title.visitSummary').replace('{camera}', a.camera||'').replace('{label}', a.label||'');
+    case 'incident_summary_title': return t('hist.title.incidentSummary').replace('{label}', a.label||'').replace('{chain}', a.chain || (a.cameras||'').split(',').join(' → '));
     case 'system_down_title': return systemLabelText(a, false).replace(/^[^·]*· /, '');
     case 'system_recovered_title': return systemLabelText(a, true).replace(/^[^·]*· /, '');
     case 'signal': { const txt = signalTitleText(a); if(txt) return txt; break; }
@@ -7847,12 +7886,13 @@ async function loadFeedbackPage(){
         + (summary ? '<p>' + esc(summary) + '</p>' : '')
         + '<div class="fb-actions">';
       if(p.patch){
-        out += '<button type="button" class="btn primary" onclick="approveProposal(\'' + esc(p.id) + '\', this)">' + esc(t('fb.approveBtn')) + '</button>';
+        out += '<button type="button" class="btn primary" onclick="approveProposal(\'' + esc(p.id) + '\', this)">' + esc(t('fb.approveBtn')) + '</button>'
+          + '<button type="button" class="btn" data-proposal-preview="' + esc(p.id) + '" onclick="previewProposal(\'' + esc(p.id) + '\', this)">' + esc(t('fb.previewBtn')) + '</button>';
       }else{
         out += '<span class="muted" style="font-size:var(--t-cap)">' + esc(t('fb.reportOnly')) + '</span>';
       }
       out += '<button type="button" class="btn" onclick="dismissProposal(\'' + esc(p.id) + '\', this)">' + esc(t('fb.dismissBtn')) + '</button>'
-        + '</div></div>';
+        + '</div><div class="fb-preview" data-proposal-preview-box="' + esc(p.id) + '" aria-live="polite"></div></div>';
     }
     box.innerHTML = out;
     box.removeAttribute('aria-busy');
@@ -7862,12 +7902,38 @@ async function loadFeedbackPage(){
   }
 }
 let feedbackProposalsCache = {};
+async function fetchProposalPreview(id){
+  const res = await api('/api/v1/feedback/proposals/' + encodeURIComponent(id) + '/preview',
+    {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({days:7})});
+  return res.preview;
+}
+async function previewProposal(id, btn){
+  const box = document.querySelector('[data-proposal-preview-box="' + id + '"]');
+  if(box) box.textContent = t('fb.previewLoading');
+  if(btn) btn.disabled = true;
+  try{
+    const pv = await fetchProposalPreview(id);
+    if(box) box.innerHTML = replayHtml(pv);
+  }catch(e){
+    if(box) box.textContent = t('fb.previewFail');
+  }finally{
+    if(btn) btn.disabled = false;
+  }
+}
 async function approveProposal(id, btn){
-  // Summary comes from the already-rendered card data — no pre-GET
-  // delay before the confirm appears.
   const p = feedbackProposalsCache[id];
   const summary = p ? (LANG === 'en' ? p.patch_summary_en : p.patch_summary_zh) : '';
-  if(!await confirmDialog(t('fb.approveConfirm').replace('{summary}', summary || id))) return;
+  // Preview before approving: replay the last 7 days through the
+  // patched config and put the consequence in the confirm itself.
+  // A preview failure never blocks approval; it just says so.
+  let previewText = '';
+  try{
+    const pv = await fetchProposalPreview(id);
+    previewText = '\n\n' + t('fb.approvePreview') + replayPlainText(pv);
+  }catch(e){
+    previewText = '\n\n' + t('fb.previewFail');
+  }
+  if(!await confirmDialog(t('fb.approveConfirm').replace('{summary}', summary || id) + previewText)) return;
   await withBusy('proposal:' + id, btn, async ()=>{
     try{
       const out = await api('/api/v1/feedback/proposals/' + encodeURIComponent(id) + '/approve', {method:'POST'});
@@ -8357,6 +8423,8 @@ function histFixHtml(h){
     + (field ? "setTimeout(()=>tocGo('"+field+"'),80)" : '') + "}";
   if(rc==='visit_merged')
     return btn(t('hist.fixVisit'), cfgGoTo('general','f_alerts_general_visit_merge'));
+  if(rc==='incident_merged')
+    return btn(t('hist.fixIncident'), cfgGoTo('general','f_alerts_general_incident_grouping_enabled'));
   if(rc==='cooldown' || rc==='signal_cooldown')
     return btn(t('hist.fixCooldown'), cfgGoTo('general','f_alerts_general_cooldown'));
   if(rc==='hourly_cap')
@@ -9082,10 +9150,114 @@ function refreshThreatPreview(){
 }
 // R13 B4: what-if replay — yesterday's sent ledger entries re-run
 // through the cooldown/cap/visit-merge values currently on the page.
+// Cross-camera incident grouping (off by default): toggle + quiet
+// window presets + label list, with a plain sentence of what turning
+// it on does. Values ride the normal dirty/save flow via data-path;
+// untouched defaults prune away in collectConfig (DEFAULT_FILL), so
+// an existing config grows no new keys until the user opts in.
+function incidentGroupingHtml(gen){
+  const ig = gen.incident_grouping || {};
+  const win = Number(ig.window_seconds) || 180;
+  const labels = (Array.isArray(ig.labels) && ig.labels.length) ? ig.labels.join(', ') : 'person';
+  const opts = [[120,'cfg.incident2m'],[180,'cfg.incident3m'],[300,'cfg.incident5m']];
+  return '<div class="field" id="f_alerts_general_incident_grouping" style="grid-column:1/-1">'
+    + '<label for="f_alerts_general_incident_grouping_enabled"><input id="f_alerts_general_incident_grouping_enabled" data-path="alerts.general.incident_grouping.enabled" type="checkbox"'
+    + (ig.enabled ? ' checked' : '') + '> ' + esc(t('cfg.incident')) + '</label>'
+    + '<div class="muted mono field-path" title="alerts.general.incident_grouping.enabled">alerts.general.<wbr>incident_grouping.<wbr>enabled</div>'
+    + '<div class="cooldown-presets" role="group" aria-label="' + esc(t('cfg.incidentWindow')) + '">'
+    + '<span class="muted">' + esc(t('cfg.incidentWindow')) + '</span>'
+    + opts.map(o=>'<button type="button" class="chip" data-incident-window="' + o[0] + '" aria-pressed="'
+      + (win === o[0]) + '" onclick="setIncidentWindow(' + o[0] + ',this)">'
+      + esc(t(o[1])) + '</button>').join('') + '</div>'
+    + '<input type="hidden" data-path="alerts.general.incident_grouping.window_seconds" value="' + win + '">'
+    + '<div class="muted field-help" id="incidentSentence">'
+    + esc(t('cfg.incidentSentence').replace('{labels}', labels).replace('{win}', Math.round(win/60))) + '</div>'
+    + '<div class="muted field-help">' + esc(t('cfg.incidentHint')) + '</div></div>'
+    + '<div class="field"><label for="f_alerts_general_incident_grouping_labels">' + esc(t('cfg.incidentLabels')) + '</label>'
+    + '<div class="muted mono field-path" title="alerts.general.incident_grouping.labels">alerts.general.<wbr>incident_grouping.<wbr>labels</div>'
+    + '<input id="f_alerts_general_incident_grouping_labels" data-path="alerts.general.incident_grouping.labels" type="text" value="' + esc(labels) + '" oninput="refreshIncidentSentence()">'
+    + '<div class="muted field-help">' + esc(t('cfg.incidentLabelsHint')) + '</div></div>';
+}
+function setIncidentWindow(sec, btn){
+  const inp = document.querySelector('[data-path="alerts.general.incident_grouping.window_seconds"]');
+  if(!inp) return;
+  inp.value = sec;
+  inp.dispatchEvent(new Event('input', {bubbles:true}));
+  inp.dispatchEvent(new Event('change', {bubbles:true}));
+  document.querySelectorAll('[data-incident-window]').forEach(b=>
+    b.setAttribute('aria-pressed', String(Number(b.dataset.incidentWindow) === sec)));
+  refreshIncidentSentence();
+}
+function refreshIncidentSentence(){
+  const el = document.getElementById('incidentSentence');
+  if(!el) return;
+  const winInp = document.querySelector('[data-path="alerts.general.incident_grouping.window_seconds"]');
+  const labInp = document.querySelector('[data-path="alerts.general.incident_grouping.labels"]');
+  const win = winInp ? (Number(winInp.value) || 180) : 180;
+  el.textContent = t('cfg.incidentSentence')
+    .replace('{labels}', (labInp && labInp.value.trim()) || 'person')
+    .replace('{win}', Math.round(win/60));
+}
+// Rule replay preview: the backend replays the retained ledger
+// through the values on this page (real decision gates, read-only).
+// One renderer serves the what-if box, the save modal and the
+// feedback-proposal preview, so the three can never tell different
+// stories about the same numbers.
+function replayLines(pv){
+  if(!pv || !pv.sample) return [{cls:'', text:t('whatif.none')}];
+  const lines = [];
+  const summaries = (pv.visit_summaries||0) + (pv.incident_summaries||0);
+  lines.push({cls:'replay-head', text:t('whatif.headline')
+    .replace('{days}', pv.days).replace('{sample}', pv.sample)
+    .replace('{send}', pv.would_send||0).replace('{summaries}', summaries)});
+  if(!pv.reliable) lines.push({cls:'replay-warn', text:t('whatif.unreliable')});
+  if(pv.newly_suppressed) lines.push({cls:'', text:t('whatif.newlySuppressed').replace('{n}', pv.newly_suppressed)
+    + (pv.suppressed_by ? ' (' + Object.keys(pv.suppressed_by).map(k=>reasonLabel(k) + ' ' + pv.suppressed_by[k]).join(' · ') + ')' : '')});
+  if(pv.newly_released) lines.push({cls:'', text:t('whatif.newlyReleased').replace('{n}', pv.newly_released)});
+  if(pv.incident_folded) lines.push({cls:'', text:t('whatif.incidentLine')
+    .replace('{folded}', pv.incident_folded).replace('{summaries}', pv.incident_summaries||0)});
+  if(pv.useful_suppressed) lines.push({cls:'replay-warn', text:t('whatif.useful').replace('{n}', pv.useful_suppressed)});
+  if(pv.false_alarm_suppressed) lines.push({cls:'', text:t('whatif.falseAlarm').replace('{n}', pv.false_alarm_suppressed)});
+  if(pv.highest_threat_suppressed >= 0) lines.push({cls:'', text:t('whatif.highestThreat')
+    .replace('{level}', t('hist.threat.' + pv.highest_threat_suppressed))});
+  if(pv.unknown){
+    const why = Object.keys(pv.unknown_by || {}).map(k=>{
+      const label = t('whatif.unknownWhy.' + k);
+      return (label === 'whatif.unknownWhy.' + k ? k : label) + ' ' + pv.unknown_by[k];
+    }).join('；');
+    lines.push({cls:'replay-muted', text:t('whatif.unknown').replace('{n}', pv.unknown) + (why ? '（' + why + '）' : '')});
+  }
+  if(pv.coverage_from && pv.coverage_to){
+    const fmt = iso => { const d = new Date(iso); return isNaN(d) ? iso
+      : d.toLocaleString(LANG==='en' ? 'en-GB' : 'zh-CN', {month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', hour12:false}); };
+    lines.push({cls:'replay-muted', text:t('whatif.coverage')
+      .replace('{from}', fmt(pv.coverage_from)).replace('{to}', fmt(pv.coverage_to))
+      .replace('{hours}', Math.round(pv.coverage_hours || 0))});
+  }
+  if(pv.truncated) lines.push({cls:'replay-muted', text:t('whatif.truncated')});
+  lines.push({cls:'replay-muted', text:t('whatif.assumptions')});
+  return lines;
+}
+function replayHtml(pv){
+  return '<ul class="replay-lines">' + replayLines(pv).map(l=>
+    '<li class="' + l.cls + '">' + esc(l.text) + '</li>').join('') + '</ul>';
+}
+function replayPlainText(pv){
+  return replayLines(pv).map(l=>l.text).join('\n');
+}
+async function fetchReplayPreview(cfgObj, days){
+  const res = await api('/api/v1/config/replay-preview', {method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({config: cfgObj, days: days || 7})});
+  return res.preview;
+}
 function whatIfHtml(){
   return '<div class="whatif-box" id="whatIfBox"><h3>' + esc(t('whatif.title')) + '</h3>'
+    + '<div class="whatif-controls"><label>' + esc(t('whatif.days'))
+    + ' <select id="whatIfDays"><option value="1">1</option><option value="7" selected>7</option><option value="14">14</option></select></label>'
+    + '<label><input type="checkbox" id="whatIfSimIncident"> ' + esc(t('whatif.simIncident')) + '</label></div>'
     + '<button type="button" class="btn" id="whatIfBtn" onclick="runWhatIf(this)">' + esc(t('whatif.btn')) + '</button>'
-    + '<p class="whatif-result" id="whatIfResult" aria-live="polite"></p>'
+    + '<div class="whatif-result" id="whatIfResult" aria-live="polite"></div>'
     + '<p class="muted" style="margin:4px 0 0">' + esc(t('whatif.note')) + '</p></div>';
 }
 async function runWhatIf(btn){
@@ -9094,45 +9266,18 @@ async function runWhatIf(btn){
   out.textContent = t('whatif.loading');
   if(btn) btn.disabled = true;
   try{
-    const res = await api('/api/v1/history?limit=500');
-    const now = new Date();
-    const y0 = new Date(now.getFullYear(), now.getMonth(), now.getDate()-1).getTime();
-    const y1 = y0 + 86400e3;
-    const sent = (res.history || [])
-      .filter(h=>{ const ms = new Date(h.time).getTime();
-        return ms>=y0 && ms<y1 && (histDecisionOf(h)==='sent' || histDecisionOf(h)==='partial'); })
-      .sort((a,b)=>new Date(a.time)-new Date(b.time));
-    if(!sent.length){ out.textContent = t('whatif.none'); return; }
-    const num = path => { const el = document.querySelector('[data-path="' + path + '"]');
-      return el ? (parseInt(el.value, 10) || 0) : 0; };
-    const cd = num('alerts.general.cooldown') * 1000;
-    const cap = num('alerts.general.max_notifications_per_hour');
-    const mergeEl = document.querySelector('[data-path="alerts.general.visit_merge"]');
-    // Effective level mirrors visitMergeHtml: unset + cooldown = legacy
-    // (merging off), unset + no cooldown = default balanced.
-    const merge = (mergeEl && mergeEl.value) ? mergeEl.value : (cd ? 'off' : 'balanced');
-    const mergeWin = {quiet:600e3, balanced:300e3, sensitive:120e3}[merge] || 0;
-    let m = 0, lastSent = -Infinity;
-    const hourCount = {}, visitLast = {}, mergedVisits = new Set();
-    sent.forEach(h=>{
-      const ms = new Date(h.time).getTime();
-      const vkey = (h.camera||'') + '|' + ((h.labels||[])[0] || '');
-      if(mergeWin && visitLast[vkey] !== undefined && ms - visitLast[vkey] < mergeWin){
-        visitLast[vkey] = ms; mergedVisits.add(vkey); return;
-      }
-      if(cd && ms - lastSent < cd) return;
-      const hour = Math.floor(ms/3600e3);
-      if(cap && (hourCount[hour]||0) >= cap) return;
-      hourCount[hour] = (hourCount[hour]||0) + 1;
-      lastSent = ms; visitLast[vkey] = ms; m++;
-    });
-    m += mergedVisits.size; // one visit summary per merged visit
-    const mergeLabel = merge ? t({quiet:'cfg.visitQuiet',balanced:'cfg.visitBalanced',sensitive:'cfg.visitSensitive',off:'cfg.visitOff'}[merge] || 'cfg.visitOff')
-      : t('cfg.visitBalanced');
-    out.textContent = t('whatif.result')
-      .replace('{n}', sent.length).replace('{m}', m)
-      .replace('{cd}', cd/1000).replace('{cap}', cap || t('whatif.capNone'))
-      .replace('{merge}', mergeLabel);
+    const next = collectConfig();
+    if(!next) throw new Error('config not loaded');
+    const sim = document.getElementById('whatIfSimIncident');
+    if(sim && sim.checked){
+      next.alerts = next.alerts || {};
+      next.alerts.general = next.alerts.general || {};
+      next.alerts.general.incident_grouping = Object.assign({},
+        next.alerts.general.incident_grouping || {}, {enabled:true});
+    }
+    const daysEl = document.getElementById('whatIfDays');
+    const pv = await fetchReplayPreview(next, daysEl ? Number(daysEl.value) : 7);
+    out.innerHTML = replayHtml(pv);
   }catch(e){
     out.textContent = t('whatif.fail');
   }finally{
@@ -9217,6 +9362,7 @@ function renderConfig(){
     + '</div>';
   html += '<div class="cfg-section" data-cfgsec="general">' + sectionHtml(t('cfg.generalTitle'), '<div class="grid">'
     + visitMergeHtml(gen)
+    + incidentGroupingHtml(gen)
     + fieldHtml('alerts.general.cooldown',t('cfg.cooldown'), gen.cooldown, 'number')
     + cooldownPresetsHtml(gen.cooldown)
     + fieldHtml('alerts.general.max_notifications_per_hour',t('cfg.hourlyCap'), gen.max_notifications_per_hour, 'number')
@@ -10514,6 +10660,8 @@ function coerceInput(inp, raw, orig){
   if(inp.type==='checkbox') return !!inp.checked;
   if(inp.dataset.secret && raw===MASK) return {keep: true};
   if(inp.dataset.path==='alerts.general.proxy.no_proxy') return raw.split(',').map(s=>s.trim()).filter(Boolean);
+  if(inp.dataset.path==='alerts.general.incident_grouping.labels') return raw.split(',').map(s=>s.trim()).filter(Boolean);
+  if(inp.dataset.path==='alerts.general.incident_grouping.window_seconds') return Number(raw) || 180;
   if(raw==='') {
     if(typeof orig === 'number') return 0;
     if(typeof orig === 'boolean') return false;
@@ -10561,6 +10709,9 @@ const DEFAULT_FILL = {
   'alerts.general.update_check_enabled': true,
   'alerts.general.metrics_enabled': false,
   'alerts.general.silence_recap.enabled': false,
+  'alerts.general.incident_grouping.enabled': false,
+  'alerts.general.incident_grouping.window_seconds': 180,
+  'alerts.general.incident_grouping.labels': ['person'],
   'alerts.feedback.enabled': true,
   'alerts.feedback.min_samples': 5,
   'alerts.feedback.window_days': 14,
@@ -11052,7 +11203,7 @@ async function saveConfig(){
   const lowRisk = diff.length === 1 && !d0.added && !d0.removed &&
     !isPlainObj(d0.new) && !Array.isArray(d0.new) &&
     !SECRET_HINT.test(d0.path) && !isProxyPath(d0.path) &&
-    !/(^|\.)enabled$/.test(d0.path);
+    !/(^|\.)enabled$/.test(d0.path) && !diff.some(d=>replayablePath(d.path));
   if(lowRisk && !pendingTestAfterSave){
     pendingSave = next;
     await confirmSave(JSON.parse(JSON.stringify(cfgOrig)));
@@ -11061,6 +11212,32 @@ async function saveConfig(){
   pendingSave = next;
   renderSaveDiff(diff);
   openModal('saveModal'); // focus lands on 取消 (safe default)
+  fillSaveReplay(diff, next);
+}
+// Paths whose change the replay preview can judge. A save touching
+// any of them gets the preview line in the confirm modal; the fetch
+// is async and failure only leaves a small note — it never blocks
+// or delays saving.
+function replayablePath(path){
+  return /^alerts\.general\.(cooldown|camera_cooldown|max_notifications_per_hour|visit_merge|incident_grouping)(\.|$)/.test(path)
+    || /^alerts\.routing(\.|$)/.test(path)
+    || /^alerts\.[a-z0-9_]+\.\d+\.(enabled|filters)(\.|$)/.test(path);
+}
+async function fillSaveReplay(diff, next){
+  const box = document.getElementById('saveReplayBox');
+  if(!box) return;
+  box.innerHTML = '';
+  if(!diff.some(d=>replayablePath(d.path))) return;
+  box.innerHTML = '<p class="muted" style="margin:0">' + esc(t('save.replayLoading')) + '</p>';
+  try{
+    const pv = await fetchReplayPreview(next, 7);
+    // The modal may have closed (or a newer save opened) meanwhile.
+    if(pendingSave !== next) return;
+    box.innerHTML = replayHtml(pv);
+  }catch(e){
+    if(pendingSave !== next) return;
+    box.innerHTML = '<p class="muted" style="margin:0">' + esc(t('save.replayFail')) + '</p>';
+  }
 }
 async function confirmSave(undoPrev){
   // v0.1.8 (S7): closeSaveModal() clears afterSaveNav, so capture the
