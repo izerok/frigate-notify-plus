@@ -520,7 +520,12 @@ func sendAlert(events []models.Event, opts sendOptions) {
 	// recording, preserving their ordering against the main entry.
 	finish := func() {
 		if len(senders) > 0 {
-			results := deliverWithFallback(senders, event, snap, !opts.isTest && !isGenAIUpdate)
+			results := deliverAndQueue(senders, event, snap, queueContext{
+				kind:          queueKindAlert,
+				eligible:      !opts.isTest && !isGenAIUpdate && !opts.isEscalation && !opts.isTrigger && !opts.isReremind && !opts.heldOnly,
+				allowFallback: !opts.isTest && !isGenAIUpdate,
+				parentID:      entry.ID,
+			})
 			all := append(results, skipped...)
 			entry.Gates = append(append([]GateOutcome{}, gates...),
 				GateOutcome{Gate: "delivery", Outcome: deliveryGateOutcome(results), Detail: deliveryDetail(results)})

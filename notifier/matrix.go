@@ -39,7 +39,7 @@ func SendMatrix(event models.Event, snapshot io.Reader, provider notifMeta) Deli
 			Err(err).
 			Int("provider_id", provider.index).
 			Msg("Unable to send alert")
-		return deliveryFailure(err.Error())
+		return deliveryFailureErr(err)
 	}
 
 	// Route the client's requests through the profile's proxy (if any)
@@ -64,7 +64,7 @@ func SendMatrix(event models.Event, snapshot io.Reader, provider notifMeta) Deli
 			Err(err).
 			Int("provider_id", provider.index).
 			Msg("Unable to send alert")
-		return deliveryFailure(err.Error())
+		return deliveryFailureErr(err)
 	}
 	ch.LoginAs = &mautrix.ReqLogin{
 		Type:       mautrix.AuthTypePassword,
@@ -83,7 +83,7 @@ func SendMatrix(event models.Event, snapshot io.Reader, provider notifMeta) Deli
 			Int("provider_id", provider.index).
 			Err(err).
 			Msg("Unable to send alert")
-		return deliveryFailure(err.Error())
+		return deliveryFailureErr(err)
 	}
 
 	// Send snapshot image if available
@@ -104,7 +104,7 @@ func SendMatrix(event models.Event, snapshot io.Reader, provider notifMeta) Deli
 				Int("provider_id", provider.index).
 				Err(err).
 				Msg("Unable to send alert")
-			return deliveryFailure(err.Error())
+			return deliveryFailureErr(err)
 		}
 	}
 
@@ -121,7 +121,7 @@ func SendMatrix(event models.Event, snapshot io.Reader, provider notifMeta) Deli
 			Int("provider_id", provider.index).
 			Err(err).
 			Msg("Unable to send alert")
-		return deliveryFailure(err.Error())
+		return deliveryFailureErr(err)
 	}
 
 	log.Info().

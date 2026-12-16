@@ -117,7 +117,7 @@ func SendGotifyPush(event models.Event, provider notifMeta) DeliveryResult {
 			Err(err).
 			Int("provider_id", provider.index).
 			Msg("Unable to send alert")
-		return deliveryFailure(err.Error())
+		return deliveryFailureErr(err)
 	}
 
 	// The app token travels in the X-Gotify-Key header, not the URL
@@ -133,7 +133,7 @@ func SendGotifyPush(event models.Event, provider notifMeta) DeliveryResult {
 			Err(err).
 			Int("provider_id", provider.index).
 			Msg("Unable to send alert")
-		return deliveryFailure(err.Error())
+		return deliveryFailureErr(err)
 	}
 	// Check for errors:
 	if strings.Contains(string(response), "error") {
@@ -144,7 +144,7 @@ func SendGotifyPush(event models.Event, provider notifMeta) DeliveryResult {
 			Str("provider", "Gotify").
 			Int("provider_id", provider.index).
 			Msgf("Unable to send alert: %v - %v", errorMessage.Error, errorMessage.ErrorDescription)
-		return deliveryFailure(errorMessage.ErrorDescription)
+		return deliveryFailureClassified(errorMessage.ErrorDescription, util.ErrorClass{Category: util.ErrCategoryHTTP, HTTPStatus: errorMessage.ErrorCode, Retryable: util.RetryableHTTPStatus(errorMessage.ErrorCode)})
 	}
 	log.Info().
 		Str("event_id", event.ID).

@@ -25,7 +25,6 @@ import (
 	"github.com/izerok/frigate-notify-plus/homekit"
 	"github.com/izerok/frigate-notify-plus/models"
 	"github.com/izerok/frigate-notify-plus/notifier"
-	"github.com/izerok/frigate-notify-plus/util"
 )
 
 var debug, debugenv bool
@@ -235,29 +234,21 @@ func main() {
 		notifier.SetStatsFile(filepath.Join(config.DataDir, "stats.json"))
 		// Pending send_after_genai holds resume across restarts.
 		notifier.SetGenAIWaitFile(filepath.Join(config.DataDir, "genai_wait.json"))
+		// Pending redeliveries (opt-in delivery_retry) resume across
+		// restarts; the file is only created by the first enqueue.
+		notifier.SetDeliveryQueueFile(filepath.Join(config.DataDir, "delivery_queue.json"))
+		// Disconnect outage state survives restarts so a recovery
+		// after a restart still notifies.
+		notifier.SetDisconnectStateFile(filepath.Join(config.DataDir, "disconnect_state.json"))
 	}
 
-	// Set up monitor
-	if config.ConfigData.Monitor.Enabled {
-		log.Debug().Msg("App monitoring enabled.")
-		go func() {
-			for {
-				// The check-in follows the notification outbound proxy
-				// (it is a public-internet ping like the notifications
-				// themselves); it carries no per-profile setting.
-				_, err := util.HTTPGetProxied(config.ConfigData.Monitor.URL, config.ConfigData.Monitor.Insecure, "", "")
-				if err != nil {
-					config.Internal.Status.Monitor = err.Error()
-					log.Warn().
-						Err(err).
-						Msg("Unable to reach polling monitoring URL")
-				}
-				config.Internal.Status.Monitor = "ok"
-				log.Debug().Msg("Completed monitoring check-in.")
-				time.Sleep(time.Duration(config.ConfigData.Monitor.Interval) * time.Second)
-			}
-		}()
-	}
+	// External heartbeat check-in: live-config loop (console changes
+	// apply without a restart), classified status, secret URL never
+	// logged or exposed.
+	notifier.StartMonitor()
+	// Redelivery worker for the opt-in delivery_retry queue; idle
+	// while the toggle is off.
+	notifier.StartDeliveryQueue()
 
 	// Set up event cache
 	events.InitZoneCache()

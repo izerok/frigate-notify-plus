@@ -4,12 +4,11 @@ import (
 	"bytes"
 	"crypto/tls"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
 
@@ -21,6 +20,28 @@ import (
 var AppUserAgent string
 var HTTPTimeout int
 var HTTPMaxAttempts int
+
+// StatusRetryEnabled turns on the r15 in-request status retry:
+// 429/503/504 responses are resent with exponential backoff, jitter
+// and Retry-After, inside the existing attempt budget. It follows
+// alerts.general.delivery_retry.enabled (published by
+// config.ApplyDeliveryRetryRuntime when a config is accepted) and is
+// off by default, in which case the POST loop behaves exactly as
+// before: transport errors retry at a fixed 2s, statuses never do.
+var StatusRetryEnabled bool
+
+// httpSleepFn and httpJitterFn are test seams for the retry delays.
+var httpSleepFn = time.Sleep
+var httpJitterFn = func(d time.Duration) time.Duration {
+	// ±20% jitter so many profiles hitting one rate-limited service
+	// do not retry in lockstep.
+	if d <= 0 {
+		return d
+	}
+	return d + time.Duration(float64(d)*(randFloat()*0.4-0.2))
+}
+
+func randFloat() float64 { return rand.Float64() }
 
 // buildParams creates an escaped param string from a slice
 func BuildHTTPParams(params ...map[string]string) string {
@@ -54,7 +75,7 @@ func redactErr(err error, rawURL string) error {
 	if err == nil {
 		return nil
 	}
-	return errors.New(RedactErrorText(err.Error(), rawURL))
+	return &classifiedError{msg: RedactErrorText(err.Error(), rawURL), class: ClassifyError(err)}
 }
 
 func setUserAgent(req *http.Request) *http.Request {
@@ -177,7 +198,8 @@ func httpGet(url string, client *http.Client, insecure bool, params string, head
 	}
 
 	if response.StatusCode != 200 {
-		return nil, errors.New(strconv.Itoa(response.StatusCode))
+		return nil, &HTTPStatusError{Code: response.StatusCode, format: 1,
+			RetryAfter: ParseRetryAfter(response.Header.Get("Retry-After"), time.Now())}
 	}
 
 	return body, nil
@@ -347,7 +369,6 @@ func httpPostAttempts(url string, client *http.Client, proxySetting string, inse
 		attempts = 6
 	}
 
-	var response *http.Response
 	for attempt := 1; ; attempt++ {
 		// Setup new HTTP Request
 		req, err := http.NewRequest(http.MethodPost, url, bytes.NewBuffer(payload))
@@ -397,48 +418,94 @@ func httpPostAttempts(url string, client *http.Client, proxySetting string, inse
 				Msg("HTTP POST")
 		}
 
-		response, err = client.Do(req)
-		if err == nil {
-			break
-		}
-		if attempt >= attempts {
+		response, err := client.Do(req)
+		if err != nil {
+			if attempt >= attempts {
+				log.Warn().
+					Int("attempt", attempt).
+					Int("max_tries", attempts).
+					Err(redactErr(err, url)).
+					Msg("HTTP Request failed, retries exceeded")
+				if proxyx.WouldUseProxy(proxySetting, url) {
+					return nil, fmt.Errorf("request via proxy %s failed: %w", proxyx.Describe(proxySetting), redactErr(err, url))
+				}
+				return nil, redactErr(err, url)
+			}
+			delay := retryDelay(attempt, 0)
 			log.Warn().
 				Int("attempt", attempt).
 				Int("max_tries", attempts).
 				Err(redactErr(err, url)).
-				Msg("HTTP Request failed, retries exceeded")
-			if proxyx.WouldUseProxy(proxySetting, url) {
-				return nil, fmt.Errorf("request via proxy %s failed: %w", proxyx.Describe(proxySetting), redactErr(err, url))
-			}
-			return nil, redactErr(err, url)
+				Dur("retry_in", delay).
+				Msg("HTTP Request failed, retrying...")
+			httpSleepFn(delay)
+			continue
 		}
-		log.Warn().
-			Int("attempt", attempt).
-			Int("max_tries", attempts).
-			Err(redactErr(err, url)).
-			Msg("HTTP Request failed, retrying in 2 seconds...")
-		time.Sleep(2 * time.Second)
+
+		body, readErr := io.ReadAll(response.Body)
+		response.Body.Close()
+		if readErr != nil {
+			return nil, readErr
+		}
+
+		log.Trace().
+			RawJSON("body", body).
+			Int("status_code", response.StatusCode).
+			Msg("HTTP Response")
+
+		if response.StatusCode >= 200 && response.StatusCode <= 299 {
+			return body, nil
+		}
+
+		statusErr := &HTTPStatusError{Code: response.StatusCode,
+			RetryAfter: ParseRetryAfter(response.Header.Get("Retry-After"), time.Now())}
+		// In-request status retry (opt-in, see StatusRetryEnabled):
+		// only "not accepted, try later" statuses, inside the same
+		// attempt budget as transport retries. A Retry-After beyond
+		// the in-request cap is left to the redelivery queue, which
+		// can wait that long without holding this dispatch open.
+		if StatusRetryEnabled && StatusRetryInRequest(response.StatusCode) &&
+			attempt < attempts && statusErr.RetryAfter <= maxInRequestRetryAfter {
+			delay := retryDelay(attempt, statusErr.RetryAfter)
+			log.Warn().
+				Int("attempt", attempt).
+				Int("max_tries", attempts).
+				Int("status_code", response.StatusCode).
+				Dur("retry_in", delay).
+				Msg("HTTP status asks to retry later, retrying...")
+			httpSleepFn(delay)
+			continue
+		}
+		return body, statusErr
 	}
+}
 
-	defer response.Body.Close()
+// maxInRequestRetryAfter caps how long one dispatch waits on a
+// server-provided Retry-After before handing the failure to the
+// redelivery queue instead.
+const maxInRequestRetryAfter = 5 * time.Minute
 
-	// Read response body
-	body, err := io.ReadAll(response.Body)
-	if err != nil {
-		return nil, err
+// retryDelay is the wait before the next in-request attempt. With
+// status retry off it is the historical fixed 2s. With it on, the
+// delay backs off exponentially (1s, 2s, 4s, … capped at 30s) with
+// jitter, and a server-provided Retry-After wins when it is longer
+// (capped at maxInRequestRetryAfter).
+func retryDelay(attempt int, retryAfter time.Duration) time.Duration {
+	if !StatusRetryEnabled {
+		return 2 * time.Second
 	}
-
-	log.Trace().
-		RawJSON("body", body).
-		Int("status_code", response.StatusCode).
-		Msg("HTTP Response")
-
-	// Check status codes
-	if response.StatusCode < 200 || response.StatusCode > 299 {
-		return body, fmt.Errorf("failed to send request, got status code %v", response.StatusCode)
+	delay := time.Second << (attempt - 1)
+	if delay > 30*time.Second || delay <= 0 {
+		delay = 30 * time.Second
 	}
-
-	return body, nil
+	delay = httpJitterFn(delay)
+	if retryAfter > delay {
+		delay = retryAfter
+	}
+	if delay > maxInRequestRetryAfter {
+		delay = maxInRequestRetryAfter
+	}
+	return delay
 }
 
 // HTTPMethodProxiedOnce sends one request with an arbitrary method
@@ -472,7 +539,8 @@ func HTTPMethodProxiedOnce(method, url string, insecure bool, proxySetting strin
 		return nil, err
 	}
 	if response.StatusCode < 200 || response.StatusCode > 299 {
-		return body, fmt.Errorf("request failed, got status code %v", response.StatusCode)
+		return body, &HTTPStatusError{Code: response.StatusCode, format: 2,
+			RetryAfter: ParseRetryAfter(response.Header.Get("Retry-After"), time.Now())}
 	}
 	return body, nil
 }

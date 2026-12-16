@@ -14,6 +14,7 @@ import (
 	envconfig "github.com/izerok/frigate-notify-plus/config/providers/env"
 	secretsconfig "github.com/izerok/frigate-notify-plus/config/providers/secrets"
 	"github.com/izerok/frigate-notify-plus/models"
+	"github.com/izerok/frigate-notify-plus/util"
 	"github.com/izerok/frigate-notify-plus/util/proxyx"
 	"github.com/knadh/koanf/parsers/json"
 	"github.com/knadh/koanf/parsers/yaml"
@@ -120,6 +121,7 @@ func Load() []string {
 	} else {
 		log.Info().Msg("Config file validated!")
 		ApplyProxyRuntime()
+		ApplyDeliveryRetryRuntime()
 	}
 
 	return validationErrors
@@ -133,6 +135,14 @@ func Load() []string {
 // save must not change how the running app delivers notifications.
 func ApplyProxyRuntime() {
 	proxyx.Configure(ConfigData.Alerts.General.Proxy.URL, ConfigData.Alerts.General.Proxy.NoProxy, ConfigData.Frigate.Server)
+}
+
+// ApplyDeliveryRetryRuntime publishes the delivery-retry toggle to
+// the HTTP layer (in-request 429/503/504 retry). Same contract as
+// ApplyProxyRuntime: called when a config is accepted, never from
+// Validate, so a rejected save cannot change delivery behaviour.
+func ApplyDeliveryRetryRuntime() {
+	util.StatusRetryEnabled = ConfigData.Alerts.General.DeliveryRetry.DeliveryRetryOn()
 }
 
 // VersionOf returns an opaque version token for a config value: the

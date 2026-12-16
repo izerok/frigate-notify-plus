@@ -163,7 +163,7 @@ func SendSMTP(event models.Event, snapshot io.Reader, provider notifMeta) Delive
 			Err(err).
 			Int("provider_id", provider.index).
 			Msg("Unable to send alert")
-		return deliveryFailure(err.Error())
+		return deliveryFailureErr(err)
 	}
 
 	log.Trace().
@@ -187,7 +187,7 @@ func SendSMTP(event models.Event, snapshot io.Reader, provider notifMeta) Delive
 			Int("provider_id", provider.index).
 			Err(err).
 			Msg("Unable to send alert")
-		return deliveryFailure(err.Error())
+		return deliveryFailureErr(err)
 	}
 	log.Info().
 		Str("event_id", event.ID).

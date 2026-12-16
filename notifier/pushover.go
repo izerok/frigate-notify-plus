@@ -210,6 +210,11 @@ func (m *pushoverMessage) send(profile models.Pushover) (*pushoverResponse, erro
 	var response pushoverResponse
 	parseErr := json.Unmarshal(responseBody, &response)
 	if parseErr == nil && len(response.Errors) > 0 {
+		if err != nil {
+			// Keep the classified HTTP/transport error reachable so
+			// the ledger records http_429 etc., not just the text.
+			return &response, fmt.Errorf("Errors:\n%s: %w", strings.Join(response.Errors, "\n"), err)
+		}
 		return &response, fmt.Errorf("Errors:\n%s", strings.Join(response.Errors, "\n"))
 	}
 	if err != nil {
@@ -290,7 +295,7 @@ func SendPushoverMessage(event models.Event, snapshot io.Reader, provider notifM
 			Str("provider", "Pushover").
 			Int("provider_id", provider.index).
 			Msgf("Unable to send alert: %v", err)
-		return deliveryFailure(err.Error())
+		return deliveryFailureClassified(err.Error(), util.ErrorClass{Category: util.ErrCategoryConfig})
 	}
 
 	// Send notification
@@ -307,7 +312,7 @@ func SendPushoverMessage(event models.Event, snapshot io.Reader, provider notifM
 			Str("provider", "Pushover").
 			Int("provider_id", provider.index).
 			Msgf("Unable to send alert: %v", err)
-		return deliveryFailure(err.Error())
+		return deliveryFailureErr(err)
 	}
 
 	log.Info().

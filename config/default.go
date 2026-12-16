@@ -61,6 +61,19 @@ var DefaultConfig Config = Config{
 			NotifyDetections: false,
 			RecheckDelay:     0,
 			AudioOnly:        "allow",
+			DeliveryRetry: models.DeliveryRetry{
+				Enabled:     models.BoolPtr(false),
+				MaxAgeHours: models.IntPtr(6),
+				MaxEntries:  models.IntPtr(100),
+			},
+			DisconnectAlerts: models.DisconnectAlerts{
+				Enabled:          models.BoolPtr(false),
+				ThresholdMinutes: models.IntPtr(5),
+				Frigate:          models.BoolPtr(true),
+				MQTT:             models.BoolPtr(true),
+				Cameras:          models.BoolPtr(true),
+				ReminderMinutes:  models.IntPtr(0),
+			},
 			GenAI: models.GenAIConfig{
 				Enabled:         models.BoolPtr(true),
 				UpdateNotif:     models.BoolPtr(true),

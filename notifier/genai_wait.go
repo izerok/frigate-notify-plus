@@ -377,8 +377,15 @@ func dispatchHeld(h *heldAlert, genaiEvents []models.Event, phase string) {
 	} else {
 		event.HasSnapshot = false
 	}
-	results := deliverToSenders(senders, event, snap)
+	entryID := newLedgerID(time.Now())
+	// Only the timeout fallback (the plain alert, sent without
+	// GenAI content) may queue for redelivery; the GenAI-enriched
+	// release is a GenAI update and never queues.
+	results := deliverAndQueue(senders, event, snap, queueContext{
+		kind: queueKindAlert, eligible: phase == "timeout", parentID: entryID,
+	})
 	entry := heldEntry(lead, names, phase)
+	entry.ID = entryID
 	entry.ParentID = parentID
 	entry.Routing = routing
 	entry.Gates = []GateOutcome{

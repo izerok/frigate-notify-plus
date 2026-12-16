@@ -22,15 +22,40 @@ type InternalConfig struct {
 }
 
 type Status struct {
-	Health           string            `json:"health" example:"ok" doc:"Overall health of Frigate-Notify-Plus app"`
-	DataDir          string            `json:"data_dir,omitempty" example:"/data" doc:"Data directory holding config.yml and logs (empty when using the legacy layout)"`
-	API              string            `json:"api" example:"v0.0.0" doc:"Health of Frigate-Notify-Plus API"`
-	Frigate          FrigateConnection `json:"frigate"`
-	LastEvent        time.Time         `json:"last_event" example:"0001-01-01T00:00:00Z" doc:"Timestamp of last received event from Frigate"`
-	LastNotification time.Time         `json:"last_notification" example:"0001-01-01T00:00:00Z" doc:"Timestamp of last sent notification"`
-	Notifications    Notifiers         `json:"notifications" doc:"Status of notification providers"`
-	Sentinel         []SentinelSource  `json:"sentinel,omitempty" doc:"Silent-failure sentinel: per-source connection state with down-since, refreshed by the disconnect monitor tick"`
-	Monitor          string            `json:"monitor" example:"ok" doc:"Health of reporting state to external health monitor app"`
+	Health           string              `json:"health" example:"ok" doc:"Overall health of Frigate-Notify-Plus app"`
+	DataDir          string              `json:"data_dir,omitempty" example:"/data" doc:"Data directory holding config.yml and logs (empty when using the legacy layout)"`
+	API              string              `json:"api" example:"v0.0.0" doc:"Health of Frigate-Notify-Plus API"`
+	Frigate          FrigateConnection   `json:"frigate"`
+	LastEvent        time.Time           `json:"last_event" example:"0001-01-01T00:00:00Z" doc:"Timestamp of last received event from Frigate"`
+	LastNotification time.Time           `json:"last_notification" example:"0001-01-01T00:00:00Z" doc:"Timestamp of last sent notification"`
+	Notifications    Notifiers           `json:"notifications" doc:"Status of notification providers"`
+	Sentinel         []SentinelSource    `json:"sentinel,omitempty" doc:"Silent-failure sentinel: per-source connection state with down-since, refreshed by the disconnect monitor tick"`
+	Monitor          string              `json:"monitor" example:"ok" doc:"Health of reporting state to external health monitor app: ok, error or n/a (never the raw error, which can embed the secret ping URL)"`
+	MonitorDetail    MonitorStatus       `json:"monitor_detail" doc:"External heartbeat check-in detail (no URL: it is a secret)"`
+	DeliveryQueue    DeliveryQueueStatus `json:"delivery_queue" doc:"Opt-in redelivery queue summary"`
+}
+
+// MonitorStatus is the external heartbeat (dead-man's switch)
+// check-in state. The ping URL is a secret and is never included.
+type MonitorStatus struct {
+	Enabled             bool      `json:"enabled"`
+	URLConfigured       bool      `json:"url_configured"`
+	IntervalSeconds     int       `json:"interval_seconds,omitempty"`
+	LastAttempt         time.Time `json:"last_attempt,omitempty"`
+	LastOK              time.Time `json:"last_ok,omitempty"`
+	ConsecutiveFailures int       `json:"consecutive_failures"`
+	// LastErrorCategory is the classified failure (network, timeout,
+	// http_503, …), never the raw error text.
+	LastErrorCategory string `json:"last_error_category,omitempty"`
+}
+
+// DeliveryQueueStatus summarises the redelivery queue for the
+// console: how many alerts are waiting and since when. Per-entry
+// detail is at GET /api/v1/delivery_queue.
+type DeliveryQueueStatus struct {
+	Enabled  bool      `json:"enabled"`
+	Pending  int       `json:"pending"`
+	OldestAt time.Time `json:"oldest_at,omitempty"`
 }
 
 // SentinelSource is one watched connection (frigate, mqtt or a camera)

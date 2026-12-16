@@ -65,7 +65,7 @@ func SendSignalMessage(event models.Event, snapshot io.Reader, provider notifMet
 			Err(err).
 			Int("provider_id", provider.index).
 			Msg("Unable to send alert")
-		return deliveryFailure(err.Error())
+		return deliveryFailureErr(err)
 	}
 
 	url := profile.Server + "/v2/send"
@@ -78,7 +78,7 @@ func SendSignalMessage(event models.Event, snapshot io.Reader, provider notifMet
 			Int("provider_id", provider.index).
 			Err(err).
 			Msg("Unable to send alert")
-		return deliveryFailure(err.Error())
+		return deliveryFailureErr(err)
 	}
 	log.Info().
 		Str("event_id", event.ID).
