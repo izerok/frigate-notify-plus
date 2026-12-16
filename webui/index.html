@@ -3332,7 +3332,9 @@ function applyStaticI18n(){
   // wipe the rendered config form / lists on every language switch.
   /* r15 W2 delivery/heartbeat i18n additions (zh/en parity) */
 Object.assign(I18N.zh, {"dr.title": "发送失败自动补推", "dr.desc": "渠道暂时连不上时，先把这条告警存下来，渠道恢复后自动补发；超过保留时长就不再补，账本里会记明。默认关，关着时和以前完全一样。", "dr.enabled": "失败后自动补推", "dr.advanced": "高级：保留多久、最多存几条", "dr.maxAge": "最多保留（小时）", "dr.maxEntries": "最多待补推（条）", "dr.note": "邮件（SMTP）和 Pushover 紧急通知不会补推（怕重复惊吓）；测试、GenAI 更新、升级提醒和总结也不会。补推可能让同一条告警多到一次。", "dr.statusLoading": "正在看待补推情况…", "dr.statusUnavailable": "暂时看不到待补推情况（状态接口没响应），保存的设置不受影响。", "dr.statusOff": "现在关着：发送失败只记在账本里，不会自动补发。", "dr.statusOffPending": "现在关着，还有 {n} 条待补推暂停中；打开并保存后会继续补发。", "dr.statusOnEmpty": "已开启：现在没有待补推的告警，失败的会在 {hours} 小时内自动补发。", "dr.statusOnPending": "有 {n} 条待补推，下一次在 {time}（{cat}）。", "dr.statusUnsaved": "（开关还没保存，下面说的是已保存的状态）", "hb.title": "外部心跳（让外面盯着本机）", "hb.desc": "每隔一段时间访问一次你填的地址，告诉外部服务「我还活着」；本机或进程死了，对方收不到心跳就会告警。默认关。", "hb.enabled": "开启心跳", "hb.url": "心跳地址（带密钥，已打码）", "hb.interval": "每隔多久报一次（秒）", "hb.insecure": "不校验对方证书", "hb.urlPh": "粘贴外部服务给的心跳地址", "hb.urlMasked": "已保存：{host}/••••（完整地址带密钥，不显示；要换就粘贴新的覆盖）", "hb.urlNone": "还没填地址：去 healthchecks.io 或 Uptime Kuma 建一个「心跳/Push」监控，把它给的地址粘到这里。", "hb.periodHint": "对方那边有两个时间：周期（period，多久该收到一次）和宽限（grace，迟到多久才告警）。宽限建议至少是这里间隔的 2–3 倍，不然偶尔一次网络抖动就会误报。", "hb.testBtn": "立即测试一次", "hb.testing": "正在测试…", "hb.saveFirst": "先保存再测试：测试只访问已保存的地址，不会访问你刚改还没保存的。", "hb.testOk": "测试成功：对方已收到这次心跳。", "hb.testFail": "测试没成功：{cat}。检查地址是否完整、网络是否通，再试一次。", "hb.statusLoading": "正在看心跳情况…", "hb.statusUnavailable": "暂时看不到心跳情况（状态接口没响应），保存的设置不受影响。", "hb.statusNoUrl": "还没填心跳地址，填好并保存后才会开始报到。", "hb.statusOff": "现在关着，不会向外报到。", "hb.statusOffLast": "现在关着，上次成功报到是 {time}。", "hb.statusOk": "心跳正常：每 {interval} 秒报一次，上次成功 {time}。", "hb.statusNever": "已开启但还没成功过：{cat}，已连续失败 {n} 次。", "hb.statusFail": "心跳出问题：已连续失败 {n} 次（{cat}），上次成功 {time}。", "disc.title": "断联与恢复告警", "disc.reminder": "长故障每隔多久再提醒（分钟，0=不提醒）", "disc.statusLoading": "正在看连接情况…", "disc.statusUnavailable": "暂时看不到连接情况（状态接口没响应）。", "disc.statusOff": "现在关着：断开和恢复都不会发告警。", "disc.statusOn": "已开启：断开超过 {threshold} 分钟发一条，恢复再发一条{reminder}。现在：{now}。", "disc.statusReminder": "，长故障每 {n} 分钟再提醒一次", "disc.statusNoReminder": "，长故障只提醒一次", "disc.nowOk": "Frigate 和 MQTT 都正常", "disc.nowDown": "{name} 已断开 {dur}", "disc.nowUnknown": "连接状态还不确定", "err.cat.network": "连不上对方（网络不通）", "err.cat.timeout": "等太久没回应（超时）", "err.cat.http": "对方拒绝了这次发送（HTTP {code}）", "err.cat.http429": "对方限流了（HTTP 429），要等一等", "err.cat.http401": "对方不认这个密钥（HTTP {code}）", "err.cat.config": "配置有问题，改好前发不出去", "err.cat.provider": "渠道那边出错了", "err.cat.unknown": "没查明原因的失败", "hist.deliveryQueued": "待补推", "hist.deliveryExpired": "已过期未补推", "hist.deliveryRedelivered": "补推后已送达", "hist.deliveryNext": "下次补推 {time}", "hist.deliveryAttempts": "已补推 {n} 次", "hist.kind.redelivery": "补推结果", "hist.gate.delivery_retry": "自动补推", "hist.reason.ttl_expired": "补推已过期", "hist.reason.queue_full": "待补推太多，最旧的被挤掉", "hist.detail.deliveryRedelivered": "补推成功（第 {n} 次补推）", "hist.detail.deliveryExpired": "补推已过期，未发送", "hist.detail.deliveryDropped": "补推已放弃（{reason}）", "hist.fixDelivery": "看补推设置", "hist.queuedLine": "待补推 {n} 条，下次 {time}", "search.deliveryLabel": "发送失败自动补推", "search.deliverySub": "提醒规则 · 补推 / 重试", "search.heartbeatLabel": "外部心跳（让外面盯着本机）", "search.heartbeatSub": "提醒规则 · 心跳报到", "search.disconnectLabel": "断联与恢复告警", "search.disconnectSub": "提醒规则 · 断开 / 恢复 / 长故障提醒"});
+Object.assign(I18N.zh, {"dr.retryNow": "立即重试", "dr.cancelEntry": "取消这条", "dr.cancelConfirm": "取消这条待补推？取消后不会再发，账本里会记明是你手动取消的。", "dr.retryQueued": "已排到现在重试，渠道通了就会发出去。", "dr.cancelled": "已取消这条待补推，账本里已记明。", "dr.actionFail": "没操作成：{err}。刷新看看它还在不在。", "dr.entryAttempts": "已试 {n} 次", "dr.entryNext": "下次 {time}", "dr.entryPaused": "暂停中（开关关着）", "dr.inFlight": "正在发送…", "dr.moreEntries": "还有 {n} 条，只显示前 {shown} 条", "dr.manualHint": "渠道刚恢复不用干等：点「立即重试」现在就发；误报或不想要的点「取消这条」，取消会记在账本里。", "hist.reason.manual_cancelled": "你手动取消了补推", "dash.chanStreak": "，已连续失败 {n} 次"});
 Object.assign(I18N.en, {"dr.title": "Resend failed alerts automatically", "dr.desc": "When a channel is briefly unreachable, the alert is kept and resent once the channel recovers; past the keep time it is dropped and the ledger says so. Off by default; off behaves exactly as before.", "dr.enabled": "Resend after a failure", "dr.advanced": "Advanced: how long to keep, how many to hold", "dr.maxAge": "Keep at most (hours)", "dr.maxEntries": "Hold at most (alerts)", "dr.note": "Email (SMTP) and emergency Pushover are never resent (a duplicate emergency is worse); neither are tests, GenAI updates, escalations or summaries. A resend can deliver the same alert one extra time.", "dr.statusLoading": "Checking pending resends…", "dr.statusUnavailable": "Pending resends are unavailable right now (status did not answer); saved settings are unaffected.", "dr.statusOff": "Off: a failed send is only recorded in the ledger, never resent.", "dr.statusOffPending": "Off, with {n} alert(s) paused waiting; turn it on and save to resume resending.", "dr.statusOnEmpty": "On: nothing is waiting to resend; failures are resent within {hours} hour(s).", "dr.statusOnPending": "{n} alert(s) waiting to resend; next try at {time} ({cat}).", "dr.statusUnsaved": "(the switch is not saved yet; this describes the saved state)", "hb.title": "External heartbeat (an outside watcher)", "hb.desc": "Every interval this visits the address you paste to tell an outside service “still alive”; if this machine or process dies, the missing heartbeat makes them alert you. Off by default.", "hb.enabled": "Enable heartbeat", "hb.url": "Heartbeat address (secret, masked)", "hb.interval": "Report every (seconds)", "hb.insecure": "Don’t verify their certificate", "hb.urlPh": "Paste the heartbeat address from the outside service", "hb.urlMasked": "Saved: {host}/•••• (the full address carries a secret and is not shown; paste a new one to replace it)", "hb.urlNone": "No address yet: create a heartbeat/push monitor in healthchecks.io or Uptime Kuma and paste the address it gives you here.", "hb.periodHint": "The other side has two times: period (how often a heartbeat is expected) and grace (how late before they alert). Set grace to at least 2–3× the interval here, or one network blip will false-alarm.", "hb.testBtn": "Test once now", "hb.testing": "Testing…", "hb.saveFirst": "Save first: the test only visits the saved address, never an unsaved edit.", "hb.testOk": "Test worked: they received this heartbeat.", "hb.testFail": "Test did not get through: {cat}. Check the address is complete and the network works, then try again.", "hb.statusLoading": "Checking heartbeat…", "hb.statusUnavailable": "Heartbeat state is unavailable right now (status did not answer); saved settings are unaffected.", "hb.statusNoUrl": "No heartbeat address yet; reporting starts once you fill one in and save.", "hb.statusOff": "Off: nothing reports out.", "hb.statusOffLast": "Off; last successful report was {time}.", "hb.statusOk": "Heartbeat healthy: reporting every {interval}s, last success {time}.", "hb.statusNever": "On but never succeeded yet: {cat}, {n} failure(s) in a row.", "hb.statusFail": "Heartbeat in trouble: {n} failure(s) in a row ({cat}), last success {time}.", "disc.title": "Disconnect & recovery alerts", "disc.reminder": "Re-remind during a long outage every (minutes, 0 = never)", "disc.statusLoading": "Checking connections…", "disc.statusUnavailable": "Connection state is unavailable right now (status did not answer).", "disc.statusOff": "Off: disconnects and recoveries send no alert.", "disc.statusOn": "On: one alert after {threshold} minute(s) down, one more on recovery{reminder}. Right now: {now}.", "disc.statusReminder": ", re-reminding every {n} minute(s) during a long outage", "disc.statusNoReminder": ", with no repeats during a long outage", "disc.nowOk": "Frigate and MQTT are both fine", "disc.nowDown": "{name} has been down for {dur}", "disc.nowUnknown": "connection state is not known yet", "err.cat.network": "could not reach them (network down)", "err.cat.timeout": "no answer in time (timeout)", "err.cat.http": "they refused this send (HTTP {code})", "err.cat.http429": "they are rate-limiting (HTTP 429); wait a bit", "err.cat.http401": "they do not accept this secret (HTTP {code})", "err.cat.config": "the configuration is wrong; nothing sends until it is fixed", "err.cat.provider": "the channel itself errored", "err.cat.unknown": "a failure with no clear cause", "hist.deliveryQueued": "Waiting to resend", "hist.deliveryExpired": "Expired, never resent", "hist.deliveryRedelivered": "Delivered after resend", "hist.deliveryNext": "next resend {time}", "hist.deliveryAttempts": "resent {n} time(s)", "hist.kind.redelivery": "Resend outcome", "hist.gate.delivery_retry": "Automatic resend", "hist.reason.ttl_expired": "Resend expired", "hist.reason.queue_full": "Too many waiting; the oldest was dropped", "hist.detail.deliveryRedelivered": "Resent successfully (resend #{n})", "hist.detail.deliveryExpired": "Resend expired, not sent", "hist.detail.deliveryDropped": "Resend given up ({reason})", "hist.fixDelivery": "See resend settings", "hist.queuedLine": "{n} waiting to resend, next {time}", "search.deliveryLabel": "Resend failed alerts automatically", "search.deliverySub": "Alert rules · resend / retry", "search.heartbeatLabel": "External heartbeat (outside watcher)", "search.heartbeatSub": "Alert rules · heartbeat check-in", "search.disconnectLabel": "Disconnect & recovery alerts", "search.disconnectSub": "Alert rules · down / recovery / long-outage reminder"});
+Object.assign(I18N.en, {"dr.retryNow": "Retry now", "dr.cancelEntry": "Cancel this one", "dr.cancelConfirm": "Cancel this pending resend? It will not be sent, and the ledger will record that you cancelled it by hand.", "dr.retryQueued": "Queued to retry now; it goes out as soon as the channel answers.", "dr.cancelled": "Pending resend cancelled; the ledger records it.", "dr.actionFail": "That did not work: {err}. Refresh to see if it is still there.", "dr.entryAttempts": "{n} attempt(s) so far", "dr.entryNext": "next {time}", "dr.entryPaused": "paused (switch off)", "dr.inFlight": "sending now…", "dr.moreEntries": "{n} more; showing the first {shown}", "dr.manualHint": "Channel just recovered? “Retry now” sends immediately instead of waiting out the backoff; “Cancel this one” drops a false alarm — the cancellation is recorded in the ledger.", "hist.reason.manual_cancelled": "You cancelled the resend by hand", "dash.chanStreak": ", {n} failures in a row"});
 /* R14 W2 threat reremind i18n additions (zh/en parity) */
 Object.assign(I18N.zh, {"rr.title": "高威胁未确认再提醒", "rr.desc": "GenAI 判定为「严重」的告警发出后，如果没人确认，会每隔几分钟再提醒一次，直到有人确认、静默，或提醒满次数。默认关闭；只对「严重」生效，「可疑」不会再提醒。", "rr.enabled": "开启再提醒", "rr.interval": "间隔（分钟）", "rr.max": "最多再提醒（次）", "rr.note": "上限保护：每条最多 3 次、间隔至少 5 分钟、全系统每小时最多 6 次再提醒。确认（通知按钮或历史记录里的「确认处理」）、静默相机/全部、或关掉这个开关，都会立刻停止。安静时段、通知开关和每小时上限对再提醒同样生效，被拦下就停止、不补发。注意：GenAI 的威胁等级是模型判断，可能误判；开启前请想好半夜误报连响的代价。没有确认按钮的渠道（Bark、Webhook、邮件等）请到历史记录里确认，或用静默停止。", "hist.detail.threatReremind": "高威胁再提醒 {n}/{max}", "hist.ackBtn": "确认处理（停止再提醒）", "hist.ackDone": "已确认，后续升级与再提醒已停止", "hist.ackFailed": "确认失败：", "hist.gate.reremind": "再提醒", "hist.kind.reremind": "高威胁再提醒", "hist.reason.reremind_disabled": "再提醒已关闭，停止提醒", "hist.reason.reremind_rate_cap": "再提醒已达全局每小时上限，停止提醒"});
 Object.assign(I18N.en, {"rr.title": "Re-remind if Critical is unacknowledged", "rr.desc": "After a GenAI Critical alert is sent, if nobody acknowledges it, it is re-sent every few minutes until someone acknowledges, mutes, or the repeat limit is reached. Off by default; Critical only — Suspicious never re-reminds.", "rr.enabled": "Enable re-reminders", "rr.interval": "Interval (minutes)", "rr.max": "Max re-reminders", "rr.note": "Hard limits: at most 3 repeats per alert, at least 5 minutes apart, at most 6 re-reminders per hour across the whole system. Acknowledging (notification button or “Acknowledge” in history), muting the camera or everything, or turning this off stops it immediately. Quiet hours, notification switches and the hourly cap apply to repeats too; a blocked repeat stops the chain and is not retried. Note: the GenAI threat level is a model judgement and can be wrong — weigh the cost of a false Critical repeating at night before enabling. Channels without acknowledge buttons (Bark, webhook, email…) can acknowledge from the history page, or stop repeats with mute.", "hist.detail.threatReremind": "Critical re-reminder {n}/{max}", "hist.ackBtn": "Acknowledge (stop re-reminders)", "hist.ackDone": "Acknowledged — escalation and re-reminders stopped", "hist.ackFailed": "Acknowledge failed: ", "hist.gate.reremind": "Re-reminder", "hist.kind.reremind": "Critical re-reminder", "hist.reason.reremind_disabled": "Re-reminders turned off; chain stopped", "hist.reason.reremind_rate_cap": "Re-reminder hourly ceiling reached; chain stopped"});
@@ -5236,7 +5238,7 @@ const SEARCH_LEAF_KW = {
   'routing:escalation':'genai 升级 升级 威胁 escalation threat',
   'general:rules':'提醒规则 冷却 频率 间隔 合并 去重 上限 cooldown frequency interval merge dedupe limit',
   'general:proxy':'出站代理 代理 proxy','general:signals':'信号 signal profile',
-  'general:delivery':'补推 重试 失败补发 没发出去 渠道断了 resend retry redeliver failed delivery',
+  'general:delivery':'补推 重试 立即重试 取消补推 重发 连续失败 渠道挂了 失败补发 没发出去 渠道断了 resend retry retry now cancel resend consecutive failures redeliver failed delivery',
   'general:heartbeat':'心跳 外部监控 报到 存活 healthchecks kuma heartbeat check-in ping dead man',
   'general:disconnect':'断联恢复 断联 恢复 断开提醒 长故障提醒 disconnect recovery outage reminder',
   'genai:settings':'解说设置 解说 模型 置信度 阈值 灵敏度 设置 settings narration model confidence threshold sensitivity',
@@ -5312,7 +5314,7 @@ const SEARCH_INTENT = [
   ['bark 图片','capability'],['bark图片','capability'],['图片通知','capability'],
   ['原地更新','capability'],['更新原消息','capability'],['capability','capability'],
   ['mqtt 设置','leaf:frigate:conn'],['mqtt设置','leaf:frigate:conn'],['mqtt settings','leaf:frigate:conn'],
-  ['补推','leaf:general:delivery'],['重试','leaf:general:delivery'],['失败补发','leaf:general:delivery'],
+  ['补推','leaf:general:delivery'],['重试','leaf:general:delivery'],['立即重试','leaf:general:delivery'],['取消补推','leaf:general:delivery'],['连续失败','leaf:general:delivery'],['渠道挂了','leaf:general:delivery'],['失败补发','leaf:general:delivery'],
   ['没发出去','leaf:general:delivery'],['resend','leaf:general:delivery'],['retry','leaf:general:delivery'],
   ['redeliver','leaf:general:delivery'],['心跳','leaf:general:heartbeat'],['heartbeat','leaf:general:heartbeat'],
   ['healthchecks','leaf:general:heartbeat'],['断联恢复','leaf:general:disconnect'],['断开提醒','leaf:general:disconnect'],
@@ -7277,7 +7279,8 @@ async function loadStatus(light, btn){
               .replace('{name}', providerLabel(k)+' #'+i)
               .replace('{time}', fmtDateTime(prov.last_failure))
               .replace('{n}', prov.failed||0)
-              .replace('{err}', prov.last_error ? (LANG==='en' ? ' (' : '（')+plainErrMsg(prov.last_error)+(LANG==='en' ? ')' : '）') : ''),
+              .replace('{err}', prov.last_error ? (LANG==='en' ? ' (' : '（')+plainErrMsg(prov.last_error)+(LANG==='en' ? ')' : '）') : '')
+              + ((prov.consecutive_failures||0) > 1 ? t('dash.chanStreak').replace('{n}', prov.consecutive_failures) : ''),
             actions:[{label:t('ui.fixChannel'), primary:true, go:"openChannelCard('"+k+"',"+i+")"},
                      {label:t('ui.testSend'), go:"testProfile('"+k+"',"+i+",this)"},
                      {label:t('ui.viewLedger'), go:"showPage('history')"}]});
@@ -9815,6 +9818,7 @@ function deliveryRetryHtml(gen){
     + fieldHtml('alerts.general.delivery_retry.enabled', t('dr.enabled'), !!val('enabled', false))
     + '</div>'
     + '<p class="muted" id="drStatus" role="status" style="margin:10px 0 0">'+esc(t('dr.statusLoading'))+'</p>'
+    + '<div id="drEntries"></div>'
     + '<details class="note-fold" style="margin-top:10px"><summary>'+esc(t('dr.advanced'))+'</summary><div class="grid" style="margin-top:10px">'
     + fieldHtml('alerts.general.delivery_retry.max_age_hours', t('dr.maxAge'), val('max_age_hours', 6), 'number')
     + fieldHtml('alerts.general.delivery_retry.max_entries', t('dr.maxEntries'), val('max_entries', 100), 'number')
@@ -9860,7 +9864,7 @@ function setStatusLine(id, text, kind){
 function renderDeliveryStatus(queue, monitor, sentinel){
   // Delivery retry sentence.
   if(document.getElementById('drStatus')){
-    if(!queue) setStatusLine('drStatus', t('dr.statusUnavailable'), 'warn');
+    if(!queue){ setStatusLine('drStatus', t('dr.statusUnavailable'), 'warn'); renderDeliveryEntries(null); }
     else{
       const entries = Array.isArray(queue.entries) ? queue.entries : [];
       const pending = queue.pending || entries.length || 0;
@@ -9880,6 +9884,7 @@ function renderDeliveryStatus(queue, monitor, sentinel){
       const cb = document.querySelector('[data-path="alerts.general.delivery_retry.enabled"]');
       if(cb && !!cb.checked !== !!queue.enabled) text += ' ' + t('dr.statusUnsaved');
       setStatusLine('drStatus', text, kind);
+      renderDeliveryEntries(queue);
     }
   }
   // Heartbeat sentence.
@@ -9921,6 +9926,60 @@ function renderDeliveryStatus(queue, monitor, sentinel){
         .replace('{reminder}', reminder).replace('{now}', now), down.length ? 'bad' : 'ok');
     }
   }
+}
+
+// Pending-resend rows with the two manual exits: retry now (skip
+// the backoff once the channel is back) and cancel this one (a
+// false alarm must not ring on recovery). The queue API lists ids;
+// buttons act on exactly the row shown.
+function renderDeliveryEntries(queue){
+  const box = document.getElementById('drEntries');
+  if(!box) return;
+  const entries = queue && Array.isArray(queue.entries) ? queue.entries : [];
+  if(!entries.length){ box.innerHTML = ''; return; }
+  const shown = entries.slice(0, 10);
+  let html = '<p class="muted" style="margin:8px 0 6px">' + esc(t('dr.manualHint')) + '</p>';
+  shown.forEach(e=>{
+    const when = e.in_flight ? t('dr.inFlight')
+      : !queue.enabled ? t('dr.entryPaused')
+      : t('dr.entryNext').replace('{time}', fmtClock(e.next_attempt_at, 1));
+    const meta = [providerLabel(e.provider) + ' #' + (e.index || 0),
+      e.camera || '', t('dr.entryAttempts').replace('{n}', e.attempts || 0),
+      when, deliveryCatText(e.last_category, e.last_http_status)].filter(Boolean).join(' · ');
+    const dis = e.in_flight ? ' disabled' : '';
+    const retryDis = (e.in_flight || !queue.enabled) ? ' disabled' : '';
+    html += '<div class="row" style="align-items:center;gap:8px;margin:4px 0;flex-wrap:wrap">'
+      + '<span style="flex:1 1 220px;min-width:0">' + esc(meta) + '</span>'
+      + '<button type="button" class="btn btn-sm" data-dr-retry="' + esc(e.id || '') + '"' + retryDis
+      + ' onclick="retryQueuedEntry(this)">' + esc(t('dr.retryNow')) + '</button>'
+      + '<button type="button" class="btn btn-sm" data-dr-cancel="' + esc(e.id || '') + '"' + dis
+      + ' onclick="cancelQueuedEntry(this)">' + esc(t('dr.cancelEntry')) + '</button></div>';
+  });
+  if(entries.length > shown.length)
+    html += '<p class="muted" style="margin:6px 0 0">' + esc(t('dr.moreEntries')
+      .replace('{n}', entries.length - shown.length).replace('{shown}', shown.length)) + '</p>';
+  box.innerHTML = html;
+}
+async function retryQueuedEntry(btn){
+  const id = btn.dataset.drRetry;
+  if(!id) return;
+  btn.disabled = true;
+  try{
+    await api('/api/v1/delivery_queue/retry', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({id})});
+    toast(t('dr.retryQueued'), {kind:'ok'});
+  }catch(e){ toast(t('dr.actionFail').replace('{err}', errText(e)), {kind:'err', hotkey:false}); }
+  refreshDeliveryStatus();
+}
+async function cancelQueuedEntry(btn){
+  const id = btn.dataset.drCancel;
+  if(!id) return;
+  if(!await confirmDialog({message: t('dr.cancelConfirm'), danger:true})) return;
+  btn.disabled = true;
+  try{
+    await api('/api/v1/delivery_queue/cancel', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({id})});
+    toast(t('dr.cancelled'), {kind:'ok'});
+  }catch(e){ toast(t('dr.actionFail').replace('{err}', errText(e)), {kind:'err', hotkey:false}); }
+  refreshDeliveryStatus();
 }
 async function refreshDeliveryStatus(){
   if(!document.getElementById('drStatus') && !document.getElementById('hbStatus')
