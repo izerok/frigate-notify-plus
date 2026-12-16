@@ -9279,7 +9279,7 @@ async function runWhatIf(btn){
     const pv = await fetchReplayPreview(next, daysEl ? Number(daysEl.value) : 7);
     out.innerHTML = replayHtml(pv);
   }catch(e){
-    out.textContent = t('whatif.fail');
+    out.textContent = t('whatif.fail') + (e && e.message ? ' (' + e.message + ')' : '');
   }finally{
     if(btn) btn.disabled = false;
   }
