@@ -288,6 +288,38 @@ func Registerv1Routes(api huma.API) {
 		DefaultStatus: http.StatusOK,
 	}, PostFrigateProfile)
 
+	// GET /insights
+	huma.Register(api, huma.Operation{
+		OperationID: "get-insights",
+		Method:      http.MethodGet,
+		Path:        V1_PREFIX + "/insights",
+		Summary:     V1_PREFIX + "/insights",
+		Description: "Read-only ledger insights: cross-camera storm suggestion with replay estimate (never auto-applied) and per-channel trailing-7-day delivery rates with a sample guard",
+		Tags:        []string{"Status"},
+	}, GetInsights)
+
+	// POST /insights/storm/dismiss
+	huma.Register(api, huma.Operation{
+		OperationID:   "post-insights-storm-dismiss",
+		Method:        http.MethodPost,
+		Path:          V1_PREFIX + "/insights/storm/dismiss",
+		Summary:       V1_PREFIX + "/insights/storm/dismiss",
+		Description:   "Dismiss the cross-camera grouping suggestion for a cooldown (data-dir state, no config change)",
+		Tags:          []string{"Control"},
+		DefaultStatus: http.StatusOK,
+	}, PostStormDismiss)
+
+	// POST /insights/storm/undismiss
+	huma.Register(api, huma.Operation{
+		OperationID:   "post-insights-storm-undismiss",
+		Method:        http.MethodPost,
+		Path:          V1_PREFIX + "/insights/storm/undismiss",
+		Summary:       V1_PREFIX + "/insights/storm/undismiss",
+		Description:   "Undo a storm-suggestion dismissal",
+		Tags:          []string{"Control"},
+		DefaultStatus: http.StatusOK,
+	}, PostStormUndismiss)
+
 	// GET /ledger/summary
 	huma.Register(api, huma.Operation{
 		OperationID: "get-ledger-summary",

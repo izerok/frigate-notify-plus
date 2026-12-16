@@ -37,6 +37,9 @@ func TestPlanBackfill(t *testing.T) {
 	if plan.replay[0].ID != "a" || plan.replay[4].ID != "e" {
 		t.Errorf("replay order = %s..%s, want a..e (oldest first)", plan.replay[0].ID, plan.replay[4].ID)
 	}
+	if len(plan.overflowReviews) != plan.overflow || plan.overflowReviews[0].ID != "f" {
+		t.Errorf("overflow reviews = %v, want %d starting at f", plan.overflowReviews, plan.overflow)
+	}
 	if len(plan.overflowCameras) != 1 || plan.overflowCameras[0] != "garage" {
 		t.Errorf("overflow cameras = %v", plan.overflowCameras)
 	}

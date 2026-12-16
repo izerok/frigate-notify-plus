@@ -120,6 +120,65 @@ func RecordBackfillResult(st BackfillStatus) {
 		Msg("MQTT backfill finished")
 }
 
+// RecordBackfillOverflowReviews writes one suppressed ledger entry
+// per overflow review (camera, labels, zones, review start time),
+// so the overflow summary's "open the ledger to see them one by
+// one" is literally true and the watermark passing them leaves a
+// trace. Returns how many reviews now have a ledger entry; the
+// caller reports that number, so summary and ledger always agree.
+func RecordBackfillOverflowReviews(reviews []models.Review) int {
+	lang := notifyLang()
+	recorded := 0
+	for _, review := range reviews {
+		started := time.Unix(int64(review.StartTime), 0)
+		labels := review.Data.Objects
+		if len(labels) == 0 {
+			labels = review.Data.Audio
+		}
+		var body string
+		if normLang(lang) == "en" {
+			body = fmt.Sprintf("During the MQTT outage: %s on %s at %s — past the per-run replay cap, folded into the overflow summary instead of ringing on its own.",
+				strings.Join(labels, ", "), review.Camera, started.Format("15:04"))
+		} else {
+			body = fmt.Sprintf("MQTT 断联期间：%s 在 %s（%s），超过单次回补上限，合并进超量汇总，没有单独响。",
+				strings.Join(labels, ", "), review.Camera, started.Format("15:04"))
+		}
+		event := summaryEvent(body, started)
+		event.Camera = review.Camera
+		event.Extra.ReviewID = review.ID
+		event.Extra.Backfill = true
+		if len(labels) > 0 {
+			event.Label = labels[0]
+		}
+		entry := baseEntry(event)
+		entry.Time = started
+		entry.GenAITitle = ""
+		entry.GenAISummary = ""
+		entry.Labels = labels
+		entry.Zones = review.Data.Zones
+		entry.Kind = KindAlert
+		entry.Decision = DecisionSuppressed
+		entry.ReasonCode = ReasonBackfillOverflow
+		entry.ReasonArgs = map[string]string{
+			"camera":     review.Camera,
+			"labels":     strings.Join(labels, ","),
+			"started_at": started.Format(time.RFC3339),
+		}
+		entry.Gates = []GateOutcome{{Gate: "backfill", Outcome: GateDrop, Detail: ReasonBackfillOverflow}}
+		entry.OK = false
+		entry.Result = resultForDecision(DecisionSuppressed, ReasonBackfillOverflow)
+		entry.Detail = body
+		entry.DetailCode = "backfill_overflow_entry"
+		entry.DetailArgs = entry.ReasonArgs
+		entry.Backfill = true
+		prependHistory(entry)
+		if ReviewKnown(review.ID) {
+			recorded++
+		}
+	}
+	return recorded
+}
+
 // SendBackfillOverflowSummary sends ONE summary for the reviews past
 // the per-run replay cap, instead of ringing once per review after a
 // long outage. It respects the global switch, a still-active

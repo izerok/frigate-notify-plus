@@ -77,7 +77,7 @@ try {
         String(res.groupingDefault));
       check(`invalid window refused 422 ${lang}`, res.badStatus === 422, String(res.badStatus));
       check(`unknown bucket for sub-label filter ${lang}`,
-        !res.unknownBy || (res.unknownBy.score_or_sublabel_filter || 0) >= 0,
+        !!res.unknownBy && (res.unknownBy.score_or_sublabel_filter || 0) > 0,
         JSON.stringify(res.unknownBy));
       check(`stale proposal preview refused ${lang}`, res.staleStatus === 409, String(res.staleStatus));
     });
@@ -115,7 +115,7 @@ try {
       }, null, { timeout: 10000 }).catch(() => {});
       const txt = await page.evaluate(() =>
         document.getElementById('whatIfResult')?.textContent.trim() || '');
-      const want = lang === 'zh' ? /账本|没有可回放/ : /ledger|No replayable/i;
+      const want = lang === 'zh' ? /账本 \d+ 条/ : /\d+ ledger entries/;
       check(`what-if result from backend ${lang}`, want.test(txt), txt.slice(0, 600));
       await page.uncheck('#whatIfSimIncident');
     });
@@ -156,7 +156,7 @@ try {
         inp.dispatchEvent(new Event('change', { bubbles: true }));
         return out;
       });
-      const want = lang === 'zh' ? /账本 \d|没有可回放/ : /ledger entries|No replayable/i;
+      const want = lang === 'zh' ? /账本 \d+ 条/ : /\d+ ledger entries/;
       check(`cooldown save shows modal + replay ${lang}`,
         st.modalShown && want.test(st.replay), JSON.stringify(st).slice(0, 600));
     });

@@ -169,7 +169,7 @@ func PostReplayPreview(ctx context.Context, input *ReplayPreviewInput) (*ReplayP
 		return nil, huma.NewError(422, "proposed config is invalid, preview not run: "+joinErrs(errs))
 	}
 	resp := &ReplayPreviewOutput{}
-	resp.Body.Preview = notifier.ReplayPreviewFor(proposed, input.Body.Days, time.Now())
+	resp.Body.Preview = notifier.ReplayPreviewAgainst(proposed, config.ConfigData, input.Body.Days, time.Now())
 	return resp, nil
 }
 
@@ -217,7 +217,7 @@ func PostProposalPreview(ctx context.Context, input *ProposalPreviewInput) (*Pro
 	resp := &ProposalPreviewOutput{}
 	resp.Body.ID = proposal.ID
 	resp.Body.PatchSummary = proposal.PatchSummaryZh
-	resp.Body.Preview = notifier.ReplayPreviewFor(patched, input.Body.Days, time.Now())
+	resp.Body.Preview = notifier.ReplayPreviewAgainst(patched, config.ConfigData, input.Body.Days, time.Now())
 	return resp, nil
 }
 

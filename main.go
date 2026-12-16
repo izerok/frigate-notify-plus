@@ -243,6 +243,9 @@ func main() {
 		// MQTT outage-backfill watermark + last result (opt-in; the
 		// file is only created while backfill is enabled).
 		events.SetBackfillStateFile(filepath.Join(config.DataDir, "mqtt_backfill.json"))
+		// Storm-suggestion dismissal cooldown (the file is only
+		// created when the user dismisses the suggestion).
+		notifier.SetInsightsStateFile(filepath.Join(config.DataDir, "insights.json"))
 	}
 
 	// External heartbeat check-in: live-config loop (console changes

@@ -111,9 +111,11 @@ func TestReplayUnknownBucket(t *testing.T) {
 	cfg := replayCfg(models.General{})
 	cfg.Alerts.Webhook[0].Filters.Sublabels = []string{"alice"}
 	out := ReplayPreviewFor(cfg, 7, now)
-	if out.Unknown != 2 || out.UnknownBy["score_or_sublabel_filter"] != 1 ||
-		out.UnknownBy["upstream_filter"] != 1 {
-		t.Fatalf("unknown=%d by=%v, want 2 (1 score/sublabel + 1 upstream)", out.Unknown, out.UnknownBy)
+	// The upstream label-blocked entry is now re-judged (labels pass
+	// under the proposal) and lands in the same provider-filter
+	// unknown bucket as the sent entry.
+	if out.Unknown != 2 || out.UnknownBy["score_or_sublabel_filter"] != 2 {
+		t.Fatalf("unknown=%d by=%v, want 2 score/sublabel", out.Unknown, out.UnknownBy)
 	}
 	if out.WouldSend != 0 || out.NewlySuppressed != 0 {
 		t.Fatalf("unknown entries leaked into verdicts: %+v", out)
@@ -127,8 +129,8 @@ func TestReplayUnknownBucket(t *testing.T) {
 		Targets: []models.RoutingTarget{{Provider: "webhook", Index: models.IntPtr(0)}},
 	}}}
 	out2 := ReplayPreviewFor(cfg2, 7, now)
-	if out2.UnknownBy["threat_unknown"] != 1 {
-		t.Fatalf("threat unknown=%v, want threat_unknown=1", out2.UnknownBy)
+	if out2.UnknownBy["threat_unknown"] != 2 {
+		t.Fatalf("threat unknown=%v, want threat_unknown=2 (both entries re-judged upstream)", out2.UnknownBy)
 	}
 }
 
@@ -188,5 +190,127 @@ func TestProfileMetasMatchLiveSenders(t *testing.T) {
 			t.Fatalf("meta[%d]=%+v live=%s#%d enabled=%v", i, metas[i],
 				live[i].name, live[i].index, live[i].enabled)
 		}
+	}
+}
+
+// Upstream honesty (r20 B1): widening quiet hours or excluding a
+// camera must show an impact, not "no change".
+func TestReplayUpstreamQuietAndExclude(t *testing.T) {
+	now := time.Date(2026, 12, 16, 12, 0, 0, 0, time.Local)
+	night := time.Date(2026, 12, 15, 23, 30, 0, 0, time.Local)
+	seedReplayHistory(t, []HistoryEntry{
+		sentEntry("night", "front_door", "person", night),
+		sentEntry("day", "garage", "car", now.Add(-time.Hour)),
+	})
+	current := replayCfg(models.General{})
+
+	quiet := replayCfg(models.General{})
+	quiet.Alerts.Quiet = models.Quiet{Start: "23:00", End: "07:00"}
+	out := ReplayPreviewAgainst(quiet, current, 7, now)
+	if out.NewlySuppressed != 1 || out.SuppressedBy[ReasonQuietGlobal] != 1 || out.WouldSend != 1 {
+		t.Fatalf("quiet preview=%+v by=%v, want 1 newly suppressed (quiet_global), 1 send",
+			out, out.SuppressedBy)
+	}
+
+	excl := replayCfg(models.General{})
+	excl.Frigate.Cameras.Exclude = []string{"garage"}
+	out = ReplayPreviewAgainst(excl, current, 7, now)
+	if out.NewlySuppressed != 1 || out.SuppressedBy[ReasonCameraExcluded] != 1 {
+		t.Fatalf("exclude preview=%+v by=%v, want 1 camera_excluded", out, out.SuppressedBy)
+	}
+
+	labels := replayCfg(models.General{})
+	labels.Alerts.Labels.Block = []string{"car"}
+	out = ReplayPreviewAgainst(labels, current, 7, now)
+	if out.NewlySuppressed != 1 || out.SuppressedBy[ReasonLabelBlocked] != 1 {
+		t.Fatalf("label preview=%+v by=%v, want 1 label_blocked", out, out.SuppressedBy)
+	}
+
+	zones := replayCfg(models.General{})
+	zones.Alerts.Zones.Unzoned = "drop"
+	out = ReplayPreviewAgainst(zones, current, 7, now)
+	if out.NewlySuppressed != 2 || out.SuppressedBy[ReasonZoneUnzoned] != 2 {
+		t.Fatalf("zone preview=%+v by=%v, want 2 zone_unzoned", out, out.SuppressedBy)
+	}
+}
+
+// Nosnap is unrecorded: tightening it lands in the unknown bucket
+// with its own reason; leaving it unchanged judges normally.
+func TestReplayNosnapUnknownOnlyWhenTightened(t *testing.T) {
+	now := time.Date(2026, 12, 16, 12, 0, 0, 0, time.Local)
+	seedReplayHistory(t, []HistoryEntry{
+		sentEntry("a", "front_door", "person", now.Add(-time.Hour)),
+	})
+	proposed := replayCfg(models.General{NoSnap: "drop"})
+	current := replayCfg(models.General{NoSnap: "allow"})
+	out := ReplayPreviewAgainst(proposed, current, 7, now)
+	if out.Unknown != 1 || out.UnknownBy["nosnap_unknown"] != 1 || out.NewlySuppressed != 0 {
+		t.Fatalf("tightened nosnap=%+v by=%v, want unknown nosnap_unknown=1", out, out.UnknownBy)
+	}
+	out = ReplayPreviewAgainst(proposed, proposed, 7, now)
+	if out.Unknown != 0 || out.WouldSend != 1 {
+		t.Fatalf("unchanged nosnap=%+v, want judged send=1 unknown=0", out)
+	}
+}
+
+// Decomposition honesty (r20 B2): suppressed_by sums to
+// newly_suppressed; still-suppressed decomposes separately.
+func TestReplayDecompositionSums(t *testing.T) {
+	now := time.Date(2026, 12, 16, 12, 0, 0, 0, time.Local)
+	base := now.Add(-time.Hour)
+	held := sentEntry("held", "front_door", "person", base.Add(time.Minute))
+	held.Decision = DecisionSuppressed
+	held.ReasonCode = ReasonCooldown
+	seedReplayHistory(t, []HistoryEntry{
+		sentEntry("a", "front_door", "person", base),
+		held,
+		sentEntry("c", "front_door", "person", base.Add(2*time.Minute)),
+	})
+	out := ReplayPreviewFor(replayCfg(models.General{Cooldown: 300}), 7, now)
+	sum := 0
+	for _, n := range out.SuppressedBy {
+		sum += n
+	}
+	if out.NewlySuppressed != 1 || sum != out.NewlySuppressed {
+		t.Fatalf("newly=%d decomposition sum=%d by=%v, want 1=1", out.NewlySuppressed, sum, out.SuppressedBy)
+	}
+	stillSum := 0
+	for _, n := range out.StillSuppressedBy {
+		stillSum += n
+	}
+	if out.StillSuppressed != 1 || stillSum != 1 || out.StillSuppressedBy[ReasonCooldown] != 1 {
+		t.Fatalf("still=%d sum=%d by=%v, want 1 cooldown", out.StillSuppressed, stillSum, out.StillSuppressedBy)
+	}
+}
+
+// Relaxing an upstream filter releases what it held: a
+// label-blocked entry rings when the proposal allows the label.
+func TestReplayUpstreamNewlyReleased(t *testing.T) {
+	now := time.Date(2026, 12, 16, 12, 0, 0, 0, time.Local)
+	held := sentEntry("h", "front_door", "person", now.Add(-time.Hour))
+	held.Decision = DecisionSuppressed
+	held.ReasonCode = ReasonLabelBlocked
+	seedReplayHistory(t, []HistoryEntry{held})
+	out := ReplayPreviewFor(replayCfg(models.General{}), 7, now)
+	if out.NewlyReleased != 1 || out.WouldSend != 1 || out.Unknown != 0 {
+		t.Fatalf("upstream release=%+v, want released=1 send=1 unknown=0", out)
+	}
+}
+
+// Threat unknown judged at all three levels: a min=max=1 rule
+// differs only in the middle and must land in the unknown bucket.
+func TestReplayThreatMiddleBandUnknown(t *testing.T) {
+	now := time.Date(2026, 12, 16, 12, 0, 0, 0, time.Local)
+	seedReplayHistory(t, []HistoryEntry{
+		sentEntry("a", "front_door", "person", now.Add(-time.Hour)),
+	})
+	cfg := replayCfg(models.General{})
+	cfg.Alerts.Routing = models.Routing{NoMatch: "none", Rules: []models.RoutingRule{{
+		Name: "suspicious-only", MinThreat: models.IntPtr(1), MaxThreat: models.IntPtr(1),
+		Targets: []models.RoutingTarget{{Provider: "webhook", Index: models.IntPtr(0)}},
+	}}}
+	out := ReplayPreviewFor(cfg, 7, now)
+	if out.UnknownBy["threat_unknown"] != 1 {
+		t.Fatalf("middle-band threat unknown=%v, want threat_unknown=1", out.UnknownBy)
 	}
 }

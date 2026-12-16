@@ -3,6 +3,7 @@ package notifier
 import (
 	"slices"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/izerok/frigate-notify-plus/config"
@@ -26,9 +27,17 @@ import (
 //   - A routing rule with a threat bound, judged on an entry whose
 //     threat was never known, is evaluated at both extremes; if the
 //     routed set differs, the entry is unknown, not guessed.
-//   - Entries the event layer suppressed before the send funnel
-//     (label/zone/score/quiet filters upstream) cannot be re-judged
-//     here and land in the unknown bucket with that reason.
+//   - Upstream (event-layer) filters are re-judged from the fields
+//     the ledger does record: excluded cameras, global quiet hours
+//     at the entry's own clock, zones and labels. What the ledger
+//     does not record — snapshot presence (nosnap), detection
+//     score, sub-label, license plate, audio-only — is unknown
+//     when the proposal tightens that gate versus the current
+//     config; when it is unchanged, an entry that rang (or was
+//     held downstream) demonstrably passed it, and one held by
+//     that very gate stays held. Stateful dedupe (notify_once /
+//     already-notified zone) and backfill-overflow entries (never
+//     judged live) stay unknown rather than guessed.
 //   - Switch and mute history is not recorded; the preview assumes
 //     switches on and nothing muted, and says so in Assumptions.
 //   - Sample size and actual coverage are reported; a thin sample is
@@ -73,15 +82,189 @@ func profileMetas(cfg config.Config) []profileMeta {
 	return out
 }
 
-// upstreamReasons are suppressions decided before the send funnel
-// (events package); the preview cannot re-judge them from ledger
-// fields alone.
-var upstreamReasons = map[string]bool{
-	ReasonDetectionOnly: true, ReasonAudioOnly: true, ReasonCameraExcluded: true,
-	ReasonNoMedia: true, ReasonNotifyOnce: true, ReasonAlreadyNotifiedZone: true,
-	ReasonNosnap: true, ReasonQuietGlobal: true, ReasonZoneBlocked: true,
-	ReasonZoneUnzoned: true, ReasonLabelBlocked: true, ReasonLabelNotAllowed: true,
-	ReasonSublabelBlocked: true, ReasonMinScore: true, ReasonLicensePlate: true,
+// upstreamJudge re-judges the event-layer filters for one ledger
+// entry under the proposed config, comparing unrecorded-field
+// gates against the current config (see the honesty rules above).
+// It returns a suppression reason, or an unknown-bucket reason, or
+// neither when the entry passes upstream. origRang is what
+// actually happened; e.ReasonCode says where it stopped.
+func upstreamJudge(proposed, current config.Config, e HistoryEntry, origRang bool) (suppress, unknown string) {
+	// Stateful / never-judged entries cannot be re-judged honestly.
+	switch e.ReasonCode {
+	case ReasonNotifyOnce, ReasonAlreadyNotifiedZone:
+		if !origRang {
+			return "", "upstream_filter"
+		}
+	case ReasonBackfillOverflow:
+		if !origRang {
+			return "", "backfill_overflow"
+		}
+	}
+	// Detection-severity reviews: known from the recorded reason.
+	if e.ReasonCode == ReasonDetectionOnly && !proposed.Alerts.General.NotifyDetections {
+		return ReasonDetectionOnly, ""
+	}
+	// Audio-only: the ledger does not record the event type.
+	if strings.EqualFold(proposed.Alerts.General.AudioOnly, "drop") {
+		if e.ReasonCode == ReasonAudioOnly {
+			return ReasonAudioOnly, ""
+		}
+		if !strings.EqualFold(current.Alerts.General.AudioOnly, "drop") {
+			return "", "audio_only_unknown"
+		}
+		if upstreamBefore(e.ReasonCode, ReasonAudioOnly) {
+			return "", "audio_only_unknown"
+		}
+	}
+	// Excluded cameras: recorded camera, exact.
+	if slices.Contains(proposed.Frigate.Cameras.Exclude, e.Camera) {
+		return ReasonCameraExcluded, ""
+	}
+	// No media at all is a fact about the event, not the config.
+	if e.ReasonCode == ReasonNoMedia {
+		return ReasonNoMedia, ""
+	}
+	// Nosnap: snapshot presence is not in the ledger.
+	if strings.EqualFold(proposed.Alerts.General.NoSnap, "drop") {
+		if e.ReasonCode == ReasonNosnap {
+			return ReasonNosnap, ""
+		}
+		if !strings.EqualFold(current.Alerts.General.NoSnap, "drop") {
+			return "", "nosnap_unknown"
+		}
+		if upstreamBefore(e.ReasonCode, ReasonNosnap) {
+			return "", "nosnap_unknown"
+		}
+	}
+	// Global quiet hours at the entry's own clock.
+	if quietAt(proposed.Alerts.Quiet, e.Time) {
+		return ReasonQuietGlobal, ""
+	}
+	// Zones from the ledger (empty = unzoned as recorded).
+	z := proposed.Alerts.Zones
+	if strings.EqualFold(z.Unzoned, "drop") && len(e.Zones) == 0 {
+		return ReasonZoneUnzoned, ""
+	}
+	for _, zone := range e.Zones {
+		if slices.Contains(z.Block, zone) {
+			return ReasonZoneBlocked, ""
+		}
+	}
+	if len(z.Allow) > 0 && len(e.Zones) > 0 &&
+		!slices.ContainsFunc(e.Zones, func(zone string) bool { return slices.Contains(z.Allow, zone) }) {
+		return ReasonZoneBlocked, ""
+	}
+	// Unzoned with an allow list passes live (the event layer
+	// returns early on no zones unless unzoned=drop, handled above).
+	// Labels: the entry passes if any recorded label passes.
+	lb := proposed.Alerts.Labels
+	labelPass, labelBlocked := false, false
+	for _, label := range e.Labels {
+		if slices.Contains(lb.Block, label) {
+			labelBlocked = true
+			continue
+		}
+		if len(lb.Allow) == 0 || slices.Contains(lb.Allow, label) {
+			labelPass = true
+		}
+	}
+	if !labelPass {
+		if labelBlocked {
+			return ReasonLabelBlocked, ""
+		}
+		return ReasonLabelNotAllowed, ""
+	}
+	// Minimum score: the score is not in the ledger.
+	if proposed.Alerts.Labels.MinScore > current.Alerts.Labels.MinScore {
+		return "", "min_score_unknown"
+	}
+	if e.ReasonCode == ReasonMinScore {
+		if proposed.Alerts.Labels.MinScore >= current.Alerts.Labels.MinScore &&
+			proposed.Alerts.Labels.MinScore > 0 {
+			return ReasonMinScore, ""
+		}
+		if proposed.Alerts.Labels.MinScore > 0 {
+			return "", "min_score_unknown"
+		}
+	}
+	if proposed.Alerts.Labels.MinScore > 0 && upstreamBefore(e.ReasonCode, ReasonMinScore) {
+		return "", "min_score_unknown"
+	}
+	// Sub-label / license plate allow+block lists.
+	if r, u := listGateUnknown(proposed.Alerts.SubLabels, current.Alerts.SubLabels,
+		e.ReasonCode, ReasonSublabelBlocked, "sublabel_unknown"); r != "" || u != "" {
+		return r, u
+	}
+	if r, u := listGateUnknown(
+		models.Labels{Allow: proposed.Alerts.LicensePlate.Allow, Block: proposed.Alerts.LicensePlate.Block},
+		models.Labels{Allow: current.Alerts.LicensePlate.Allow, Block: current.Alerts.LicensePlate.Block},
+		e.ReasonCode, ReasonLicensePlate, "license_plate_unknown"); r != "" || u != "" {
+		return r, u
+	}
+	return "", ""
+}
+
+// upstreamBefore reports whether an entry stopped at a gate before
+// the named one in live order, so whether it would pass the named
+// (unrecorded-field) gate is genuinely unknown. Downstream reasons
+// and rang entries passed every upstream gate.
+func upstreamBefore(reason, gate string) bool {
+	order := []string{ReasonDetectionOnly, ReasonAudioOnly, ReasonCameraExcluded,
+		ReasonNoMedia, ReasonNosnap, ReasonQuietGlobal, ReasonZoneBlocked,
+		ReasonZoneUnzoned, ReasonLabelBlocked, ReasonLabelNotAllowed,
+		ReasonMinScore, ReasonSublabelBlocked, ReasonLicensePlate}
+	ri, gi := -1, -1
+	for i, r := range order {
+		if r == reason {
+			ri = i
+		}
+		if r == gate {
+			gi = i
+		}
+	}
+	return ri >= 0 && gi >= 0 && ri < gi
+}
+
+// listGateUnknown judges an allow/block list gate whose value
+// (sub-label, plate) the ledger does not record.
+func listGateUnknown(proposed, current models.Labels, origReason, reason, unknown string) (string, string) {
+	proposedSet := len(proposed.Allow) > 0 || len(proposed.Block) > 0
+	if !proposedSet {
+		return "", ""
+	}
+	same := slices.Equal(proposed.Allow, current.Allow) && slices.Equal(proposed.Block, current.Block)
+	if origReason == reason {
+		if same {
+			return reason, ""
+		}
+		return "", unknown
+	}
+	if !same {
+		return "", unknown
+	}
+	if upstreamBefore(origReason, reason) {
+		return "", unknown
+	}
+	return "", ""
+}
+
+// quietAt mirrors the live quiet-hours check (strictly inside the
+// window, overnight wraps) at an explicit clock. An unset bound
+// means no quiet hours.
+func quietAt(q models.Quiet, at time.Time) bool {
+	if q.Start == "" || q.End == "" {
+		return false
+	}
+	start, err1 := time.Parse("15:04", q.Start)
+	end, err2 := time.Parse("15:04", q.End)
+	if err1 != nil || err2 != nil || start.Equal(end) {
+		return false
+	}
+	cur, _ := time.Parse("15:04:05", at.Format("15:04:05"))
+	if end.Before(start) {
+		return cur.After(start) || cur.Before(end)
+	}
+	return cur.After(start) && cur.Before(end)
 }
 
 // ReplayPreview is the counted outcome of one replay. Sample ids are
@@ -97,15 +280,21 @@ type ReplayPreview struct {
 	Reliable      bool      `json:"reliable"`
 	// WouldSend counts first rings that pass every gate under the
 	// proposed config; summaries are counted separately.
-	WouldSend         int            `json:"would_send"`
-	VisitSummaries    int            `json:"visit_summaries"`
-	IncidentSummaries int            `json:"incident_summaries"`
-	IncidentFolded    int            `json:"incident_folded"`
-	NewlySuppressed   int            `json:"newly_suppressed"`
-	SuppressedBy      map[string]int `json:"suppressed_by,omitempty"`
-	NewlyReleased     int            `json:"newly_released"`
-	StillSent         int            `json:"still_sent"`
+	WouldSend         int `json:"would_send"`
+	VisitSummaries    int `json:"visit_summaries"`
+	IncidentSummaries int `json:"incident_summaries"`
+	IncidentFolded    int `json:"incident_folded"`
+	NewlySuppressed   int `json:"newly_suppressed"`
+	// SuppressedBy decomposes NewlySuppressed only, so the parts
+	// always sum to the headline "fewer rings" number.
+	SuppressedBy  map[string]int `json:"suppressed_by,omitempty"`
+	NewlyReleased int            `json:"newly_released"`
+	StillSent     int            `json:"still_sent"`
+	// StillSuppressed were held back before and still are;
+	// StillSuppressedBy is their own decomposition, never mixed
+	// into SuppressedBy.
 	StillSuppressed   int            `json:"still_suppressed"`
+	StillSuppressedBy map[string]int `json:"still_suppressed_by,omitempty"`
 	Unknown           int            `json:"unknown"`
 	UnknownBy         map[string]int `json:"unknown_by,omitempty"`
 	// Feedback impact among newly suppressed: useful marks are the
@@ -120,8 +309,17 @@ type ReplayPreview struct {
 }
 
 // ReplayPreviewFor replays the retained ledger through cfg over the
-// trailing days window ending at now. Read-only.
+// trailing days window ending at now, comparing unrecorded-field
+// upstream gates against the live config. Read-only.
 func ReplayPreviewFor(cfg config.Config, days int, now time.Time) ReplayPreview {
+	return ReplayPreviewAgainst(cfg, config.ConfigData, days, now)
+}
+
+// ReplayPreviewAgainst is ReplayPreviewFor with the current config
+// explicit (the API passes the saved config; the storm suggestion
+// passes it too, so unchanged unrecorded-field gates are judged by
+// what actually happened instead of flooding the unknown bucket).
+func ReplayPreviewAgainst(cfg, current config.Config, days int, now time.Time) ReplayPreview {
 	if days < 1 {
 		days = 7
 	}
@@ -144,8 +342,9 @@ func ReplayPreviewFor(cfg config.Config, days int, now time.Time) ReplayPreview 
 
 	out := ReplayPreview{
 		Days: days, Sample: len(entries),
-		SuppressedBy: map[string]int{}, UnknownBy: map[string]int{},
-		Samples: map[string][]string{}, HighestThreatSuppressed: -1,
+		SuppressedBy: map[string]int{}, StillSuppressedBy: map[string]int{},
+		UnknownBy: map[string]int{},
+		Samples:   map[string][]string{}, HighestThreatSuppressed: -1,
 		Assumptions: []string{"switches_assumed_on", "mutes_assumed_off"},
 	}
 	if len(entries) > 0 {
@@ -184,6 +383,36 @@ func ReplayPreviewFor(cfg config.Config, days int, now time.Time) ReplayPreview 
 		out.UnknownBy[why]++
 		addSample("unknown", e.ID)
 	}
+	// count folds one judged entry into the preview. The two
+	// decompositions stay separate so each sums to its headline.
+	count := func(e HistoryEntry, origRang bool, suppressReason string, threat int, threatKnown bool) {
+		switch {
+		case suppressReason == "" && origRang:
+			out.WouldSend++
+			out.StillSent++
+		case suppressReason == "" && !origRang:
+			out.WouldSend++
+			out.NewlyReleased++
+			addSample("newly_released", e.ID)
+		case suppressReason != "" && origRang:
+			out.NewlySuppressed++
+			out.SuppressedBy[suppressReason]++
+			addSample("newly_suppressed", e.ID)
+			if e.Feedback == FeedbackUseful {
+				out.UsefulSuppressed++
+				addSample("useful_suppressed", e.ID)
+			}
+			if e.Feedback == FeedbackFalseAlarm {
+				out.FalseAlarmSuppressed++
+			}
+			if threatKnown && threat > out.HighestThreatSuppressed {
+				out.HighestThreatSuppressed = threat
+			}
+		default:
+			out.StillSuppressed++
+			out.StillSuppressedBy[suppressReason]++
+		}
+	}
 
 	for _, e := range entries {
 		origRang := false
@@ -193,10 +422,6 @@ func ReplayPreviewFor(cfg config.Config, days int, now time.Time) ReplayPreview 
 		}
 		if len(e.Labels) == 0 || e.Camera == "" {
 			unknown(e, "missing_label_or_camera")
-			continue
-		}
-		if !origRang && upstreamReasons[e.ReasonCode] {
-			unknown(e, "upstream_filter")
 			continue
 		}
 		event := models.Event{
@@ -220,6 +445,17 @@ func ReplayPreviewFor(cfg config.Config, days int, now time.Time) ReplayPreview 
 			event.Extra.GenAIThreatLevel = []string{"Normal", "Suspicious", "Critical"}[threat]
 		}
 		events := []models.Event{event}
+
+		// Upstream event-layer filters first, mirroring live order:
+		// widening quiet hours or excluding a camera must show up
+		// here, not as "no impact".
+		if suppress, why := upstreamJudge(cfg, current, e, origRang); why != "" {
+			unknown(e, why)
+			continue
+		} else if suppress != "" {
+			count(e, origRang, suppress, threat, threatKnown)
+			continue
+		}
 
 		// Provider filters at the entry's own clock. A profile whose
 		// filter needs score/sub-label data the ledger lacks is
@@ -253,12 +489,20 @@ func ReplayPreviewFor(cfg config.Config, days int, now time.Time) ReplayPreview 
 			}
 		}
 		if !threatKnown && routingHasThreatBound(cfg.Alerts.Routing) && len(known) > 0 {
-			// Judge at both threat extremes; only a routed set that
+			// Judge at all three threat levels (a min=max=1 rule
+			// differs only in the middle); only a routed set that
 			// changes with the unknown verdict is honestly unknown.
-			hi := event
-			hi.Extra.GenAIThreatLevel = "Critical"
-			keptHi, _ := applyRoutingExplainFor(cfg.Alerts.Routing, known, []models.Event{hi})
-			if !sameSenderKeys(kept, keptHi) {
+			threatUnknown := false
+			for _, level := range []string{"Suspicious", "Critical"} {
+				alt := event
+				alt.Extra.GenAIThreatLevel = level
+				keptAlt, _ := applyRoutingExplainFor(cfg.Alerts.Routing, known, []models.Event{alt})
+				if !sameSenderKeys(kept, keptAlt) {
+					threatUnknown = true
+					break
+				}
+			}
+			if threatUnknown {
 				unknown(e, "threat_unknown")
 				continue
 			}
@@ -326,32 +570,7 @@ func ReplayPreviewFor(cfg config.Config, days int, now time.Time) ReplayPreview 
 			}
 		}
 
-		switch {
-		case suppressReason == "" && origRang:
-			out.WouldSend++
-			out.StillSent++
-		case suppressReason == "" && !origRang:
-			out.WouldSend++
-			out.NewlyReleased++
-			addSample("newly_released", e.ID)
-		case suppressReason != "" && origRang:
-			out.NewlySuppressed++
-			out.SuppressedBy[suppressReason]++
-			addSample("newly_suppressed", e.ID)
-			if e.Feedback == FeedbackUseful {
-				out.UsefulSuppressed++
-				addSample("useful_suppressed", e.ID)
-			}
-			if e.Feedback == FeedbackFalseAlarm {
-				out.FalseAlarmSuppressed++
-			}
-			if threatKnown && threat > out.HighestThreatSuppressed {
-				out.HighestThreatSuppressed = threat
-			}
-		default:
-			out.StillSuppressed++
-			out.SuppressedBy[suppressReason]++
-		}
+		count(e, origRang, suppressReason, threat, threatKnown)
 	}
 	// Close whatever is still open at the window end: summaries that
 	// would follow once it goes quiet count toward the preview.
@@ -359,6 +578,9 @@ func ReplayPreviewFor(cfg config.Config, days int, now time.Time) ReplayPreview 
 	out.IncidentSummaries += len(incidents.flushExpired(now.Add(24 * time.Hour)))
 	if len(out.SuppressedBy) == 0 {
 		out.SuppressedBy = nil
+	}
+	if len(out.StillSuppressedBy) == 0 {
+		out.StillSuppressedBy = nil
 	}
 	if len(out.UnknownBy) == 0 {
 		out.UnknownBy = nil

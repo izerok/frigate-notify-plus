@@ -93,6 +93,11 @@ const (
 	ReasonSignalCooldown      = "signal_cooldown"
 	ReasonFallbackDuplicate   = "fallback_duplicate"
 	ReasonFallbackMissing     = "fallback_missing"
+	// ReasonBackfillOverflow marks a review recovered after an MQTT
+	// outage that was past the per-run replay cap: not replayed
+	// one by one, folded into the overflow summary, and recorded
+	// per review so the summary's "see them in the ledger" is true.
+	ReasonBackfillOverflow = "backfill_overflow"
 )
 
 // GateOutcome is one gate in an entry's decision chain, in evaluation
