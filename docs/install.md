@@ -6,7 +6,7 @@ Most configuration can also be done through the built-in Web UI console — see 
 
 ## Docker (Recommended)
 
-The image is published on the GitHub Container Registry (GHCR). Pull it and run it with the host network so it can reach Frigate and MQTT on the LAN:
+The image is published on the GitHub Container Registry (GHCR) and Docker Hub (same build, amd64 + arm64). Pull it and run it with the host network so it can reach Frigate and MQTT on the LAN:
 
 ```bash
 docker pull ghcr.io/izerok/frigate-notify-plus:v0.26.0
@@ -15,6 +15,8 @@ docker run -d --name frigate-notify-plus --network host \
   -e TZ=Asia/Shanghai \
   ghcr.io/izerok/frigate-notify-plus:v0.26.0
 ```
+
+Docker Hub carries the same build: `zerozzcc/frigate-notify-plus:v0.26.0` (swap it for the GHCR image above).
 
 Mount a host directory on `/data` (replace `/srv/frigate-notify-plus` with your path). The data directory holds `config.yml`, `logs/`, `mute.json`, `switches.json`, `templates/`, `history.jsonl` (the delivery ledger), `backups/` and — when enabled — `homekit/` pairing data and `auth.json` (console password), so config, ledger and pairing survive container recreation — deleting the container does not delete the data. No `config.yml` file mount is needed.
 
@@ -43,7 +45,7 @@ sha256sum -c sha256sums.txt
 docker load -i <tar.gz>
 ```
 
-The image inside the tar is tagged `frigate-notify-plus:webui-<short-sha>` (for example `frigate-notify-plus:webui-52e7e9a`). Run it the same way as above, using that local image tag.
+The image inside the tar is tagged `frigate-notify-plus:webui-<short-sha>` (for example `frigate-notify-plus:webui-46527d5`). Run it the same way as above, using that local image tag.
 
 The data directory can be changed with the `FN_DATA_DIR` environment variable (or the `-d` flag), and the config file location can still be overridden with the `FN_CONFIGFILE` environment variable (or the `-c` flag) — for example, to keep using a single mounted config file:
 
