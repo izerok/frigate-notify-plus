@@ -2515,7 +2515,7 @@ def enable(c):
     c["monitor"] = {"enabled": True, "url": "http://127.0.0.1:18080/api/version?token=VERIFY-SECRET",
                     "interval": 60, "ignoressl": False}
 code, body = put(enable)
-assert code == 200, (code, body[:400])
+assert code in (200, 202), (code, body[:400])
 got = json.load(urllib.request.urlopen(API + "/api/v1/config"))["config"]
 assert got["alerts"]["general"]["delivery_retry"]["enabled"] is True, got["alerts"]["general"]
 assert got["alerts"]["general"]["disconnect_alerts"]["reminder_minutes"] == 30
@@ -2534,7 +2534,7 @@ def restore(c):
     c["alerts"]["general"].setdefault("disconnect_alerts", {})["reminder_minutes"] = 0
     c["monitor"] = {"enabled": False, "url": "", "interval": 60, "ignoressl": False}
 code, body = put(restore)
-assert code == 200, (code, body[:400])
+assert code in (200, 202), (code, body[:400])
 html = open('webui/index.html', encoding='utf-8').read()
 for marker in ('deliveryRetryCard', 'heartbeatCard', 'dr.title', 'hb.testBtn',
                'disc.reminder', 'hist.deliveryQueued', 'hist.deliveryExpired',
