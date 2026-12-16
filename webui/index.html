@@ -2097,9 +2097,11 @@ details.help-fold:not([open]) .field-help{ display:none; }
    stays within its 2.2-screen density budget. */
 @media (min-width:900px){
   details.sub-fold:has(>#deliveryRetryCard),details.sub-fold:has(>#heartbeatCard),
+  details.sub-fold:has(>#backfillCard),
   #sub-general-proxy,#sub-general-actions,#sub-general-feedback,#sub-general-ask{
     display:inline-block;width:calc(50% - 8px);vertical-align:top;box-sizing:border-box}
-  details.sub-fold:has(>#heartbeatCard),#sub-general-actions,#sub-general-ask{margin-left:16px}
+  details.sub-fold:has(>#heartbeatCard),details.sub-fold:has(>#backfillCard),
+  #sub-general-actions,#sub-general-ask{margin-left:16px}
 }
 #page-config .hint{ display:none; }
 .fb-mark-row{ display:inline-flex; margin-top:var(--s2); }
