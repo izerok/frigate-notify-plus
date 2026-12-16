@@ -15,8 +15,18 @@ import (
 	"github.com/rs/zerolog/log"
 )
 
-// processReview handles querying detections under a review & preparing for sending an alert
+// processReview handles a live review and advances the backfill
+// watermark; recovered reviews enter via processReviewFrom so the
+// watermark only moves by the backfill pass itself.
 func processReview(review models.Review) {
+	noteReviewSeen(review.StartTime)
+	processReviewFrom(review, false)
+}
+
+// processReviewFrom handles querying detections under a review &
+// preparing for sending an alert. backfill marks a review recovered
+// after an MQTT outage; every gate still re-checks current state.
+func processReviewFrom(review models.Review, backfill bool) {
 	if config.ConfigData.Alerts.General.RecheckDelay != 0 {
 		review = recheckReview(review)
 	}
@@ -55,6 +65,7 @@ func processReview(review models.Review) {
 		var ev models.Event
 		ev.Camera = review.Camera
 		ev.Extra.ReviewID = review.ID
+		ev.Extra.Backfill = backfill
 		if len(review.Data.Objects) > 0 {
 			ev.Label = review.Data.Objects[0]
 		}
@@ -72,6 +83,7 @@ func processReview(review models.Review) {
 			audioEvent.StartTime = review.StartTime
 			audioEvent.Extra.Audio = strings.Join(review.Data.Audio, ",")
 			audioEvent.Camera = review.Camera
+			audioEvent.Extra.Backfill = backfill
 			audioEvent.Extra.ReviewLink = config.ConfigData.Frigate.PublicURL + "/review?id=" + review.ID
 			notifier.SendAlert([]models.Event{audioEvent})
 			return
@@ -83,6 +95,7 @@ func processReview(review models.Review) {
 			var ev models.Event
 			ev.Camera = review.Camera
 			ev.Extra.ReviewID = review.ID
+			ev.Extra.Backfill = backfill
 			ev.Extra.Audio = strings.Join(review.Data.Audio, ",")
 			if len(review.Data.Audio) > 0 {
 				ev.Label = review.Data.Audio[0]
@@ -128,6 +141,7 @@ func processReview(review models.Review) {
 
 		// Check that event passes configured filters
 		detection.CurrentZones = detection.Zones
+		detection.Extra.Backfill = backfill
 		if ok, sup := checkEventFilters(detection, false); !ok {
 			detection.Extra.ReviewID = review.ID
 			sup.record(detection)
@@ -197,6 +211,7 @@ func processReview(review models.Review) {
 
 	// Set ReviewID for notification cache tracking
 	detections[0].Extra.ReviewID = review.ID
+	detections[0].Extra.Backfill = backfill
 
 	// Populate GenAI fields from review metadata if available and enabled
 	if models.DerefBool(config.ConfigData.Alerts.General.GenAI.Enabled, true) && review.Data.Metadata != nil {

@@ -61,6 +61,9 @@ var DefaultConfig Config = Config{
 			NotifyDetections: false,
 			RecheckDelay:     0,
 			AudioOnly:        "allow",
+			MQTTBackfill: models.MQTTBackfill{
+				Enabled: models.BoolPtr(false),
+			},
 			DeliveryRetry: models.DeliveryRetry{
 				Enabled:     models.BoolPtr(false),
 				MaxAgeHours: models.IntPtr(6),

@@ -240,6 +240,7 @@ func baseEntry(event models.Event) HistoryEntry {
 		GenAIThreat:   event.Extra.GenAIThreatLevel,
 		Description:   event.Extra.Description,
 		IsGenAIUpdate: event.Extra.IsGenAIUpdate,
+		Backfill:      event.Extra.Backfill,
 	}
 }
 

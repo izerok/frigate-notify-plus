@@ -755,6 +755,9 @@ func (c *Config) normalizePointerDefaults() {
 	if c.Alerts.General.SilenceRecap.Enabled == nil {
 		c.Alerts.General.SilenceRecap.Enabled = models.BoolPtr(false)
 	}
+	if c.Alerts.General.MQTTBackfill.Enabled == nil {
+		c.Alerts.General.MQTTBackfill.Enabled = models.BoolPtr(false)
+	}
 	if c.Alerts.General.AskGenAIEnabled == nil {
 		c.Alerts.General.AskGenAIEnabled = models.BoolPtr(true)
 	}

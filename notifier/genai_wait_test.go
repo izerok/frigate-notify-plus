@@ -223,7 +223,7 @@ func TestGenAIWaitMuteDuringWaitSuppresses(t *testing.T) {
 	}
 	var droppedSeen bool
 	for _, e := range History() {
-		if strings.Contains(e.Detail, "GenAI 等待后未发送") {
+		if e.DetailCode == "held_muted" && strings.Contains(e.Detail, "等 GenAI 的这条首发被静默拦下") {
 			droppedSeen = true
 		}
 	}

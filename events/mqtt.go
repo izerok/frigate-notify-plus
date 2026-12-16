@@ -98,6 +98,7 @@ func DisconnectMQTT() {
 
 // connectionLostHandler logs error message on MQTT connection loss
 func connectionLostHandler(c mqtt.Client, err error) {
+	noteMQTTDown()
 	config.Internal.Status.Health = "frigate mqtt connection lost"
 	config.Internal.Status.Frigate.MQTT = "unreachable"
 	log.Error().
@@ -151,6 +152,11 @@ func connectHandler(client mqtt.Client) {
 	// the birth message, every retained state and every set subscription
 	// are republished here on every (re)connect.
 	onControlsConnected(client)
+
+	// Outage backfill (opt-in, default off): recover reviews missed
+	// while disconnected. The first connect covers process startup.
+	// Async so a slow Frigate API never blocks subscription setup.
+	go maybeBackfill()
 }
 
 // handleMQTTMsg processes incoming MQTT messages depending on topic

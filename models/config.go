@@ -320,6 +320,7 @@ type General struct {
 	SilenceRecap     SilenceRecap     `koanf:"silence_recap" yaml:"silence_recap,omitempty" json:"silence_recap,omitempty" doc:"One summary after a mute or quiet hours end, covering what was held back"`
 	DisconnectAlerts DisconnectAlerts `koanf:"disconnect_alerts" yaml:"disconnect_alerts,omitempty" json:"disconnect_alerts,omitempty" doc:"Alerts when Frigate, MQTT or a camera disconnects (and recovers)"`
 	DeliveryRetry    DeliveryRetry    `koanf:"delivery_retry" yaml:"delivery_retry,omitempty" json:"delivery_retry,omitempty" doc:"Redeliver alerts whose channel was temporarily unreachable (off by default)"`
+	MQTTBackfill     MQTTBackfill     `koanf:"mqtt_backfill" yaml:"mqtt_backfill,omitempty" json:"mqtt_backfill,omitempty" doc:"Recover reviews missed while MQTT was disconnected, on reconnect (off by default)"`
 	GenAI            GenAIConfig      `koanf:"genai" yaml:"genai,omitempty" json:"genai,omitempty" doc:"GenAI feature settings"`
 	ThreatPriority   ThreatPriority   `koanf:"threat_priority" yaml:"threat_priority,omitempty" json:"threat_priority,omitempty" doc:"Per-threat-level notification priority per provider"`
 	ThreatReremind   ThreatReremind   `koanf:"threat_reremind" yaml:"threat_reremind,omitempty" json:"threat_reremind,omitempty" doc:"Re-remind about unacknowledged Critical-threat reviews (off by default)"`
@@ -596,6 +597,20 @@ type SilenceRecap struct {
 
 // SilenceRecapOn reports whether the silence-end recap may send.
 func (g General) SilenceRecapOn() bool { return DerefBool(g.SilenceRecap.Enabled, false) }
+
+// MQTTBackfill recovers reviews Frigate published while the MQTT
+// connection was down. Delivery here is QoS 0 with no persistent
+// session, so an outage silently loses those reviews; on reconnect
+// (and at startup) the gap is fetched once from the Frigate WebAPI
+// and replayed through the normal gates. Off by default: replaying
+// after an outage is a behaviour the user opts into, and off is
+// exactly the pre-backfill behaviour. Reviews mode only.
+type MQTTBackfill struct {
+	Enabled *bool `koanf:"enabled" yaml:"enabled,omitempty" json:"enabled,omitempty" doc:"On MQTT reconnect, recover reviews missed during the outage (last 45 minutes, at most 5 replayed, the rest summarised); unset means off" default:"false"`
+}
+
+// MQTTBackfillOn reports whether outage backfill may run.
+func (g General) MQTTBackfillOn() bool { return DerefBool(g.MQTTBackfill.Enabled, false) }
 
 type LicensePlate struct {
 	Enabled bool     `koanf:"enabled" yaml:"enabled,omitempty" json:"enabled,omitempty" enum:"true,false" doc:"Enable waiting for license plate recognition when car & license plate are detected" default:"false"`

@@ -34,16 +34,21 @@ import (
 // not lose the count.
 
 type recapBucket struct {
-	Scope      string          `json:"scope"` // global | camera:<name> | quiet
-	Count      int             `json:"count"`
-	MaxThreat  int             `json:"max_threat"`
-	ThreatSeen bool            `json:"threat_seen"`
-	First      time.Time       `json:"first"`
-	Last       time.Time       `json:"last"`
-	Until      time.Time       `json:"until,omitempty"` // mute expiry, when known
-	Cameras    map[string]bool `json:"cameras,omitempty"`
-	Labels     map[string]bool `json:"labels,omitempty"`
-	Seen       map[string]bool `json:"seen,omitempty"` // review/event ids counted
+	Scope string `json:"scope"` // global | camera:<name> | quiet
+	Count int    `json:"count"`
+	// UpdateCount counts GenAI updates swallowed by the same silence.
+	// They are not new alerts, so they never join Count; the recap
+	// sentence names them separately ("the original message stayed
+	// unchanged"). Additive: old state files load with zero.
+	UpdateCount int             `json:"update_count,omitempty"`
+	MaxThreat   int             `json:"max_threat"`
+	ThreatSeen  bool            `json:"threat_seen"`
+	First       time.Time       `json:"first"`
+	Last        time.Time       `json:"last"`
+	Until       time.Time       `json:"until,omitempty"` // mute expiry, when known
+	Cameras     map[string]bool `json:"cameras,omitempty"`
+	Labels      map[string]bool `json:"labels,omitempty"`
+	Seen        map[string]bool `json:"seen,omitempty"` // review/event ids counted
 }
 
 var (
@@ -62,7 +67,7 @@ func recapFilePath() string {
 // prependHistory (historyMu held), so it must never block on IO
 // beyond the small state file, and never call back into history.
 func noteRecapBlocked(entry HistoryEntry) {
-	if entry.IsTest || entry.IsGenAIUpdate {
+	if entry.IsTest {
 		return
 	}
 	var scope string
@@ -76,14 +81,18 @@ func noteRecapBlocked(entry HistoryEntry) {
 	default:
 		return
 	}
+	isUpdate := entry.IsGenAIUpdate || KindOf(entry) == KindGenAIUpdate
 	switch KindOf(entry) {
-	case KindAlert, KindTrigger, KindHeld, KindSignal:
+	case KindAlert, KindTrigger, KindHeld, KindSignal, KindGenAIUpdate:
 	default:
 		return
 	}
 	key := entry.ReviewID
 	if key == "" {
 		key = entry.EventID
+	}
+	if isUpdate && key != "" {
+		key = "u:" + key // an update and its alert count separately
 	}
 	now := entry.Time
 	if now.IsZero() {
@@ -105,7 +114,11 @@ func noteRecapBlocked(entry HistoryEntry) {
 			b.Seen[key] = true
 		}
 	}
-	b.Count++
+	if isUpdate {
+		b.UpdateCount++
+	} else {
+		b.Count++
+	}
 	b.Last = now
 	if entry.Camera != "" {
 		b.Cameras[entry.Camera] = true
@@ -152,7 +165,7 @@ func loadRecap() {
 	}
 	recapMu.Lock()
 	for scope, b := range loaded {
-		if b != nil && b.Count > 0 {
+		if b != nil && b.Count+b.UpdateCount > 0 {
 			if b.Cameras == nil {
 				b.Cameras = map[string]bool{}
 			}
@@ -195,7 +208,7 @@ func recapTick(now time.Time) {
 	recapMu.Lock()
 	var scopes []string
 	for scope, b := range recapBuckets {
-		if b.Count == 0 {
+		if b.Count+b.UpdateCount == 0 {
 			continue
 		}
 		switch {
@@ -237,7 +250,7 @@ func quietHoursActive(now time.Time, q models.Quiet) bool {
 func flushRecapScope(scope string) {
 	recapMu.Lock()
 	b := recapBuckets[scope]
-	if b == nil || b.Count == 0 {
+	if b == nil || b.Count+b.UpdateCount == 0 {
 		recapMu.Unlock()
 		return
 	}
@@ -299,6 +312,13 @@ func recapText(b *recapBucket, lang string) (title, body string) {
 		body = fmt.Sprintf("%s期间拦下 %d 条提醒（%s），最高威胁：%s。",
 			scope, b.Count, window, threatWord(b.MaxThreat, b.ThreatSeen, lang))
 	}
+	if b.UpdateCount > 0 {
+		if lang == "en" {
+			body += fmt.Sprintf(" %d update(s) to already-sent alerts were also held back; those messages kept their old content.", b.UpdateCount)
+		} else {
+			body += fmt.Sprintf(" 另有 %d 条已发告警的更新被拦下，原消息保持不变。", b.UpdateCount)
+		}
+	}
 	if cams := sortedKeys(b.Cameras); len(cams) > 0 {
 		body += pick(lang, " 相机：", " Cameras: ") + strings.Join(cams, ", ") + pick(lang, "。", ".")
 	}
@@ -325,9 +345,10 @@ func dispatchRecap(b *recapBucket) {
 	}
 	args := map[string]string{
 		"scope": b.Scope, "count": fmt.Sprintf("%d", b.Count),
-		"max_threat":  fmt.Sprintf("%d", b.MaxThreat),
-		"threat_seen": fmt.Sprintf("%v", b.ThreatSeen),
-		"first":       b.First.Format(time.RFC3339), "last": b.Last.Format(time.RFC3339),
+		"update_count": fmt.Sprintf("%d", b.UpdateCount),
+		"max_threat":   fmt.Sprintf("%d", b.MaxThreat),
+		"threat_seen":  fmt.Sprintf("%v", b.ThreatSeen),
+		"first":        b.First.Format(time.RFC3339), "last": b.Last.Format(time.RFC3339),
 		"cameras": strings.Join(sortedKeys(b.Cameras), ","),
 		"labels":  strings.Join(sortedKeys(b.Labels), ","),
 	}

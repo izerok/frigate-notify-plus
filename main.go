@@ -240,6 +240,9 @@ func main() {
 		// Disconnect outage state survives restarts so a recovery
 		// after a restart still notifies.
 		notifier.SetDisconnectStateFile(filepath.Join(config.DataDir, "disconnect_state.json"))
+		// MQTT outage-backfill watermark + last result (opt-in; the
+		// file is only created while backfill is enabled).
+		events.SetBackfillStateFile(filepath.Join(config.DataDir, "mqtt_backfill.json"))
 	}
 
 	// External heartbeat check-in: live-config loop (console changes

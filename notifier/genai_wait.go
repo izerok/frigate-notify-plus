@@ -281,6 +281,20 @@ func dispatchHeld(h *heldAlert, genaiEvents []models.Event, phase string) {
 		entry.ParentID = parentID
 		entry.ReasonCode = reason
 		entry.ReasonArgs = args
+		if reason == ReasonMutedGlobal || reason == ReasonMutedCamera {
+			// A held first alert swallowed by a mute is not an
+			// update and not a plain new alert: name it, so the
+			// ledger does not read like either.
+			until := ""
+			if raw := args["muted_until"]; raw != "" {
+				if t, err := time.Parse(time.RFC3339, raw); err == nil {
+					until = t.Format("15:04")
+				}
+			}
+			entry.DetailCode = "held_muted"
+			entry.DetailArgs = map[string]string{"reason_code": reason, "muted_until": args["muted_until"]}
+			entry.Detail = "等 GenAI 的这条首发被静默拦下，没有发出去，静默至 " + until
+		}
 		entry.Result = resultForDecision(DecisionSuppressed, reason)
 		entry.Gates = []GateOutcome{{Gate: "genai_hold", Outcome: GateDrop, Detail: reason}}
 		prependHistory(entry)

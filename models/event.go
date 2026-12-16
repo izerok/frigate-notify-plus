@@ -78,6 +78,9 @@ type ExtraFields struct {
 	// Used internally for GenAI update flow
 	ReviewID      string
 	IsGenAIUpdate bool
+	// Backfill marks a review recovered after an MQTT outage, so the
+	// ledger entry says it was not a live alert.
+	Backfill bool
 	// TriggerName / TriggerScore carry the Frigate semantic trigger
 	// that produced this alert; empty for ordinary review/event alerts.
 	// Routing keys off them: trigger alerts only match rules naming the
