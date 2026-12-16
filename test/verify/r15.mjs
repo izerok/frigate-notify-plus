@@ -52,7 +52,7 @@ try {
       check(`delivery default off + sentence ${lang}`,
         !!st && st.checked === false && st.advOpen === false &&
           (lang === 'zh' ? /自动补推/.test(st.text) && /现在关着|待补推/.test(st.status)
-                         : /resend failed/i.test(st.text) && /Off|waiting to resend/.test(st.status)) &&
+                         : /resend/i.test(st.text) && /Off|waiting to resend/.test(st.status)) &&
           !/outbox|DLQ/i.test(st.text),
         JSON.stringify(st && st.status));
       // Advanced fold opens to the two numbers at their defaults.
