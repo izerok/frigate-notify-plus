@@ -26,3 +26,24 @@ func TestNotifSuccessClearsLastError(t *testing.T) {
 		t.Errorf("last success %v before last failure %v", n.LastSuccess, n.LastFailure)
 	}
 }
+
+// R16: consecutive failures distinguish one blip from a channel
+// that is down; success resets the streak, cumulative stays.
+func TestNotifConsecutiveFailures(t *testing.T) {
+	var n NotifierStatus
+	n.InitNotifStatus(0, true)
+	n.NotifFailure("http_503")
+	n.NotifFailure("http_503")
+	n.NotifFailure("network")
+	if n.ConsecutiveFailures != 3 || n.Failed != 3 {
+		t.Fatalf("streak = %d failed = %d, want 3/3", n.ConsecutiveFailures, n.Failed)
+	}
+	n.NotifSuccess()
+	if n.ConsecutiveFailures != 0 || n.Failed != 3 {
+		t.Errorf("after success streak = %d failed = %d, want 0/3", n.ConsecutiveFailures, n.Failed)
+	}
+	n.NotifFailure("timeout")
+	if n.ConsecutiveFailures != 1 {
+		t.Errorf("new streak = %d, want 1", n.ConsecutiveFailures)
+	}
+}

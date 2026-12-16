@@ -2,6 +2,7 @@ package apiv1
 
 import (
 	"context"
+	"errors"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/rs/zerolog/log"
@@ -57,5 +58,59 @@ func PostMonitorTest(ctx context.Context, input *struct{}) (*MonitorTestOutput, 
 	resp := &MonitorTestOutput{}
 	resp.Body.Monitor = status
 	resp.Body.OK = status.ConsecutiveFailures == 0 && !status.LastOK.IsZero()
+	return resp, nil
+}
+
+type DeliveryQueueActionInput struct {
+	Body struct {
+		ID string `json:"id" doc:"Pending redelivery id from GET /delivery_queue."`
+	}
+}
+
+type DeliveryQueueActionOutput struct {
+	Body struct {
+		Queue notifier.DeliveryQueueSnapshot `json:"delivery_queue"`
+	}
+}
+
+func queueActionError(err error) error {
+	switch {
+	case errors.Is(err, notifier.ErrQueueEntryNotFound):
+		return huma.Error404NotFound(err.Error())
+	case errors.Is(err, notifier.ErrQueueEntryInFlight), errors.Is(err, notifier.ErrDeliveryRetryOff):
+		return huma.Error409Conflict(err.Error())
+	default:
+		return err
+	}
+}
+
+// PostDeliveryQueueRetry moves one pending redelivery to due-now.
+// The id names an entry the queue API already listed; no payload
+// or target is accepted, and the redelivery gates still apply.
+func PostDeliveryQueueRetry(ctx context.Context, input *DeliveryQueueActionInput) (*DeliveryQueueActionOutput, error) {
+	log.Trace().Str("uri", V1_PREFIX+"/delivery_queue/retry").Str("method", "POST").Msg("Received API request")
+	if input.Body.ID == "" {
+		return nil, huma.Error400BadRequest("id is required")
+	}
+	if err := notifier.RetryQueuedNow(input.Body.ID); err != nil {
+		return nil, queueActionError(err)
+	}
+	resp := &DeliveryQueueActionOutput{}
+	resp.Body.Queue = notifier.GetDeliveryQueueSnapshot()
+	return resp, nil
+}
+
+// PostDeliveryQueueCancel drops one pending redelivery at the
+// user's request; the drop is recorded in the ledger.
+func PostDeliveryQueueCancel(ctx context.Context, input *DeliveryQueueActionInput) (*DeliveryQueueActionOutput, error) {
+	log.Trace().Str("uri", V1_PREFIX+"/delivery_queue/cancel").Str("method", "POST").Msg("Received API request")
+	if input.Body.ID == "" {
+		return nil, huma.Error400BadRequest("id is required")
+	}
+	if err := notifier.CancelQueued(input.Body.ID); err != nil {
+		return nil, queueActionError(err)
+	}
+	resp := &DeliveryQueueActionOutput{}
+	resp.Body.Queue = notifier.GetDeliveryQueueSnapshot()
 	return resp, nil
 }

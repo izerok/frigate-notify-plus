@@ -87,6 +87,7 @@ const (
 	ReasonTriggerDuplicate    = "trigger_duplicate"
 	ReasonTriggerEventMissing = "trigger_event_missing"
 	ReasonProviderFailed      = "provider_failed"
+	ReasonManualCancelled     = "manual_cancelled"
 	ReasonAckedSuppressed     = "acked_suppressed"
 	ReasonSignalCooldown      = "signal_cooldown"
 	ReasonFallbackDuplicate   = "fallback_duplicate"

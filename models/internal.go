@@ -97,6 +97,10 @@ type NotifierStatus struct {
 	LastSuccess time.Time `json:"last_success" doc:"Timestamp of last successful notification sent"`
 	LastFailure time.Time `json:"last_failure" doc:"Timestamp of last failure to send notification"`
 	LastError   string    `json:"last_error" doc:"Error message from last failure, if applicable" default:"n/a"`
+	// ConsecutiveFailures counts failures since the last success, so
+	// the console can tell one blip from a channel that is down.
+	// Resets to zero on the next success; Failed stays cumulative.
+	ConsecutiveFailures int `json:"consecutive_failures"`
 }
 
 func (n *NotifierStatus) InitNotifStatus(id int, enabled bool) {
@@ -117,6 +121,7 @@ func (n *NotifierStatus) NotifSuccess() {
 	// a stale LastError must not keep it flagged as failing until the
 	// next restart. Failed/LastFailure stay as the cumulative record.
 	n.LastError = ""
+	n.ConsecutiveFailures = 0
 }
 
 func (n *NotifierStatus) NotifFailure(message string) {
@@ -125,5 +130,6 @@ func (n *NotifierStatus) NotifFailure(message string) {
 	n.LastFailure = time.Now()
 	n.LastError = message
 	n.Failed += 1
+	n.ConsecutiveFailures += 1
 	n.Status = "error"
 }

@@ -286,6 +286,28 @@ func Registerv1Routes(api huma.API) {
 		Tags:        []string{"Status"},
 	}, GetDeliveryQueue)
 
+	// POST /delivery_queue/retry
+	huma.Register(api, huma.Operation{
+		OperationID:   "post-delivery-queue-retry",
+		Method:        http.MethodPost,
+		Path:          V1_PREFIX + "/delivery_queue/retry",
+		Summary:       V1_PREFIX + "/delivery_queue/retry",
+		Description:   "Move one pending redelivery to due-now by id (gates still apply; refused while delivery retry is off or an attempt is in flight)",
+		Tags:          []string{"Control"},
+		DefaultStatus: http.StatusOK,
+	}, PostDeliveryQueueRetry)
+
+	// POST /delivery_queue/cancel
+	huma.Register(api, huma.Operation{
+		OperationID:   "post-delivery-queue-cancel",
+		Method:        http.MethodPost,
+		Path:          V1_PREFIX + "/delivery_queue/cancel",
+		Summary:       V1_PREFIX + "/delivery_queue/cancel",
+		Description:   "Drop one pending redelivery by id at the user's request; the drop is recorded in the ledger",
+		Tags:          []string{"Control"},
+		DefaultStatus: http.StatusOK,
+	}, PostDeliveryQueueCancel)
+
 	// POST /monitor/test
 	huma.Register(api, huma.Operation{
 		OperationID:   "post-monitor-test",
