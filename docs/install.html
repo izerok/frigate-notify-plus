@@ -42,8 +42,8 @@ main img.shot{width:100%;border-radius:12px;border:1px solid #d3dcea;margin:16px
 <pre>docker run -d --name frigate-notify-plus --network host \
   -v /srv/frigate-notify-plus:/data \
   -e TZ=Asia/Shanghai \
-  ghcr.io/izerok/frigate-notify-plus:v0.23.0</pre>
-<p>The Docker Hub image is the same build: <code>zerozzcc/frigate-notify-plus:v0.23.0</code>. amd64 and arm64 are both published.</p>
+  ghcr.io/izerok/frigate-notify-plus:v0.24.0</pre>
+<p>The Docker Hub image is the same build: <code>zerozzcc/frigate-notify-plus:v0.24.0</code>. amd64 and arm64 are both published.</p>
 <ul>
 <li><code>--network host</code>: the console listens on 8000 and the HomeKit bridge on 51826; host networking is the path of least resistance.</li>
 <li><code>/data</code> holds all state: config, switches, ledger, backups, HomeKit pairing, console password. Copying the whole directory (service stopped) is the full backup; the in-console backup archive alone does not include HomeKit pairing, the ledger or the password.</li>
