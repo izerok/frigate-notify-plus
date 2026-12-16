@@ -265,6 +265,9 @@ All alert providers (Discord, Gotify, etc) also support optional filters & the a
     - Set to `0` for unlimited
     - Only alerts that are actually dispatched count — filtered, muted, and cooldown-blocked alerts do not count, and test alerts are exempt
     - GenAI updates and escalation alerts do count toward the cap
+- **silence_recap** (Optional - Default: `enabled: false`)
+    - One summary when a timed mute (all cameras or one camera) or the global quiet hours end, if alerts were held back: how many, the highest GenAI threat seen, and the window. Exactly one message per silence period, and nothing when nothing was held. Off by default — silence was your choice, so the recap only buzzes if you opt in (console: Notification policy → "Send one recap when silence ends"). The recap respects the global switch and `max_notifications_per_hour`, is recorded in the delivery ledger (kind `silence_recap`) even when dropped, and its counts survive a restart during the mute
+    - **enabled** (Optional - Default: `false`) - Turn the silence-end recap on
 - **ledger_retention** (Optional - Default: `2000`)
     - Env: `FN_ALERTS__GENERAL__LEDGER_RETENTION`
     - Delivery-ledger entries kept in the console and in `history.jsonl` (100–20000)

@@ -504,7 +504,7 @@ func sendAlert(events []models.Event, opts sendOptions) {
 	// recording, preserving their ordering against the main entry.
 	finish := func() {
 		if len(senders) > 0 {
-			results := deliverToSenders(senders, event, snap)
+			results := deliverWithFallback(senders, event, snap, !opts.isTest && !isGenAIUpdate)
 			all := append(results, skipped...)
 			entry.Gates = append(append([]GateOutcome{}, gates...),
 				GateOutcome{Gate: "delivery", Outcome: deliveryGateOutcome(results), Detail: deliveryDetail(results)})
@@ -616,6 +616,13 @@ type alertSender struct {
 	name    string
 	index   int
 	filters models.AlertFilter
+	// enabled mirrors the profile's enabled flag. The sender list
+	// carries disabled profiles too so a standby (fallback) target
+	// can be a standby-only profile; normal dispatch filters them
+	// out in allAlertSendersDetailed.
+	enabled bool
+	// fallback is the profile's standby target, if configured.
+	fallback *models.FallbackTarget
 	// sendAfterGenAI mirrors the profile's send_after_genai flag.
 	sendAfterGenAI bool
 	send           func(models.Event, []byte) DeliveryResult
@@ -629,134 +636,149 @@ func allAlertSenders() []alertSender {
 	return kept
 }
 
-// allAlertSendersDetailed additionally reports the profiles removed by
-// their channel switch and how many profiles are enabled at all, so the
-// ledger can tell "no provider configured" from "channel switched off".
-func allAlertSendersDetailed() ([]alertSender, []notifMeta, int) {
+// allProfileSenders builds a sender for every configured profile,
+// enabled or not. Disabled profiles are standby-only: normal
+// dispatch never sees them (allAlertSendersDetailed filters), only
+// a fallback reroute may deliver through one.
+func allProfileSenders() []alertSender {
 	var senders []alertSender
 	// Send Alerts
 	// Apprise API
 	for id, profile := range config.ConfigData.Alerts.AppriseAPI {
-		if profile.Enabled {
+		{
 			provider := notifMeta{name: "apprise_api", index: id}
-			senders = append(senders, alertSender{name: "apprise_api", index: id, filters: profile.Filters, sendAfterGenAI: profile.SendAfterGenAI, send: func(event models.Event, snap []byte) DeliveryResult {
+			senders = append(senders, alertSender{name: "apprise_api", index: id, enabled: profile.Enabled, fallback: profile.Fallback, filters: profile.Filters, sendAfterGenAI: profile.SendAfterGenAI, send: func(event models.Event, snap []byte) DeliveryResult {
 				return SendAppriseAPI(event, bytes.NewReader(snap), provider)
 			}})
 		}
 	}
 	// Bark
 	for id, profile := range config.ConfigData.Alerts.Bark {
-		if profile.Enabled {
+		{
 			provider := notifMeta{name: "bark", index: id}
-			senders = append(senders, alertSender{name: "bark", index: id, filters: profile.Filters, sendAfterGenAI: profile.SendAfterGenAI, send: func(event models.Event, snap []byte) DeliveryResult {
+			senders = append(senders, alertSender{name: "bark", index: id, enabled: profile.Enabled, fallback: profile.Fallback, filters: profile.Filters, sendAfterGenAI: profile.SendAfterGenAI, send: func(event models.Event, snap []byte) DeliveryResult {
 				return SendBark(event, provider)
 			}})
 		}
 	}
 	// Discord
 	for id, profile := range config.ConfigData.Alerts.Discord {
-		if profile.Enabled {
+		{
 			provider := notifMeta{name: "discord", index: id}
-			senders = append(senders, alertSender{name: "discord", index: id, filters: profile.Filters, sendAfterGenAI: profile.SendAfterGenAI, send: func(event models.Event, snap []byte) DeliveryResult {
+			senders = append(senders, alertSender{name: "discord", index: id, enabled: profile.Enabled, fallback: profile.Fallback, filters: profile.Filters, sendAfterGenAI: profile.SendAfterGenAI, send: func(event models.Event, snap []byte) DeliveryResult {
 				return SendDiscordMessage(event, bytes.NewReader(snap), provider)
 			}})
 		}
 	}
 	// Gotify
 	for id, profile := range config.ConfigData.Alerts.Gotify {
-		if profile.Enabled {
+		{
 			provider := notifMeta{name: "gotify", index: id}
-			senders = append(senders, alertSender{name: "gotify", index: id, filters: profile.Filters, sendAfterGenAI: profile.SendAfterGenAI, send: func(event models.Event, snap []byte) DeliveryResult {
+			senders = append(senders, alertSender{name: "gotify", index: id, enabled: profile.Enabled, fallback: profile.Fallback, filters: profile.Filters, sendAfterGenAI: profile.SendAfterGenAI, send: func(event models.Event, snap []byte) DeliveryResult {
 				return SendGotifyPush(event, provider)
 			}})
 		}
 	}
 	// Matrix
 	for id, profile := range config.ConfigData.Alerts.Matrix {
-		if profile.Enabled {
+		{
 			provider := notifMeta{name: "matrix", index: id}
-			senders = append(senders, alertSender{name: "matrix", index: id, filters: profile.Filters, sendAfterGenAI: profile.SendAfterGenAI, send: func(event models.Event, snap []byte) DeliveryResult {
+			senders = append(senders, alertSender{name: "matrix", index: id, enabled: profile.Enabled, fallback: profile.Fallback, filters: profile.Filters, sendAfterGenAI: profile.SendAfterGenAI, send: func(event models.Event, snap []byte) DeliveryResult {
 				return SendMatrix(event, bytes.NewReader(snap), provider)
 			}})
 		}
 	}
 	// Mattermost
 	for id, profile := range config.ConfigData.Alerts.Mattermost {
-		if profile.Enabled {
+		{
 			provider := notifMeta{name: "mattermost", index: id}
-			senders = append(senders, alertSender{name: "mattermost", index: id, filters: profile.Filters, sendAfterGenAI: profile.SendAfterGenAI, send: func(event models.Event, snap []byte) DeliveryResult {
+			senders = append(senders, alertSender{name: "mattermost", index: id, enabled: profile.Enabled, fallback: profile.Fallback, filters: profile.Filters, sendAfterGenAI: profile.SendAfterGenAI, send: func(event models.Event, snap []byte) DeliveryResult {
 				return SendMattermost(event, provider)
 			}})
 		}
 	}
 	// Ntfy
 	for id, profile := range config.ConfigData.Alerts.Ntfy {
-		if profile.Enabled {
+		{
 			provider := notifMeta{name: "ntfy", index: id}
-			senders = append(senders, alertSender{name: "ntfy", index: id, filters: profile.Filters, sendAfterGenAI: profile.SendAfterGenAI, send: func(event models.Event, snap []byte) DeliveryResult {
+			senders = append(senders, alertSender{name: "ntfy", index: id, enabled: profile.Enabled, fallback: profile.Fallback, filters: profile.Filters, sendAfterGenAI: profile.SendAfterGenAI, send: func(event models.Event, snap []byte) DeliveryResult {
 				return SendNtfyPush(event, bytes.NewReader(snap), provider)
 			}})
 		}
 	}
 	// Pushover
 	for id, profile := range config.ConfigData.Alerts.Pushover {
-		if profile.Enabled {
+		{
 			provider := notifMeta{name: "pushover", index: id}
-			senders = append(senders, alertSender{name: "pushover", index: id, filters: profile.Filters, sendAfterGenAI: profile.SendAfterGenAI, send: func(event models.Event, snap []byte) DeliveryResult {
+			senders = append(senders, alertSender{name: "pushover", index: id, enabled: profile.Enabled, fallback: profile.Fallback, filters: profile.Filters, sendAfterGenAI: profile.SendAfterGenAI, send: func(event models.Event, snap []byte) DeliveryResult {
 				return SendPushoverMessage(event, bytes.NewReader(snap), provider)
 			}})
 		}
 	}
 	// Signal
 	for id, profile := range config.ConfigData.Alerts.Signal {
-		if profile.Enabled {
+		{
 			provider := notifMeta{name: "signal", index: id}
-			senders = append(senders, alertSender{name: "signal", index: id, filters: profile.Filters, sendAfterGenAI: profile.SendAfterGenAI, send: func(event models.Event, snap []byte) DeliveryResult {
+			senders = append(senders, alertSender{name: "signal", index: id, enabled: profile.Enabled, fallback: profile.Fallback, filters: profile.Filters, sendAfterGenAI: profile.SendAfterGenAI, send: func(event models.Event, snap []byte) DeliveryResult {
 				return SendSignalMessage(event, bytes.NewReader(snap), provider)
 			}})
 		}
 	}
 	// SMTP
 	for id, profile := range config.ConfigData.Alerts.SMTP {
-		if profile.Enabled {
+		{
 			provider := notifMeta{name: "smtp", index: id}
-			senders = append(senders, alertSender{name: "smtp", index: id, filters: profile.Filters, sendAfterGenAI: profile.SendAfterGenAI, send: func(event models.Event, snap []byte) DeliveryResult {
+			senders = append(senders, alertSender{name: "smtp", index: id, enabled: profile.Enabled, fallback: profile.Fallback, filters: profile.Filters, sendAfterGenAI: profile.SendAfterGenAI, send: func(event models.Event, snap []byte) DeliveryResult {
 				return SendSMTP(event, bytes.NewReader(snap), provider)
 			}})
 		}
 	}
 	// Telegram
 	for id, profile := range config.ConfigData.Alerts.Telegram {
-		if profile.Enabled {
+		{
 			provider := notifMeta{name: "telegram", index: id}
-			senders = append(senders, alertSender{name: "telegram", index: id, filters: profile.Filters, sendAfterGenAI: profile.SendAfterGenAI, send: func(event models.Event, snap []byte) DeliveryResult {
+			senders = append(senders, alertSender{name: "telegram", index: id, enabled: profile.Enabled, fallback: profile.Fallback, filters: profile.Filters, sendAfterGenAI: profile.SendAfterGenAI, send: func(event models.Event, snap []byte) DeliveryResult {
 				return SendTelegramMessage(event, bytes.NewReader(snap), provider)
 			}})
 		}
 	}
 	// Webhook
 	for id, profile := range config.ConfigData.Alerts.Webhook {
-		if profile.Enabled {
+		{
 			provider := notifMeta{name: "webhook", index: id}
-			senders = append(senders, alertSender{name: "webhook", index: id, filters: profile.Filters, sendAfterGenAI: profile.SendAfterGenAI, send: func(event models.Event, snap []byte) DeliveryResult {
+			senders = append(senders, alertSender{name: "webhook", index: id, enabled: profile.Enabled, fallback: profile.Fallback, filters: profile.Filters, sendAfterGenAI: profile.SendAfterGenAI, send: func(event models.Event, snap []byte) DeliveryResult {
 				return SendWebhook(event, provider)
 			}})
 		}
 	}
+	return senders
+}
+
+// allAlertSendersDetailed additionally reports the profiles removed by
+// their channel switch and how many profiles are enabled at all, so the
+// ledger can tell "no provider configured" from "channel switched off".
+func allAlertSendersDetailed() ([]alertSender, []notifMeta, int) {
+	senders := allProfileSenders()
 	// Channel switches: a custom switch bound to one profile ("telegram#0")
 	// removes that profile from the sender list while it is OFF. The gate
 	// lives here, not in eligibleAlertSenders, so scheduled summaries (which
-	// call allAlertSenders directly) respect it too.
+	// call allAlertSenders directly) respect it too. Disabled profiles are
+	// standby-only: they never receive normal dispatch, only a reroute.
 	var kept []alertSender
 	var channelOff []notifMeta
+	enabledProfiles := 0
 	for _, sender := range senders {
+		if !sender.enabled {
+			continue
+		}
+		enabledProfiles++
 		if controls.ChannelEnabled(sender.name, sender.index) {
 			kept = append(kept, sender)
 		} else {
 			channelOff = append(channelOff, notifMeta{name: sender.name, index: sender.index})
 		}
 	}
-	return kept, channelOff, len(senders)
+	return kept, channelOff, enabledProfiles
 }
 
 // eligibleAlertSenders applies each profile's filters before reserving a
