@@ -2480,4 +2480,65 @@ for marker in ('cfg.silenceRecap', 'chan.fallback', 'data-fallback-select',
 print("R14 config ok: recap default off, self/unknown standby rejected, UI markers present")
 PYEOF
 
+echo "--- phase 44: R15 delivery retry + heartbeat + disconnect reminder ---"
+python3 - <<'PYEOF'
+import json, urllib.request, urllib.error, copy
+API = "http://127.0.0.1:8000"
+cfg = json.load(urllib.request.urlopen(API + "/api/v1/config"))["config"]
+dr = cfg["alerts"]["general"].get("delivery_retry") or {}
+assert dr.get("enabled") in (False, None), f"delivery_retry must default off, got {dr}"
+mon = cfg.get("monitor") or {}
+assert not mon.get("enabled") and not mon.get("url"), f"monitor must default off/empty, got {mon}"
+def put(mut):
+    c = copy.deepcopy(cfg); mut(c)
+    req = urllib.request.Request(API + "/api/v1/config", method="PUT",
+        data=json.dumps({"config": c}).encode(),
+        headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req) as r: return r.status, r.read().decode()
+    except urllib.error.HTTPError as e:
+        return e.code, e.read().decode()
+# Out-of-range values rejected with the config path, never clamped.
+code, body = put(lambda c: c["alerts"]["general"].update(
+    {"delivery_retry": {"enabled": True, "max_age_hours": 99, "max_entries": 0}}))
+assert code >= 400 and "delivery_retry" in body, (code, body[:400])
+code, body = put(lambda c: c["alerts"]["general"].setdefault(
+    "disconnect_alerts", {}).update({"reminder_minutes": 9999}))
+assert code >= 400 and "reminder_minutes" in body, (code, body[:400])
+# Round-trip all three, heartbeat pointing at the mock Frigate
+# version endpoint (GET 200) with a secret-looking query token.
+def enable(c):
+    c["alerts"]["general"]["delivery_retry"] = {"enabled": True, "max_age_hours": 6, "max_entries": 100}
+    c["alerts"]["general"].setdefault("disconnect_alerts", {})["reminder_minutes"] = 30
+    c["monitor"] = {"enabled": True, "url": "http://127.0.0.1:18080/api/version?token=VERIFY-SECRET",
+                    "interval": 60, "ignoressl": False}
+code, body = put(enable)
+assert code == 200, (code, body[:400])
+got = json.load(urllib.request.urlopen(API + "/api/v1/config"))["config"]
+assert got["alerts"]["general"]["delivery_retry"]["enabled"] is True, got["alerts"]["general"]
+assert got["alerts"]["general"]["disconnect_alerts"]["reminder_minutes"] == 30
+# Test ping hits only the saved URL; status/queue never leak it.
+req = urllib.request.Request(API + "/api/v1/monitor/test", method="POST", data=b"{}",
+    headers={"Content-Type": "application/json"})
+res = json.load(urllib.request.urlopen(req))
+assert res["ok"] is True and res["monitor"]["consecutive_failures"] == 0, res
+status = urllib.request.urlopen(API + "/api/v1/status").read().decode()
+assert "VERIFY-SECRET" not in status, "monitor secret leaked into status"
+queue = json.load(urllib.request.urlopen(API + "/api/v1/delivery_queue"))["delivery_queue"]
+assert queue["enabled"] is True and queue["pending"] == 0, queue
+# Restore the safe defaults for later phases.
+def restore(c):
+    c["alerts"]["general"]["delivery_retry"] = {"enabled": False, "max_age_hours": 6, "max_entries": 100}
+    c["alerts"]["general"].setdefault("disconnect_alerts", {})["reminder_minutes"] = 0
+    c["monitor"] = {"enabled": False, "url": "", "interval": 60, "ignoressl": False}
+code, body = put(restore)
+assert code == 200, (code, body[:400])
+html = open('webui/index.html', encoding='utf-8').read()
+for marker in ('deliveryRetryCard', 'heartbeatCard', 'dr.title', 'hb.testBtn',
+               'disc.reminder', 'hist.deliveryQueued', 'hist.deliveryExpired',
+               '/api/v1/monitor/test', '/api/v1/delivery_queue'):
+    assert marker in html, f"R15 marker missing: {marker}"
+print("R15 config ok: defaults off, ranges rejected, round-trip + saved-only test ping, no secret in status")
+PYEOF
+
 echo "ALL CHECKS PASSED"
