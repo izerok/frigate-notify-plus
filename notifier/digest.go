@@ -75,7 +75,7 @@ type DigestFacts struct {
 func digestFactsFor(from, to time.Time) DigestFacts {
 	keep := func(e HistoryEntry) bool {
 		switch KindOf(e) {
-		case KindSummary, KindTest, KindAction:
+		case KindSummary, KindTest, KindAction, KindSilenceRecap:
 			return false
 		}
 		return !e.IsTest

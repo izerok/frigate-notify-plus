@@ -282,6 +282,7 @@ func main() {
 	// the console toggle applies without a restart.
 	notifier.StartDisconnectMonitor()
 	notifier.StartVisitMergeMonitor()
+	notifier.StartSilenceRecapWatcher()
 
 	// Telegram inline-button pollers (v0.2.0 WS-B): one getUpdates long
 	// poller per unique bot token among buttons-enabled profiles. Isolated

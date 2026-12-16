@@ -40,6 +40,24 @@ When an alert is sent via frigate-notify-plus, each profile is processed in the 
 
 In addition, each profile is assigned an internal `id` by frigate-notify-plus, which you may see in the logs & API. These IDs are assigned in incremental order of configuration, starting at `0`. In the example above, Discord profile `<webhook-one>` would be ID `0`, and `<webhook-two>` would be ID `1`.
 
+## Standby rerouting (`fallback`)
+
+Any profile can name one standby profile that takes over when delivery fails:
+
+```yaml
+alerts:
+  telegram:
+    - enabled: true
+      token: <bot-token>
+      chatid: 123456
+      fallback: {provider: bark, index: 0}
+  bark:
+    - enabled: false        # standby-only: never receives normal alerts
+      device_key: <key>
+```
+
+The reroute fires only when this profile fails **and no other channel delivered the alert either**, so it never duplicates a notification you already got. It is one hop (the standby's own `fallback` never fires for a rerouted alert, so mutual standbys cannot loop), a standby already attempted in the same dispatch is not retried, and several failed primaries naming the same standby produce one reroute. The standby may be a disabled profile; a channel switch that is off still blocks it. Test alerts and GenAI caption updates never reroute. Every reroute is recorded in the delivery ledger with the failed primary and its error (`fallback_from` / `fallback_reason`). In the console, pick the standby on the channel card ("If this channel fails, reroute to"). Absent (the default) means no rerouting.
+
 ## Alert Filters
 
 All alert profiles can also used based on conditional filters. This can be helpful if you have multiple profiles for a single notification provider, or if you're using multiple different providers and want to control which notifications are sent to each.

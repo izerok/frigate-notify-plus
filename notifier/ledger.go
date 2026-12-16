@@ -22,16 +22,17 @@ import (
 
 // Entry kinds.
 const (
-	KindAlert       = "alert"
-	KindGenAIUpdate = "genai_update"
-	KindEscalation  = "escalation"
-	KindHeld        = "held"
-	KindTrigger     = "trigger"
-	KindSystem      = "system"
-	KindSummary     = "summary"
-	KindTest        = "test"
-	KindAction      = "action"
-	KindSignal      = "signal"
+	KindAlert        = "alert"
+	KindGenAIUpdate  = "genai_update"
+	KindEscalation   = "escalation"
+	KindHeld         = "held"
+	KindTrigger      = "trigger"
+	KindSystem       = "system"
+	KindSummary      = "summary"
+	KindTest         = "test"
+	KindAction       = "action"
+	KindSignal       = "signal"
+	KindSilenceRecap = "silence_recap"
 )
 
 // Entry decisions.
@@ -82,6 +83,8 @@ const (
 	ReasonProviderFailed      = "provider_failed"
 	ReasonAckedSuppressed     = "acked_suppressed"
 	ReasonSignalCooldown      = "signal_cooldown"
+	ReasonFallbackDuplicate   = "fallback_duplicate"
+	ReasonFallbackMissing     = "fallback_missing"
 )
 
 // GateOutcome is one gate in an entry's decision chain, in evaluation
@@ -109,6 +112,12 @@ type Delivery struct {
 	Status    string `json:"status"`
 	Error     string `json:"error,omitempty"`
 	LatencyMs int64  `json:"latency_ms,omitempty"`
+	// FallbackFrom names the failed primary ("provider#index") when
+	// this delivery is a standby reroute; FallbackReason carries
+	// that primary's (truncated) error, so the ledger explains why
+	// the standby channel buzzed.
+	FallbackFrom   string `json:"fallback_from,omitempty"`
+	FallbackReason string `json:"fallback_reason,omitempty"`
 }
 
 const (

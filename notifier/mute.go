@@ -117,6 +117,7 @@ func UnmuteCamera(camera string) bool {
 	muteMu.Unlock()
 	if ok {
 		saveMutes()
+		go flushRecapScope("camera:" + camera)
 	}
 	return ok
 }
@@ -164,6 +165,7 @@ func UnmuteGlobal() bool {
 	muteMu.Unlock()
 	if ok {
 		saveMutes()
+		go flushRecapScope("global")
 	}
 	return ok
 }
