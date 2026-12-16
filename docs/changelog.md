@@ -1,5 +1,11 @@
 # Changelog
 
+## [v0.18.0](https://github.com/izerok/frigate-notify-plus/releases/tag/v0.18.0) - Dec 16 2026
+
+「诚实状态」第十三轮：状态不再假绿，改参不用等一天。静默/撤销/失败回滚同帧重渲染总览各面，假绿窗 30 秒→0 秒，pill 改黄「全部静默到 HH:MM」；静默可带可选原因（维护/客人/睡觉/其他），各处显示原因+到期自动恢复，快速静默仍 1 点。零渠道 pill 中性灰「未配置渠道」；哨兵「现在正常」、今日失败降黄，时间窗一眼分清。威胁页逐渠道预览普通/可疑/严重在手机上的实际效果（读表单现值、静默时段全压下明示）。策略页「用昨天数据预演」按现值回放昨日已发送（模拟 20 条→均衡约 2 条，粗略口径明示）。移动菜单上翻、控件≥32px、引导第 4 步单一主动作、保存脏态分级。零新配置键（静默原因为 mute.json 可选字段），存量零迁移。好用仍待真机确认，不宣称完成。
+
+"Honest state" round 13: state stops faking green, and tuning no longer means waiting a day. Mute / unmute / failed-mute rollback repaint every overview surface in the same frame (fake-green window 30s → 0s) and the pill turns yellow "All muted until HH:MM"; a mute can carry an optional reason (maintenance / guests / sleeping / other) shown with its expiry everywhere, quick mute still one tap. No channels means a neutral grey "No channels yet" pill; the sentinel says "OK now" and turns yellow when today had failures, so time windows read at a glance. The threat page previews per enabled channel what ordinary / suspicious / severe does on your phone, from the form's current values, quiet-hours suppression spelled out. The policy page replays yesterday's sent alerts against on-screen values before saving (simulated 20 → about 2 on Balanced, rough edges stated). Mobile menus flip up, controls are at least 32px, wizard step 4 has one primary action, the save button shows its dirty count. Zero new config keys (mute reason is an optional mute.json field), zero migration. Good-to-use still awaits real-device confirmation; not claimed complete.
+
 ## [v0.17.0](https://github.com/izerok/frigate-notify-plus/releases/tag/v0.17.0) - Dec 16 2026
 
 「一次到访一条」第十二轮：防刷屏合并、为什么没发、静默哨兵、首屏三问四件套。同相机同标签静默窗内重复合并为一条、停下后一条汇总（持续时长+次数），策略页安静/均衡/灵敏/不合并三档代替秒数（洪泛模拟 10 分钟 20 条→均衡 1+1）；已设冷却的存量配置节奏不变、合并暂不启用并明示，选档后两门叠加。账本顶部「最近为什么没发」聚合条（24h 主要抑制原因×次数+失败数，一点过滤），逐条修复补齐合并抑制。静默哨兵：断连监控改常观察（告警仍按原开关），总览 Frigate/MQTT/相机/渠道绿黄红一义+断联时长。首屏三问置顶：要处理吗/静默状态/最近发了什么。新增可选键 `alerts.general.visit_merge`，存量零迁移。好用仍待真机确认，不宣称完成。

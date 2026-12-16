@@ -236,7 +236,7 @@ System and the old settings directory page is gone. **Switches &
 scenes** (`#/controls`, Control group) is the daily operation surface:
 scenes first with prominent activate keys, the switch list (each row
 has a schedule editor), a timed-mute card (per-camera and
-mute-all) and the motion-sensors card; scene create/edit and the
+mute-all; a mute can carry an optional reason — maintenance / guests / sleeping / other — stored as an optional field in `mute.json`, shown with its expiry and auto-restore note wherever the mute appears, old files load unchanged) and the motion-sensors card; scene create/edit and the
 new-switch form fold away. One-time setup lives in **Backup &
 security** (`#/system`): the HomeKit pairing card (QR/PIN, bridge
 actions), the MQTT topic docs and status, the MQTT demo client and
