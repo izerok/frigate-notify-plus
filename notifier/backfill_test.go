@@ -124,3 +124,46 @@ func TestBackfillResultTextLanguages(t *testing.T) {
 		t.Errorf("zh backfill text = %q", zh)
 	}
 }
+
+// Overflow reviews land in the ledger one by one (r20 B3), so the
+// summary's "see them in the ledger" is true and the recorded
+// count matches the overflow count.
+func TestBackfillOverflowRecordedInLedger(t *testing.T) {
+	ClearHistory()
+	t.Cleanup(ClearHistory)
+	start := time.Now().Add(-20 * time.Minute)
+	mk := func(id, camera string, mins int) models.Review {
+		var r models.Review
+		r.ID = id
+		r.Camera = camera
+		r.StartTime = float64(start.Add(time.Duration(mins) * time.Minute).Unix())
+		r.Data.Objects = []string{"person"}
+		r.Data.Zones = []string{"driveway"}
+		return r
+	}
+	reviews := []models.Review{mk("ov-1", "front_door", 0), mk("ov-2", "garage", 5)}
+	if got := RecordBackfillOverflowReviews(reviews); got != 2 {
+		t.Fatalf("recorded=%d, want 2", got)
+	}
+	for _, r := range reviews {
+		if !ReviewKnown(r.ID) {
+			t.Fatalf("overflow review %s not in ledger", r.ID)
+		}
+	}
+	n := 0
+	for _, e := range History() {
+		if e.ReasonCode != ReasonBackfillOverflow {
+			continue
+		}
+		n++
+		if e.Decision != DecisionSuppressed || !e.Backfill || e.DetailCode != "backfill_overflow_entry" {
+			t.Errorf("overflow entry = %+v", e)
+		}
+		if e.DetailArgs["started_at"] == "" || e.DetailArgs["camera"] != e.Camera {
+			t.Errorf("overflow args = %v", e.DetailArgs)
+		}
+	}
+	if n != 2 {
+		t.Fatalf("overflow ledger entries=%d, want 2", n)
+	}
+}

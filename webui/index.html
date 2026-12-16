@@ -2706,7 +2706,8 @@ details.menu-up>.menu-items,details.menu-up>.prof-menu-items,details.menu-up>.ro
           <div id="updateBanner"></div>
           <div id="dashNeedsBody"></div>
         </div>
-        <div id="dashFirstReal"></div>
+        <div id="dashStorm"></div>
+<div id="dashFirstReal"></div>
         <div id="dashTips"></div>
         <div class="dash-disturb" id="dashDisturb" hidden></div><div class="dash-stats" id="dashStats" aria-busy="true"><div class="skel-card skel" aria-hidden="true"><div class="skel-line w40"></div><div class="skel-line w60"></div><div class="skel-line w80"></div></div><div class="skel-card skel" aria-hidden="true"><div class="skel-line w40"></div><div class="skel-line w60"></div><div class="skel-line w80"></div></div><div class="skel-card skel" aria-hidden="true"><div class="skel-line w40"></div><div class="skel-line w60"></div><div class="skel-line w80"></div></div><div class="skel-card skel" aria-hidden="true"><div class="skel-line w40"></div><div class="skel-line w60"></div><div class="skel-line w80"></div></div></div>
         <div class="dash-main-grid" id="dashMainGrid">
@@ -3352,6 +3353,9 @@ Object.assign(I18N.zh, {"notif.pillMuted": "全部静默到 {time}", "notif.pill
 Object.assign(I18N.en, {"notif.pillMuted": "All muted until {time}", "notif.pillMutedShort": "Muted", "notif.pillNoChannel": "No channels yet", "notif.pillNoChannelShort": "Setup", "sentinel.ok": "OK now", "sentinel.recoveredToday": "OK now · {n} failed today", "dash.statChannelsOk": "{total} channels · all healthy now", "dash.qSilenceMutedR": "All muted until {time} · {reason}", "mute.reasonLabel": "Reason (optional)", "mute.reasonNone": "No reason", "mute.reasonMaintenance": "Maintenance", "mute.reasonGuests": "Guests over", "mute.reasonSleep": "Sleeping", "mute.reasonOther": "Other", "mute.autoResume": "resumes automatically", "mute.ariaReason": "Mute reason (optional)", "save.clean": "Saved", "save.dirtyN": "Save & reload · {n} change(s)", "threat.previewTitle": "Interrupt preview: what each threat level does on your channels", "threat.previewNone": "No enabled channels yet — once configured, this lists per channel whether Normal / Suspicious / Critical will make a sound.", "threat.previewQuiet": "During quiet hours {start}–{end} everything is held back, whatever the threat level.", "threat.priUrgent": "urgent priority, sounds", "threat.priHigh": "high priority, sounds", "threat.priDefault": "default priority", "threat.priLow": "low priority, silent", "threat.priMin": "min priority, silent", "threat.gotifyPri": "priority {n} (higher interrupts more)", "threat.poEmergency": "emergency: repeats until acknowledged", "threat.poHigh": "high: bypasses silent mode", "threat.poNormal": "normal", "threat.poQuiet": "quiet delivery, no sound", "threat.poNone": "logged only, no notification", "threat.tgSilent": "silent delivery (no sound)", "threat.tgAudible": "sounds", "threat.barkPassive": "passive delivery, no sound", "threat.barkActive": "sounds", "threat.barkTimeSensitive": "time-sensitive: breaks through Focus", "threat.barkDefault": "default, sounds", "threat.sameAll": "same for all bands: {level}", "threat.noMap": "same for all threat levels", "whatif.title": "What-if preview (replay yesterday's ledger)", "whatif.btn": "Preview with yesterday's data", "whatif.loading": "Replaying yesterday…", "whatif.result": "Yesterday {n} alerts actually sent; replaying with the values on this page (cooldown {cd}s · cap {cap}/h · merge {merge}) gives about {m}.", "whatif.note": "Rough preview: only yesterday's sent entries are replayed; held-back ones are not re-added when you loosen values. Check the direction before saving; the ledger is the truth.", "whatif.none": "Nothing was sent yesterday, so there is nothing to replay yet. Use it for a day, then preview.", "whatif.fail": "Preview failed: could not load yesterday's ledger.", "whatif.capNone": "none"});
 Object.assign(I18N.zh, {"cfg.incident": "跨相机分组（同一个人走过多个相机只响一次）", "cfg.incidentHint": "同一台相机的重复仍归上面的到访合并管。默认关，关着时与以前完全一样；状态只在内存里，重启后未汇总的分组会丢。", "cfg.incidentWindow": "分组安静窗口", "cfg.incident2m": "2 分钟", "cfg.incident3m": "3 分钟", "cfg.incident5m": "5 分钟", "cfg.incidentLabels": "参与分组的标签（逗号分隔）", "cfg.incidentLabelsHint": "默认只有 person。车在两台相机上可能是两辆车，所以默认不合并 car；需要时自己加上。", "cfg.incidentSentence": "开启后：{labels} 在 {win} 分钟安静窗口内走过新相机只合并、不再响，之后补一条汇总。", "whatif.title": "改参预演（用真实账本回放）", "whatif.btn": "按当前页面参数预演", "whatif.loading": "正在回放账本…", "whatif.note": "后端真判定回放，只读不保存；算不出的进「未知」并写明原因。", "whatif.none": "这段时间账本里没有可回放的记录。正常用一阵子后再来预演。", "whatif.fail": "预演没跑成：拿不到预演结果。保存不受影响。", "whatif.days": "回放天数", "whatif.simIncident": "模拟开启跨相机分组（只预演，不保存）", "whatif.headline": "过去 {days} 天账本 {sample} 条：按这套参数会响 {send} 条，另有汇总 {summaries} 条。", "whatif.newlySuppressed": "比实际少响 {n} 条", "whatif.newlyReleased": "比实际多响 {n} 条（以前被拦下的会放行）", "whatif.incidentLine": "跨相机分组会合并 {folded} 条重复，补 {summaries} 条汇总。", "whatif.useful": "注意：标过「有用」的有 {n} 条会被拦下。", "whatif.falseAlarm": "标过「误报」的有 {n} 条会被拦下。", "whatif.unknown": "未知 {n} 条（算不出，不计入上面的数字）", "whatif.unknownWhy.score_or_sublabel_filter": "渠道按分数/子标签过滤，账本没存分数和子标签", "whatif.unknownWhy.upstream_filter": "在发送判定之前就被标签/区域/静默等过滤拦下，账本信息不够重判", "whatif.unknownWhy.threat_unknown": "路由规则带威胁等级门槛，但这条当时威胁未知", "whatif.unknownWhy.missing_label_or_camera": "账本条目缺相机或标签", "whatif.coverage": "实际覆盖 {from} 至 {to}（约 {hours} 小时）", "whatif.truncated": "账本已达保留上限，更早的记录可能已被截断，覆盖窗以实际为准。", "whatif.unreliable": "样本太少（少于 20 条或覆盖不足 1 天），下面的数字只能参考方向，不能当准数。", "whatif.assumptions": "假设：开关都开着、没有静默（账本没存开关/静默的历史状态）。", "whatif.highestThreat": "被新拦下的最高威胁：{level}", "save.replayLoading": "正在预演这套参数对过去 7 天账本的影响…", "save.replayFail": "预演没跑成（不影响保存）。", "fb.previewBtn": "预演批准效果", "fb.previewLoading": "正在预演…", "fb.previewFail": "预演没跑成（不影响批准）。", "fb.approvePreview": "批准前预演：", "hist.reason.incident_merged": "跨相机分组已合并", "hist.gate.incident_group": "跨相机分组", "hist.fixIncident": "去调跨相机分组", "hist.detail.incidentSummary": "{chain} · 共触发 {total} 次，跨相机重复已合并", "hist.title.incidentSummary": "{label} 先后出现在 {chain}", "search.incidentLabel": "多相机重复提醒只响一次（跨相机分组）", "search.incidentSub": "通知策略 · 通用提醒", "search.replayLabel": "改参数前先预演（会不会漏报）", "search.replaySub": "通知策略 · 通用提醒"});
 Object.assign(I18N.en, {"cfg.incident": "Cross-camera grouping (one person, several cameras, one ring)", "cfg.incidentHint": "Same-camera repeats stay with visit merge above. Off by default, and off is exactly the old behaviour; state is in memory, so a restart drops an open group without its summary.", "cfg.incidentWindow": "Grouping quiet window", "cfg.incident2m": "2 min", "cfg.incident3m": "3 min", "cfg.incident5m": "5 min", "cfg.incidentLabels": "Labels that group across cameras (comma separated)", "cfg.incidentLabelsHint": "Person only by default. A car on two cameras may be two cars, so car does not fold unless you add it.", "cfg.incidentSentence": "When on: {labels} crossing to a new camera within a {win}-minute quiet window folds instead of ringing, with one summary after.", "whatif.title": "What-if preview (replay the real ledger)", "whatif.btn": "Preview with the values on this page", "whatif.loading": "Replaying the ledger…", "whatif.note": "Backend replay with the real gates, read-only; unjudgeable entries land in Unknown with reasons.", "whatif.none": "No replayable ledger entries in this window yet. Use it for a while, then preview.", "whatif.fail": "Preview did not run: no result came back. Saving is unaffected.", "whatif.days": "Replay window", "whatif.simIncident": "Simulate cross-camera grouping on (preview only, not saved)", "whatif.headline": "Last {days} days, {sample} ledger entries: these settings would ring {send} time(s), plus {summaries} summary message(s).", "whatif.newlySuppressed": "{n} fewer ring(s) than actually happened", "whatif.newlyReleased": "{n} more ring(s) than actually happened (previously held back, now released)", "whatif.incidentLine": "Cross-camera grouping would fold {folded} repeat(s) into {summaries} summary message(s).", "whatif.useful": "Careful: {n} alert(s) you marked useful would be held back.", "whatif.falseAlarm": "{n} alert(s) you marked false alarm would be held back.", "whatif.unknown": "Unknown: {n} entr(ies) cannot be judged and are not in the numbers above", "whatif.unknownWhy.score_or_sublabel_filter": "a channel filters by score/sub-label, which the ledger does not store", "whatif.unknownWhy.upstream_filter": "held back before the send decision (label/zone/quiet filters); the ledger lacks enough to re-judge", "whatif.unknownWhy.threat_unknown": "a routing rule has a threat bound, but this entry's threat was never known", "whatif.unknownWhy.missing_label_or_camera": "the ledger entry has no camera or label", "whatif.coverage": "Actual coverage {from} to {to} (about {hours} hours)", "whatif.truncated": "The ledger is at its retention cap; older entries may have been trimmed, so coverage is as shown.", "whatif.unreliable": "Too little data (under 20 entries or under a day of coverage): treat the numbers as direction only, not exact counts.", "whatif.assumptions": "Assumes switches were on and nothing was muted (the ledger does not store switch/mute history).", "whatif.highestThreat": "Highest threat among newly held back: {level}", "save.replayLoading": "Previewing these settings against the last 7 days of ledger…", "save.replayFail": "Preview did not run (saving is unaffected).", "fb.previewBtn": "Preview approval effect", "fb.previewLoading": "Previewing…", "fb.previewFail": "Preview did not run (approving is unaffected).", "fb.approvePreview": "Before you approve: ", "hist.reason.incident_merged": "Folded into cross-camera group", "hist.gate.incident_group": "Cross-camera grouping", "hist.fixIncident": "Adjust cross-camera grouping", "hist.detail.incidentSummary": "{chain} · {total} triggers, cross-camera repeats folded", "hist.title.incidentSummary": "{label} seen on {chain}", "search.incidentLabel": "Same person on several cameras rings once (cross-camera grouping)", "search.incidentSub": "Notification policy · General alerts", "search.replayLabel": "Preview before changing settings (will it miss alerts?)", "search.replaySub": "Notification policy · General alerts"});
+/* R20 W1 i18n: storm suggestion + 7d channel rate + replay honesty (zh/en parity) */
+Object.assign(I18N.zh, {"storm.title": "建议开启跨相机分组", "storm.body": "过去 7 天有 {burst} 条「{label}」提醒在 {cams} 台相机之间短时连响（跨 {days} 天）。按真实账本预演：开启跨相机分组后少响 {less} 条，另补 {summaries} 条汇总。不会自动开启，保存前还会再确认。", "storm.useful": "其中标过「有用」的有 {n} 条会被合并（汇总里仍会提到）。", "storm.enable": "开启并去保存确认", "storm.dismiss": "忽略（30 天内不再提醒）", "storm.dismissed": "已忽略，30 天内不再提醒这条建议。", "chan7.rate": "近 7 天投递成功率 {rate}%（成功 {sent} / 共 {sample} 条）", "chan7.insufficient": "近 7 天只投递过 {sample} 条，样本太少，不给成功率", "chan7.none": "近 7 天没有投递记录", "chan7.latency": "中位延迟 {ms} ms", "whatif.stillSuppressed": "另有 {n} 条以前就被拦下、按这套参数仍会被拦", "whatif.unknownWhy.nosnap_unknown": "改成「没快照就丢弃」后，账本没存当时有没有快照", "whatif.unknownWhy.audio_only_unknown": "改成「纯音频丢弃」后，账本没存是不是纯音频事件", "whatif.unknownWhy.min_score_unknown": "最低分数调高了，但账本没存当时的检测分数", "whatif.unknownWhy.sublabel_unknown": "子标签过滤改了，但账本没存子标签", "whatif.unknownWhy.license_plate_unknown": "车牌过滤改了，但账本没存车牌", "whatif.unknownWhy.backfill_overflow": "断联回补超量条目，当时没有逐条判定", "hist.reason.backfill_overflow": "断联回补超量（已合并汇总）", "hist.detail.backfillOverflowEntry": "断联期间的活动，超过单次回补上限，合并进超量汇总（{camera} · {labels} · {time}）", "search.stormLabel": "太吵 / 响太多：跨相机分组建议", "search.stormSub": "总览 · 通知策略 · 通用提醒", "search.chanRateLabel": "渠道近 7 天成功率（这周稳不稳）", "search.chanRateSub": "通知渠道"});
+Object.assign(I18N.en, {"storm.title": "Consider turning on cross-camera grouping", "storm.body": "In the last 7 days, {burst} \"{label}\" alerts rang in quick succession across {cams} cameras (on {days} different days). Replaying the real ledger: grouping would ring {less} fewer times, plus {summaries} summary message(s). Nothing turns on by itself; you confirm before saving.", "storm.useful": "{n} alert(s) you marked useful would be folded in (still named in the summary).", "storm.enable": "Turn on and review saving", "storm.dismiss": "Dismiss (no reminder for 30 days)", "storm.dismissed": "Dismissed — this suggestion will not reappear for 30 days.", "chan7.rate": "Last 7 days: {rate}% delivered ({sent} of {sample})", "chan7.insufficient": "Only {sample} deliver(ies) in the last 7 days — too few for a rate", "chan7.none": "No deliveries in the last 7 days", "chan7.latency": "median latency {ms} ms", "whatif.stillSuppressed": "{n} more were already held back and still would be", "whatif.unknownWhy.nosnap_unknown": "nosnap set to drop, but the ledger does not store whether a snapshot existed", "whatif.unknownWhy.audio_only_unknown": "audio-only set to drop, but the ledger does not store the event type", "whatif.unknownWhy.min_score_unknown": "minimum score raised, but the ledger does not store detection scores", "whatif.unknownWhy.sublabel_unknown": "sub-label filter changed, but the ledger does not store sub-labels", "whatif.unknownWhy.license_plate_unknown": "license-plate filter changed, but the ledger does not store plates", "whatif.unknownWhy.backfill_overflow": "backfill-overflow entries were never judged one by one", "hist.reason.backfill_overflow": "Backfill overflow (folded into summary)", "hist.detail.backfillOverflowEntry": "Activity during the outage, past the per-run replay cap, folded into the overflow summary ({camera} · {labels} · {time})", "search.stormLabel": "Too noisy / too many rings: grouping suggestion", "search.stormSub": "Overview · Notification policy · General alerts", "search.chanRateLabel": "Channel success rate, last 7 days", "search.chanRateSub": "Notification channels"});
 function t(k){ const d = I18N[LANG]; if(d && d[k] !== undefined) return d[k]; const z = I18N.zh; return (z && z[k] !== undefined) ? z[k] : k; }
 function secLabel(s){ return (s && s.labelKey) ? t(s.labelKey) : t('nav.config'); }
 function applyStaticI18n(){
@@ -5249,7 +5253,9 @@ const SEARCH_ALIASES = {
   '预演':'回放 预演 replay preview whatif','改了会怎样':'预演 回放 replay preview',
   '会不会漏报':'预演 回放 replay preview','模拟':'预演 回放 replay preview',
   'cross camera':'跨相机 分组 incident grouping','same person':'跨相机 分组 incident',
-  'preview changes':'预演 回放 replay preview','what if':'预演 回放 replay preview'
+  'preview changes':'预演 回放 replay preview','what if':'预演 回放 replay preview',
+  '风暴':'跨相机 分组 storm incident','响太多':'跨相机 分组 太吵 storm','storm':'跨相机 分组 incident',
+  'too many':'跨相机 分组 storm incident','成功率':'渠道 投递 channel rate','这周稳不稳':'渠道 成功率 channel'
 };
 // Keywords are bilingual on purpose: the zh UI must answer English
 // queries and the en UI must answer Chinese ones.
@@ -5353,6 +5359,11 @@ const SEARCH_PINYIN = {
 // neighbours (静默 -> 定时静默, not the policy section; 升级 ->
 // 版本与指标, not GenAI escalation, unless they said GenAI 升级).
 const SEARCH_INTENT = [
+  // R20 discovery: storm symptom words land on the grouping
+  // suggestion; channel-rate words on the channels page.
+  ['风暴','symptom:storm'],['响太多','symptom:storm'],['太吵','symptom:storm'],
+  ['storm','symptom:storm'],['too many','symptom:storm'],
+  ['成功率','chan-rate'],['这周稳不稳','chan-rate'],['channel reliability','chan-rate'],
   // R19 discovery: cross-camera grouping + replay preview symptom
   // words pin before generic neighbours (漏报 would land on backfill,
   // 重复 on cooldown, 模拟 nowhere).
@@ -5482,6 +5493,14 @@ function searchIndex(){
     "if(cfgGo('general')!==false){showPage('config');setTimeout(()=>tocGo('whatIfBox'),80)}",
     '预演 改了会怎样 会不会漏报 模拟 回放 预览 preview replay what if simulate changes',
     'leaf:general:replay', 2);
+  add('symptom:storm', t('search.stormLabel'), t('search.stormSub'),
+    "if(cfgGo('general')!==false){showPage('config');setTimeout(()=>tocGo('f_alerts_general_incident_grouping'),80)}",
+    '风暴 太吵 响太多 通知太多 跨相机 分组 storm too many too noisy grouping incident',
+    'leaf:general:storm', 2);
+  add('chan-rate', t('search.chanRateLabel'), t('search.chanRateSub'),
+    "if(cfgGo('providers')!==false) showPage('config')",
+    '成功率 近7天 这周稳不稳 渠道可靠 投递成功 channel success rate reliability last 7 days',
+    'leaf:providers:rate7', 2);
   add('symptom:night', t('search.nightLabel'), t('search.nightSub'),
     "if(cfgGo('quiet')!==false) showPage('config')",
     '晚上别发 夜间别发 每晚 静默时段 免打扰 quiet at night quiet hours dnd',
@@ -5998,6 +6017,7 @@ function histDetailTextInner(h){
     case 'held_muted': return join([t('hist.detail.heldMuted'), a.muted_until ? fmtClock(a.muted_until, 0) : '']);
     case 'mqtt_backfill': return t('hist.detail.mqttBackfill').replace('{down}', a.down_minutes||'0').replace('{recovered}', a.recovered||'0').replace('{skipped}', a.skipped||'0').replace('{expired}', a.expired||'0') + ((a.overflow && a.overflow!=='0') ? ' ' + t('bf.statusOverflow').replace('{n}', a.overflow) : '');
     case 'mqtt_backfill_overflow': return join([prov, t('hist.detail.mqttBackfillOverflow').replace('{n}', a.count||'0'), a.drop_reason ? reasonLabel(a.drop_reason) : '']);
+    case 'backfill_overflow_entry': return t('hist.detail.backfillOverflowEntry').replace('{camera}', a.camera || h.camera || '').replace('{labels}', a.labels || (h.labels||[]).join(',')).replace('{time}', a.started_at ? fmtDateTime(a.started_at) : fmtDateTime(h.time));
     case 'visit_summary': return join([prov, t('hist.detail.visitSummary').replace('{minutes}', a.minutes||'').replace('{total}', a.total||'')]);
     case 'incident_summary': return join([prov, t('hist.detail.incidentSummary').replace('{chain}', a.chain || (a.cameras||'').split(',').join(' → ')).replace('{total}', a.total||'')]);
     case 'providers': return prov;
@@ -6464,6 +6484,87 @@ function askPreset(kind){
 }
 function goDigest(){ if(cfgGo('genai')===false) return; showPage('config'); setTimeout(()=>tocGo('sub-genai-schedules'), 80); }
 function goFrigateProfile(){ if(cfgGo('frigate')===false) return; showPage('config'); setTimeout(()=>tocGo('sub-frigate-profile'), 80); }
+// R20 W1 ledger insights: storm suggestion (grouping off + bursts
+// detected by the backend, estimate from the real replay) and
+// per-channel trailing-7-day delivery rates. Read-only derivations;
+// enabling grouping goes through the normal save confirmation and
+// dismissing records a server-side cooldown.
+let insightsData = null;
+function stormSuggestionHtml(st){
+  if(!st || !st.detected || st.dismissed_until) return '';
+  const body = t('storm.body').replace('{burst}', st.burst_entries||0)
+    .replace('{label}', st.label||'person').replace('{cams}', (st.cameras||[]).length)
+    .replace('{days}', st.days||0).replace('{less}', st.less_rings||0)
+    .replace('{summaries}', st.summaries||0);
+  return '<div class="card dash-storm" id="stormCard"><div class="card-head"><h2>'
+    + esc(t('storm.title')) + '</h2></div><p style="margin:0 0 8px">' + esc(body) + '</p>'
+    + (st.useful_folded ? '<p class="muted" style="margin:0 0 8px">'
+        + esc(t('storm.useful').replace('{n}', st.useful_folded)) + '</p>' : '')
+    + '<div style="display:flex;gap:8px;flex-wrap:wrap">'
+    + '<button type="button" class="btn primary" id="stormEnableBtn" onclick="enableStormGrouping()">' + esc(t('storm.enable')) + '</button>'
+    + '<button type="button" class="btn" id="stormDismissBtn" onclick="dismissStorm()">' + esc(t('storm.dismiss')) + '</button>'
+    + '</div></div>';
+}
+function renderStormSurfaces(){
+  const st = insightsData && insightsData.storm;
+  const box = document.getElementById('dashStorm');
+  if(box) box.innerHTML = stormSuggestionHtml(st);
+  const hint = document.getElementById('incidentStormHint');
+  if(hint){
+    hint.innerHTML = (st && st.detected && !st.dismissed_until)
+      ? '<div class="muted field-help">' + esc(t('storm.body').replace('{burst}', st.burst_entries||0)
+          .replace('{label}', st.label||'person').replace('{cams}', (st.cameras||[]).length)
+          .replace('{days}', st.days||0).replace('{less}', st.less_rings||0)
+          .replace('{summaries}', st.summaries||0)) + '</div>'
+      : '';
+  }
+  document.querySelectorAll('[data-chan7]').forEach(el=>{
+    el.textContent = chan7Text(el.dataset.chan7);
+    el.style.display = el.textContent ? '' : 'none';
+  });
+}
+function chan7Text(profKey){
+  const rates = (insightsData && insightsData.channel_rates_7d) || null;
+  if(!rates) return '';
+  const r = rates.find(x=>x.provider + '#' + x.index === profKey);
+  if(!r || !r.sample) return t('chan7.none');
+  if(!r.sufficient) return t('chan7.insufficient').replace('{sample}', r.sample);
+  let txt = t('chan7.rate').replace('{rate}', r.rate).replace('{sent}', r.sent).replace('{sample}', r.sample);
+  if(r.median_latency_ms) txt += ' · ' + t('chan7.latency').replace('{ms}', r.median_latency_ms);
+  return txt;
+}
+async function loadInsights(){
+  try{
+    insightsData = await api('/api/v1/insights');
+    renderStormSurfaces();
+  }catch(_){ /* suggestion/rate lines stay hidden without real data */ }
+}
+async function dismissStorm(){
+  try{
+    await api('/api/v1/insights/storm/dismiss', {method:'POST',
+      headers:{'Content-Type':'application/json'}, body:'{}'});
+    if(insightsData && insightsData.storm) insightsData.storm.dismissed_until = new Date(Date.now() + 30*86400e3).toISOString();
+    renderStormSurfaces();
+    toast(t('storm.dismissed'), {kind:'ok'});
+  }catch(e){ toastErr(t('storm.dismiss'), e, {ctx:'storm-dismiss'}); }
+}
+function enableStormGrouping(){
+  if(cfgGo('general')===false) return;
+  showPage('config');
+  setTimeout(()=>{
+    const cb = document.getElementById('f_alerts_general_incident_grouping_enabled');
+    if(!cb) return;
+    if(!cb.checked){
+      cb.checked = true;
+      cb.dispatchEvent(new Event('input', {bubbles:true}));
+      cb.dispatchEvent(new Event('change', {bubbles:true}));
+    }
+    cb.scrollIntoView({behavior:scrollBehavior(), block:'center'});
+    // Normal save flow: confirm modal with the replay line. Nothing
+    // is saved until the user confirms there.
+    saveConfig();
+  }, 120);
+}
 function renderDashTips(){
   const box=document.getElementById('dashTips'); if(!box) return;
   let pending=false; try{ pending=localStorage.getItem('fn-r5-tips')==='pending'; }catch(_){}
@@ -7522,6 +7623,7 @@ async function loadStatus(light, btn){
       dashDisturb = await api('/api/v1/ledger/summary?window=24h');
       renderDashStats(); // rebuilds the trend from ledger buckets + disturbance card
     }catch(_){ /* disturbance card stays hidden without real data */ }
+    loadInsights();
     const ver = await api('/api/v1/version').catch(()=>null);
     const verText = ver ? (ver.version || ver) : '';
     document.getElementById('verChip').textContent = verText || '—';
@@ -9166,6 +9268,7 @@ function incidentGroupingHtml(gen){
     + '<div class="muted mono field-path" title="alerts.general.incident_grouping.enabled">alerts.general.<wbr>incident_grouping.<wbr>enabled</div>'
     + '<div class="muted field-help" id="incidentSentence">'
     + esc(t('cfg.incidentSentence').replace('{labels}', labels).replace('{win}', Math.round(win/60))) + '</div>'
+    + '<div id="incidentStormHint"></div>'
     + '<details class="note-fold" style="margin:0"' + (ig.enabled ? ' open' : '') + '><summary>' + esc(t('cfg.incidentWindow')) + ' · ' + esc(t('cfg.incidentLabels')) + '</summary>'
     + '<div class="cooldown-presets" role="group" aria-label="' + esc(t('cfg.incidentWindow')) + '">'
     + '<span class="muted">' + esc(t('cfg.incidentWindow')) + '</span>'
@@ -9215,6 +9318,8 @@ function replayLines(pv){
   if(pv.newly_suppressed) lines.push({cls:'', text:t('whatif.newlySuppressed').replace('{n}', pv.newly_suppressed)
     + (pv.suppressed_by ? ' (' + Object.keys(pv.suppressed_by).map(k=>reasonLabel(k) + ' ' + pv.suppressed_by[k]).join(' · ') + ')' : '')});
   if(pv.newly_released) lines.push({cls:'', text:t('whatif.newlyReleased').replace('{n}', pv.newly_released)});
+  if(pv.still_suppressed) lines.push({cls:'replay-muted', text:t('whatif.stillSuppressed').replace('{n}', pv.still_suppressed)
+    + (pv.still_suppressed_by ? ' (' + Object.keys(pv.still_suppressed_by).map(k=>reasonLabel(k) + ' ' + pv.still_suppressed_by[k]).join(' · ') + ')' : '')});
   if(pv.incident_folded) lines.push({cls:'', text:t('whatif.incidentLine')
     .replace('{folded}', pv.incident_folded).replace('{summaries}', pv.incident_summaries||0)});
   if(pv.useful_suppressed) lines.push({cls:'replay-warn', text:t('whatif.useful').replace('{n}', pv.useful_suppressed)});
@@ -9458,6 +9563,7 @@ function renderConfig(){
   loadServerClock();
   initWizFromCfg();
   renderSetup();
+  if(insightsData) renderStormSurfaces(); else loadInsights();
 }
 async function refreshActionsStatus(){
   const box = document.getElementById('actionsStatus');
@@ -9590,6 +9696,7 @@ function providerHtml(al){
       + '<div class="muted field-help chan-recovered" id="chanRec-'+key+'-'+i+'"'
         + (((window.__chanRecovered||{})[profKey]) ? '>'+esc(window.__chanRecovered[profKey]) : ' style="display:none">')
         + '</div>'
+        + '<div class="muted field-help chan-rate7" data-chan7="'+profKey+'">' + esc(chan7Text(profKey)) + '</div>'
         + '<div class="prof-body"><div class="grid">';
       for(const fk of Object.keys(p)){
         if(fk==='enabled'||fk==='filters'||fk==='send_after_genai'||fk==='action_buttons'||fk==='fallback') continue;
@@ -11242,8 +11349,9 @@ async function saveConfig(){
 // is async and failure only leaves a small note — it never blocks
 // or delays saving.
 function replayablePath(path){
-  return /^alerts\.general\.(cooldown|camera_cooldown|max_notifications_per_hour|visit_merge|incident_grouping)(\.|$)/.test(path)
-    || /^alerts\.routing(\.|$)/.test(path)
+  return /^alerts\.general\.(cooldown|camera_cooldown|max_notifications_per_hour|visit_merge|incident_grouping|nosnap|audio_only|notify_detections)(\.|$)/.test(path)
+    || /^alerts\.(routing|quiet|zones|labels|sublabels|license_plate)(\.|$)/.test(path)
+    || /^frigate\.cameras\.exclude(\.|$)/
     || /^alerts\.[a-z0-9_]+\.\d+\.(enabled|filters)(\.|$)/.test(path);
 }
 async function fillSaveReplay(diff, next){

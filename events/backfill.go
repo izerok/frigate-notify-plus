@@ -218,7 +218,20 @@ func maybeBackfill() {
 	}
 	overflowCameras := plan.overflowCameras
 	if st.Overflow > 0 {
-		notifier.SendBackfillOverflowSummary(st.Overflow, overflowCameras)
+		// Record every overflow review in the ledger BEFORE the
+		// summary tells the user to look there, and report the
+		// recorded count so summary and ledger cannot disagree.
+		// The watermark already passed these reviews; without the
+		// entries they would be permanently invisible.
+		recorded := notifier.RecordBackfillOverflowReviews(plan.overflowReviews)
+		if recorded != st.Overflow {
+			log.Warn().Int("overflow", st.Overflow).Int("recorded", recorded).
+				Msg("MQTT backfill overflow ledger count differs from plan")
+			st.Overflow = recorded
+		}
+		if st.Overflow > 0 {
+			notifier.SendBackfillOverflowSummary(st.Overflow, overflowCameras)
+		}
 	}
 	notifier.RecordBackfillResult(st)
 	backfillMu.Lock()
@@ -236,6 +249,7 @@ type backfillPlan struct {
 	skipped         int
 	expired         int
 	overflow        int
+	overflowReviews []models.Review
 	overflowCameras []string
 	watermark       float64
 }
@@ -259,6 +273,7 @@ func planBackfill(reviews []models.Review, now time.Time, known func(string) boo
 			plan.replay = append(plan.replay, review)
 		default:
 			plan.overflow++
+			plan.overflowReviews = append(plan.overflowReviews, review)
 			if review.Camera != "" && !seenCam[review.Camera] {
 				seenCam[review.Camera] = true
 				plan.overflowCameras = append(plan.overflowCameras, review.Camera)
