@@ -482,7 +482,13 @@ type LedgerSummary struct {
 	ByCamera      map[string]int `json:"by_camera"`
 	// ByCameraSent counts only sent/partial entries per camera (the
 	// disturbance view: which camera actually buzzed the phone).
-	ByCameraSent    map[string]int `json:"by_camera_sent"`
+	ByCameraSent map[string]int `json:"by_camera_sent"`
+	// SentByHour is the trailing-24h sent/partial count in 24 hourly
+	// buckets (index 23 = the current hour), coalesced repeats counted
+	// individually. It sums to by_decision sent+partial over a 24h
+	// window, so the overview trend and the disturbance card agree
+	// instead of the trend silently capping at the newest 100 entries.
+	SentByHour      []int          `json:"sent_by_hour"`
 	ByThreat        map[string]int `json:"by_threat"`
 	Acked           int            `json:"acked"`
 	ChannelFailures int            `json:"channel_failures"`
@@ -524,6 +530,7 @@ func summarizeLedgerRangeFiltered(from, to time.Time, keep func(HistoryEntry) bo
 		ByCamera:     map[string]int{},
 		ByCameraSent: map[string]int{},
 		ByThreat:     map[string]int{},
+		SentByHour:   make([]int, 24),
 		Retention:    historyRetention,
 	}
 	for _, e := range historyEntries {
@@ -543,6 +550,11 @@ func summarizeLedgerRangeFiltered(from, to time.Time, keep func(HistoryEntry) bo
 			sum.ByCamera[e.Camera] += n
 			if d := DecisionOf(e); d == DecisionSent || d == DecisionPartial {
 				sum.ByCameraSent[e.Camera] += n
+			}
+		}
+		if d := DecisionOf(e); d == DecisionSent || d == DecisionPartial {
+			if age := int(to.Sub(e.Time) / time.Hour); age >= 0 && age < 24 {
+				sum.SentByHour[23-age] += n
 			}
 		}
 		if e.Routing != nil && e.Routing.ThreatKnown {
