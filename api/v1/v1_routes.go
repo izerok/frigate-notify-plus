@@ -294,7 +294,7 @@ func Registerv1Routes(api huma.API) {
 		Method:      http.MethodGet,
 		Path:        V1_PREFIX + "/insights",
 		Summary:     V1_PREFIX + "/insights",
-		Description: "Read-only ledger insights: cross-camera storm suggestion with replay estimate (never auto-applied) and per-channel trailing-7-day delivery rates with a sample guard",
+		Description: "Read-only ledger insights: cross-camera storm suggestion with replay estimate (never auto-applied) and per-channel trailing-7-day delivery rates with a sample guard; both carry the ledger's actual coverage days and a retention-truncation mark",
 		Tags:        []string{"Status"},
 	}, GetInsights)
 

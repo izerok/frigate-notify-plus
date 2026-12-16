@@ -11,7 +11,6 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"github.com/izerok/frigate-notify-plus/config"
-	"github.com/izerok/frigate-notify-plus/controls"
 	"github.com/izerok/frigate-notify-plus/models"
 )
 
@@ -263,9 +262,10 @@ var incidentSummaryDispatch = dispatchIncidentSummary
 // dispatchIncidentSummary sends the one closing summary for an
 // incident, to exactly the first ring's routed targets (resolved
 // against currently enabled, channel-switched-on profiles). Like the
-// visit summary it respects the global switch only and bypasses
-// cooldown/hourly cap: it is the second half of an alert that
-// already passed every gate.
+// visit summary it bypasses cooldown/hourly cap — it is the second
+// half of an alert that already passed every gate — but the unified
+// silence gate applies: a mute or quiet hours started after the
+// first ring holds the summary back, recorded in the ledger.
 func dispatchIncidentSummary(s *incidentState) {
 	lang := notifyLang()
 	chain := strings.Join(s.cameras, " → ")
@@ -288,10 +288,11 @@ func dispatchIncidentSummary(s *incidentState) {
 	event.Extra.CameraName = s.cameras[0]
 
 	label := "跨相机汇总 · " + chain + " " + s.label
-	if !controls.GlobalEnabled() {
-		log.Info().Str("incident_id", s.id).Msg("Incident summary dropped - Global switch off")
-		recordSystemEntryCoded(event, nil, label+" · 全局通知已关闭", ReasonGlobalSwitchOff,
-			"incident_summary", args, "incident_summary_title", args)
+	if drop := summarySilenceGate(s.cameras, time.Now()); drop != nil {
+		log.Info().Str("incident_id", s.id).Str("reason_code", drop.reason).
+			Msg("Incident summary dropped - silence gate")
+		recordSystemEntryCoded(event, nil, label+" · "+drop.suffix, drop.reason,
+			"incident_summary", mergeArgs(args, drop.args), "incident_summary_title", args)
 		return
 	}
 	want := make(map[string]bool, len(s.targets))

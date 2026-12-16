@@ -9,7 +9,6 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"github.com/izerok/frigate-notify-plus/config"
-	"github.com/izerok/frigate-notify-plus/controls"
 	"github.com/izerok/frigate-notify-plus/models"
 )
 
@@ -34,17 +33,57 @@ func SetBackfillStatus(st BackfillStatus) {
 	backfillMu.Lock()
 	backfillStatus = st
 	backfillMu.Unlock()
+	st.Effective, st.EffectiveReason = backfillEffective(
+		config.ConfigData.Alerts.General.MQTTBackfillOn())
 	config.Internal.Status.MQTTBackfill = st
 }
 
-// GetBackfillStatus returns the snapshot; Enabled always reflects the
-// saved config so the console never claims a stale toggle state.
+// GetBackfillStatus returns the snapshot; Enabled and Effective
+// always reflect the saved config so the console never claims a
+// stale toggle state — or a toggle that cannot run because the app
+// is not in reviews mode / Frigate MQTT is off.
 func GetBackfillStatus() BackfillStatus {
 	backfillMu.Lock()
 	st := backfillStatus
 	backfillMu.Unlock()
 	st.Enabled = config.ConfigData.Alerts.General.MQTTBackfillOn()
+	st.Effective, st.EffectiveReason = backfillEffective(st.Enabled)
 	return st
+}
+
+// backfillEffective mirrors the events-layer run condition (toggle
+// on + Frigate MQTT enabled + reviews mode) for the status snapshot.
+func backfillEffective(enabled bool) (bool, string) {
+	if !enabled {
+		return false, ""
+	}
+	if !strings.EqualFold(config.ConfigData.App.Mode, "reviews") {
+		return false, "mode_not_reviews"
+	}
+	if !config.ConfigData.Frigate.MQTT.Enabled {
+		return false, "mqtt_disabled"
+	}
+	return true, ""
+}
+
+// RecordBackfillFailure writes a failed attempt into the status
+// snapshot without touching the last successful counts, so the
+// console shows "the last try failed, retrying on reconnect"
+// instead of presenting the previous result as fresh. category is
+// a stable machine string, never raw error text.
+func RecordBackfillFailure(category string, at time.Time, downMinutes int) {
+	backfillMu.Lock()
+	st := backfillStatus
+	st.Enabled = true
+	st.LastError = category
+	st.LastErrorAt = at
+	if st.LastCheckAt.IsZero() {
+		st.DownMinutes = downMinutes
+	}
+	backfillStatus = st
+	backfillMu.Unlock()
+	st.Effective, st.EffectiveReason = backfillEffective(true)
+	config.Internal.Status.MQTTBackfill = st
 }
 
 // ReviewKnown reports whether the ledger already holds any entry for
@@ -65,7 +104,9 @@ func ReviewKnown(reviewID string) bool {
 	return false
 }
 
-// backfillResultText renders the one result sentence in lang.
+// backfillResultText renders the one result sentence in lang,
+// including the truncation honesty clause when the fetch hit the
+// pull cap: the counts then cover only the newest reviews pulled.
 func backfillResultText(lang string, st BackfillStatus) string {
 	if normLang(lang) == "en" {
 		s := fmt.Sprintf("MQTT was down about %d min: %d review(s) recovered, %d already known skipped, %d too old to recover",
@@ -73,14 +114,22 @@ func backfillResultText(lang string, st BackfillStatus) string {
 		if st.Overflow > 0 {
 			s += fmt.Sprintf(", %d more folded into one summary", st.Overflow)
 		}
-		return s + "."
+		s += "."
+		if st.FetchTruncated {
+			s += fmt.Sprintf(" Only the newest %d reviews were pulled back; older ones in the gap may be missing from these counts.", st.FetchLimit)
+		}
+		return s
 	}
 	s := fmt.Sprintf("MQTT 断联约 %d 分钟：补回处理 %d 条、跳过已发/已记 %d 条、过期未补 %d 条",
 		st.DownMinutes, st.Recovered, st.Skipped, st.Expired)
 	if st.Overflow > 0 {
 		s += fmt.Sprintf("，另有 %d 条超量合并为一条汇总", st.Overflow)
 	}
-	return s + "。"
+	s += "。"
+	if st.FetchTruncated {
+		s += fmt.Sprintf("这次只拉回最近 %d 条，断联期间更早的活动可能没算进来。", st.FetchLimit)
+	}
+	return s
 }
 
 // RecordBackfillResult writes the result sentence to the ledger. An
@@ -99,6 +148,10 @@ func RecordBackfillResult(st BackfillStatus) {
 		"skipped":      fmt.Sprintf("%d", st.Skipped),
 		"expired":      fmt.Sprintf("%d", st.Expired),
 		"overflow":     fmt.Sprintf("%d", st.Overflow),
+	}
+	if st.FetchTruncated {
+		args["fetch_truncated"] = "true"
+		args["fetch_limit"] = fmt.Sprintf("%d", st.FetchLimit)
 	}
 	event := summaryEvent(body, time.Now())
 	event.Extra.GenAITitle = pick(lang, "断联回补结果", "MQTT backfill result")
@@ -181,8 +234,10 @@ func RecordBackfillOverflowReviews(reviews []models.Review) int {
 
 // SendBackfillOverflowSummary sends ONE summary for the reviews past
 // the per-run replay cap, instead of ringing once per review after a
-// long outage. It respects the global switch, a still-active
-// all-camera mute and the hourly cap; every outcome is recorded.
+// long outage. It respects the unified silence gate (global switch,
+// all-camera mute, quiet hours) and the hourly cap; every outcome
+// is recorded, and the per-review ledger entries already written
+// keep the count visible when the summary is held back.
 func SendBackfillOverflowSummary(n int, cameras []string) {
 	if n <= 0 {
 		return
@@ -201,13 +256,14 @@ func SendBackfillOverflowSummary(n int, cameras []string) {
 	event := summaryEvent(body, time.Now())
 	event.Extra.GenAITitle = title
 	args := map[string]string{"count": fmt.Sprintf("%d", n), "cameras": strings.Join(cameras, ",")}
-	record := func(providers []string, reason string, deliveries []Delivery) {
+	record := func(providers []string, reason string, gateArgs map[string]string, deliveries []Delivery) {
 		entry := baseEntry(event)
 		entry.Camera = "全部相机"
 		entry.Kind = KindSystem
 		entry.Detail = title + " · " + body
 		entry.DetailCode = "mqtt_backfill_overflow"
-		entry.DetailArgs = mergeArgs(args, map[string]string{"providers": strings.Join(providers, ", ")})
+		entry.DetailArgs = mergeArgs(mergeArgs(args, gateArgs),
+			map[string]string{"providers": strings.Join(providers, ", ")})
 		entry.TitleCode = "mqtt_backfill_overflow_title"
 		entry.TitleArgs = args
 		entry.Backfill = true
@@ -225,24 +281,20 @@ func SendBackfillOverflowSummary(n int, cameras []string) {
 		}
 		prependHistory(entry)
 	}
-	if !controls.GlobalEnabled() {
-		record(nil, ReasonGlobalSwitchOff, nil)
-		return
-	}
-	if muted, _ := GlobalMuted(); muted {
-		record(nil, ReasonMutedGlobal, nil)
+	if drop := summarySilenceGate(nil, time.Now()); drop != nil {
+		record(nil, drop.reason, drop.args, nil)
 		return
 	}
 	senders := allAlertSenders()
 	if len(senders) == 0 {
-		record(nil, ReasonNoEligibleProvider, nil)
+		record(nil, ReasonNoEligibleProvider, nil, nil)
 		return
 	}
 	if !hourlyCap.allow(config.ConfigData.Alerts.General.MaxNotificationsPerHour) {
-		record(nil, ReasonHourlyCap, nil)
+		record(nil, ReasonHourlyCap, nil, nil)
 		return
 	}
 	config.Internal.Status.LastNotification = time.Now()
 	results := deliverWithFallback(senders, event, nil, true)
-	record(senderNames(senders), "", results)
+	record(senderNames(senders), "", nil, results)
 }

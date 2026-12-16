@@ -130,7 +130,7 @@ func saveBackfillLocked() {
 		return
 	}
 	st := backfillState{LastReviewTime: backfillWatermark}
-	if last := notifier.GetBackfillStatus(); !last.LastCheckAt.IsZero() {
+	if last := notifier.GetBackfillStatus(); !last.LastCheckAt.IsZero() || !last.LastErrorAt.IsZero() {
 		st.LastResult = &last
 	}
 	data, err := json.Marshal(st)
@@ -141,9 +141,22 @@ func saveBackfillLocked() {
 		return
 	}
 	tmp := backfillFile + ".tmp"
-	if os.WriteFile(tmp, data, 0o644) == nil {
+	_ = os.Remove(tmp) // a stale tmp must not keep its old mode
+	if os.WriteFile(tmp, data, 0o600) == nil {
 		_ = os.Rename(tmp, backfillFile)
 	}
+}
+
+// recordBackfillFailure persists a failed attempt into the status
+// snapshot (last successful counts untouched) so the console never
+// presents the previous result as if it were just checked. The
+// watermark does not advance, so the next reconnect retries the
+// same gap.
+func recordBackfillFailure(category string, at time.Time, downMinutes int) {
+	notifier.RecordBackfillFailure(category, at, downMinutes)
+	backfillMu.Lock()
+	saveBackfillLocked()
+	backfillMu.Unlock()
 }
 
 // maybeBackfill runs one backfill pass after an MQTT (re)connect.
@@ -188,16 +201,25 @@ func maybeBackfill() {
 	response, err := util.HTTPGet(url, config.ConfigData.Frigate.Insecure, "", config.ConfigData.Frigate.Headers...)
 	if err != nil {
 		log.Warn().Err(err).Msg("MQTT backfill: review fetch failed, will retry on next reconnect")
+		recordBackfillFailure("fetch_failed", now, downMinutes)
 		return
 	}
 	var reviews []models.Review
 	if err := json.Unmarshal([]byte(response), &reviews); err != nil {
 		log.Warn().Err(err).Msg("MQTT backfill: review fetch undecodable")
+		recordBackfillFailure("undecodable", now, downMinutes)
 		return
 	}
 	sort.Slice(reviews, func(i, j int) bool { return reviews[i].StartTime < reviews[j].StartTime })
 
 	st := notifier.BackfillStatus{Enabled: true, LastCheckAt: now, DownMinutes: downMinutes}
+	if len(reviews) >= backfillFetchCap {
+		// The pull hit its cap: reviews older than the newest
+		// backfillFetchCap in the gap were not pulled at all, so
+		// the counts below are a floor, not the whole outage.
+		st.FetchTruncated = true
+		st.FetchLimit = backfillFetchCap
+	}
 	plan := planBackfill(reviews, now, func(id string) bool {
 		return notifier.ReviewKnown(id) || reviewNotified(id)
 	})
