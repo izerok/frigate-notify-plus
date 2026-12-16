@@ -200,6 +200,28 @@ func Registerv1Routes(api huma.API) {
 		Tags:        []string{"Status"},
 	}, GetFeedbackProposals)
 
+	// POST /config/replay-preview
+	huma.Register(api, huma.Operation{
+		OperationID:   "post-config-replay-preview",
+		Method:        http.MethodPost,
+		Path:          V1_PREFIX + "/config/replay-preview",
+		Summary:       V1_PREFIX + "/config/replay-preview",
+		Description:   "Read-only rule replay: judge the retained ledger through a proposed (unsaved) config and report would-send / newly suppressed / newly released / unknown counts; saves and sends nothing",
+		Tags:          []string{"Config"},
+		DefaultStatus: http.StatusOK,
+	}, PostReplayPreview)
+
+	// POST /feedback/proposals/{id}/preview
+	huma.Register(api, huma.Operation{
+		OperationID:   "post-feedback-proposal-preview",
+		Method:        http.MethodPost,
+		Path:          V1_PREFIX + "/feedback/proposals/{id}/preview",
+		Summary:       V1_PREFIX + "/feedback/proposals/{id}/preview",
+		Description:   "Read-only replay preview of approving one proposal: judge the ledger through the patched config without applying anything",
+		Tags:          []string{"Control"},
+		DefaultStatus: http.StatusOK,
+	}, PostProposalPreview)
+
 	// POST /feedback/proposals/{id}/approve
 	huma.Register(api, huma.Operation{
 		OperationID:   "post-feedback-proposal-approve",

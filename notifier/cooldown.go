@@ -39,3 +39,47 @@ func (c *cooldownTracker) allowAt(camera string, settings models.General, now ti
 	c.lastCamera[camera] = now
 	return true
 }
+
+// cooldownReservation is one stamped slot plus the stamps it replaced,
+// so a later gate that folds the alert (visit merge) can hand the slot
+// back: a folded repeat must not block another camera's genuine first
+// ring. Release only restores stamps nobody else has overwritten.
+type cooldownReservation struct {
+	camera     string
+	stamp      time.Time
+	prevGlobal time.Time
+	prevCamera time.Time
+	held       bool
+}
+
+// reserve is allow() plus a releasable reservation.
+func (c *cooldownTracker) reserve(camera string, settings models.General) (bool, cooldownReservation) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	now := time.Now()
+	prevGlobal, prevCamera := c.lastGlobal, c.lastCamera[camera]
+	if !c.allowAt(camera, settings, now) {
+		return false, cooldownReservation{}
+	}
+	return true, cooldownReservation{camera: camera, stamp: now,
+		prevGlobal: prevGlobal, prevCamera: prevCamera, held: true}
+}
+
+// release hands a reservation back if its stamps are still current.
+func (c *cooldownTracker) release(r cooldownReservation) {
+	if !r.held {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.lastGlobal.Equal(r.stamp) {
+		c.lastGlobal = r.prevGlobal
+	}
+	if c.lastCamera[r.camera].Equal(r.stamp) {
+		if r.prevCamera.IsZero() {
+			delete(c.lastCamera, r.camera)
+		} else {
+			c.lastCamera[r.camera] = r.prevCamera
+		}
+	}
+}

@@ -317,6 +317,7 @@ type General struct {
 	HistoryRetention *int             `koanf:"history_retention" yaml:"history_retention,omitempty" json:"history_retention,omitempty" doc:"Notification history entries kept in the console and history.jsonl (100-5000)" minimum:"100" maximum:"5000" default:"100"`
 	LedgerRetention  *int             `koanf:"ledger_retention" yaml:"ledger_retention,omitempty" json:"ledger_retention,omitempty" doc:"Delivery ledger entries kept in the console and history.jsonl, suppressions included (100-20000); unset falls back to history_retention, then 2000" minimum:"100" maximum:"20000" default:"2000"`
 	StatsDigest      StatsDigest      `koanf:"stats_digest" yaml:"stats_digest,omitempty" json:"stats_digest,omitempty" doc:"Daily/weekly notification statistics digest"`
+	IncidentGrouping IncidentGrouping `koanf:"incident_grouping" yaml:"incident_grouping,omitempty" json:"incident_grouping,omitempty" doc:"Cross-camera incident grouping: one person crossing several cameras rings once, repeats on new cameras fold in, one summary follows (off by default)"`
 	SilenceRecap     SilenceRecap     `koanf:"silence_recap" yaml:"silence_recap,omitempty" json:"silence_recap,omitempty" doc:"One summary after a mute or quiet hours end, covering what was held back"`
 	DisconnectAlerts DisconnectAlerts `koanf:"disconnect_alerts" yaml:"disconnect_alerts,omitempty" json:"disconnect_alerts,omitempty" doc:"Alerts when Frigate, MQTT or a camera disconnects (and recovers)"`
 	DeliveryRetry    DeliveryRetry    `koanf:"delivery_retry" yaml:"delivery_retry,omitempty" json:"delivery_retry,omitempty" doc:"Redeliver alerts whose channel was temporarily unreachable (off by default)"`
@@ -593,6 +594,46 @@ func (d DeliveryRetry) DeliveryRetryMaxEntries() int { return DerefInt(d.MaxEntr
 // per held event, and nothing is sent when nothing was held.
 type SilenceRecap struct {
 	Enabled *bool `koanf:"enabled" yaml:"enabled,omitempty" json:"enabled,omitempty" doc:"Send one summary when a mute or quiet hours end, if events were held back (count, highest threat, window); unset means off" default:"false"`
+}
+
+// IncidentGrouping folds a cross-camera walk-through into one alert:
+// the first alert for a configured label rings immediately; repeats
+// for the same label on cameras the incident has not seen yet, inside
+// the quiet window, fold in instead of ringing again, and one summary
+// ("front door -> side yard -> back yard, 3 times") follows once the
+// incident goes quiet. Same-camera repeats stay with visit merge and
+// are not counted here. Off by default: unset means off, exactly the
+// pre-grouping behaviour, so upgrading never changes how often an
+// existing setup notifies. State is in memory; a restart drops an
+// open incident without its summary (same as visit merge).
+type IncidentGrouping struct {
+	Enabled       *bool    `koanf:"enabled" yaml:"enabled,omitempty" json:"enabled,omitempty" doc:"Fold cross-camera repeats of the same label into one alert plus one summary; unset means off" default:"false"`
+	WindowSeconds *int     `koanf:"window_seconds" yaml:"window_seconds,omitempty" json:"window_seconds,omitempty" doc:"Quiet window in seconds: a repeat on a new camera folds in only if it arrives before this much silence since the last folded alert (30-600); unset means 180" minimum:"30" maximum:"600" default:"180"`
+	Labels        []string `koanf:"labels" yaml:"labels,omitempty" json:"labels,omitempty" doc:"Labels eligible for cross-camera grouping; unset means [person] only (a car on two cameras may be two cars)"`
+}
+
+// IncidentGroupingOn reports whether cross-camera grouping may fold.
+func (g General) IncidentGroupingOn() bool { return DerefBool(g.IncidentGrouping.Enabled, false) }
+
+// IncidentWindowSeconds is the effective quiet window, clamped to the
+// documented 30-600 range; unset takes the 180s default.
+func (g General) IncidentWindowSeconds() int {
+	w := DerefInt(g.IncidentGrouping.WindowSeconds, 180)
+	if w < 30 {
+		w = 30
+	}
+	if w > 600 {
+		w = 600
+	}
+	return w
+}
+
+// IncidentLabels is the effective label set; unset means person only.
+func (g General) IncidentLabels() []string {
+	if len(g.IncidentGrouping.Labels) == 0 {
+		return []string{"person"}
+	}
+	return g.IncidentGrouping.Labels
 }
 
 // SilenceRecapOn reports whether the silence-end recap may send.

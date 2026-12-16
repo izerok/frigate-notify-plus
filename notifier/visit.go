@@ -50,10 +50,19 @@ var visitMerge visitTracker
 // semantics inline: the caller still sends the new alert, and the old
 // summary is dispatched here first so ordering stays chronological.
 func (t *visitTracker) check(camera, label string, settings models.General, now time.Time) (merged bool, level string, count int) {
+	merged, level, count, _ = t.checkMode(camera, label, settings, now, true)
+	return merged, level, count
+}
+
+// checkMode is check with the expired-summary side effect switchable:
+// the replay preview runs the same tracker logic with dispatch=false
+// and counts the summaries that would have been sent (summaryOwed)
+// instead of sending them.
+func (t *visitTracker) checkMode(camera, label string, settings models.General, now time.Time, dispatch bool) (merged bool, level string, count int, summaryOwed bool) {
 	level = settings.EffectiveVisitMerge()
 	window := time.Duration(models.VisitMergeWindowSeconds(level)) * time.Second
 	if window <= 0 {
-		return false, level, 0
+		return false, level, 0, false
 	}
 	key := camera + "\x00" + label
 	t.mu.Lock()
@@ -63,7 +72,7 @@ func (t *visitTracker) check(camera, label string, settings models.General, now 
 		v.merged++
 		count = v.merged
 		t.mu.Unlock()
-		return true, level, count
+		return true, level, count, false
 	}
 	var expired *visitState
 	if v != nil && v.merged > 0 {
@@ -75,15 +84,24 @@ func (t *visitTracker) check(camera, label string, settings models.General, now 
 	t.visits[key] = &visitState{camera: camera, label: label, first: now, last: now, window: window}
 	t.mu.Unlock()
 	if expired != nil {
-		visitSummaryDispatch(expired)
+		if dispatch {
+			visitSummaryDispatch(expired)
+		}
+		return false, level, 0, true
 	}
-	return false, level, 0
+	return false, level, 0, false
 }
 
 // flushExpired dispatches summaries for visits that have gone quiet
 // and drops their state. Called by the monitor ticker; also the seam
 // tests drive with an explicit clock.
 func (t *visitTracker) flushExpired(now time.Time) []*visitState {
+	return t.flushExpiredMode(now, true)
+}
+
+// flushExpiredMode is flushExpired with dispatch switchable, for the
+// replay preview (count summaries, never send).
+func (t *visitTracker) flushExpiredMode(now time.Time, dispatch bool) []*visitState {
 	t.mu.Lock()
 	var done []*visitState
 	for key, v := range t.visits {
@@ -95,8 +113,10 @@ func (t *visitTracker) flushExpired(now time.Time) []*visitState {
 		}
 	}
 	t.mu.Unlock()
-	for _, v := range done {
-		visitSummaryDispatch(v)
+	if dispatch {
+		for _, v := range done {
+			visitSummaryDispatch(v)
+		}
 	}
 	return done
 }

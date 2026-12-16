@@ -176,6 +176,14 @@ func applyRouting(senders []alertSender, events []models.Event) []alertSender {
 // any, the rules that matched (or the no-match policy that decided),
 // and the target profiles the narrowing produced.
 func applyRoutingExplain(senders []alertSender, events []models.Event) ([]alertSender, *RoutingExplain) {
+	return applyRoutingExplainFor(config.ConfigData.Alerts.Routing, senders, events)
+}
+
+// applyRoutingExplainFor is applyRoutingExplain against an explicit
+// routing config: the replay preview judges historical entries by the
+// rules the user is about to save, not the live ones. Live behaviour
+// is the wrapper above, unchanged.
+func applyRoutingExplainFor(routing models.Routing, senders []alertSender, events []models.Event) ([]alertSender, *RoutingExplain) {
 	explain := &RoutingExplain{}
 	for _, event := range events {
 		if level := threatLevel(event); level > explain.Threat {
@@ -186,7 +194,6 @@ func applyRoutingExplain(senders []alertSender, events []models.Event) ([]alertS
 		}
 	}
 	explain.Trigger, explain.TriggerScore = triggerOf(events)
-	routing := config.ConfigData.Alerts.Routing
 	var rules []models.RoutingRule
 	for _, rule := range routing.Rules {
 		if rule.EnabledOrDefault() {

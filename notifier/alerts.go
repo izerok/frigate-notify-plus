@@ -401,19 +401,75 @@ func sendAlert(events []models.Event, opts sendOptions) {
 		addGate("mute", GateSkip, "test")
 	}
 
+	// Cross-camera incident grouping (off by default; incident.go).
+	// Runs after mute and BEFORE cooldown, so a repeat on a new camera
+	// folds into the incident instead of being blind-swallowed by the
+	// global cooldown, and folded repeats never consume a cooldown
+	// slot. A first ring only opens a PENDING incident here; it is
+	// activated after the hourly-cap gate below, or cancelled if any
+	// downstream gate swallows it, so a swallowed first ring can never
+	// fold the whole walk-through into silence. Bypass list mirrors
+	// visit merge, plus a repeat whose threat is already known
+	// Critical. When grouping is off no gate is recorded at all, so
+	// the ledger chain is byte-identical to the pre-grouping one.
+	pendingIncident := ""
+	cancelIncident := func() {
+		if pendingIncident != "" {
+			incidentGroup.cancel(pendingIncident)
+			pendingIncident = ""
+		}
+	}
+	if gen := config.ConfigData.Alerts.General; gen.IncidentGroupingOn() {
+		switch {
+		case opts.isTest || opts.isEscalation || opts.isTrigger || opts.isReremind || isGenAIUpdate:
+			addGate("incident_group", GateSkip, "")
+		case !slices.Contains(gen.IncidentLabels(), events[0].Label):
+			addGate("incident_group", GateSkip, "label")
+		case hasGenAI(events[0]) && threatLevel(events[0]) == 2:
+			addGate("incident_group", GateSkip, "critical")
+		default:
+			v := incidentGroup.step(events[0].Camera, events[0].Label, gen, time.Now())
+			if v.action == incidentFold {
+				log.Info().Str("camera", events[0].Camera).Str("incident_id", v.id).
+					Str("reason_code", ReasonIncidentMerged).Msg("Notification folded into cross-camera incident")
+				addGate("incident_group", GateDrop, strings.Join(v.cameras, " → "))
+				suppress(ReasonIncidentMerged, map[string]string{
+					"camera": events[0].Camera, "label": events[0].Label,
+					"incident_id": v.id, "merged": fmt.Sprintf("%d", v.merged),
+					"cameras": strings.Join(v.cameras, ","),
+					"chain":   strings.Join(v.cameras, " → "),
+				}, "跨相机重复已合并")
+				return
+			}
+			if v.action == incidentCandidate {
+				pendingIncident = v.id
+			}
+			addGate("incident_group", GatePass, v.id)
+		}
+	}
+
 	// Reserve once for the entire alert, including all detections in a review.
 	// Event, review, and audio-only notifications all pass through this gate.
 	// GenAI updates never consume a cooldown: they edit the message the
 	// initial alert already sent, so a cooldown must not drop the caption edit.
+	// The reservation is releasable: if visit merge folds this alert
+	// below, the slot is handed back so a folded same-camera repeat
+	// cannot block another camera's genuine first ring.
+	var cooldownRes cooldownReservation
+	cooldownOK := true
+	if !opts.bypassCooldown && !isGenAIUpdate {
+		cooldownOK, cooldownRes = notificationCooldown.reserve(events[0].Camera, config.ConfigData.Alerts.General)
+	}
 	if opts.bypassCooldown || isGenAIUpdate {
 		addGate("cooldown", GateSkip, "")
-	} else if !notificationCooldown.allow(events[0].Camera, config.ConfigData.Alerts.General) {
+	} else if !cooldownOK {
 		log.Info().Str("camera", events[0].Camera).Str("reason_code", ReasonCooldown).Msg("Notification dropped - Cooldown active")
 		cooldownSecs := config.ConfigData.Alerts.General.Cooldown
 		if cam := config.ConfigData.Alerts.General.CameraCooldown[events[0].Camera]; cam > cooldownSecs {
 			cooldownSecs = cam
 		}
 		addGate("cooldown", GateDrop, fmt.Sprintf("%ds", cooldownSecs))
+		cancelIncident()
 		suppress(ReasonCooldown, map[string]string{
 			"camera":           events[0].Camera,
 			"cooldown_seconds": fmt.Sprintf("%d", cooldownSecs),
@@ -426,13 +482,16 @@ func sendAlert(events []models.Event, opts sendOptions) {
 	// Visit merge (one alert per visit): repeats for the same camera and
 	// label inside the level's quiet window fold into the visit; one
 	// summary follows once the visit goes quiet (visit.go). Runs after
-	// the cooldown gate so existing cooldown semantics are untouched,
-	// and never applies to tests, GenAI updates or escalations.
+	// the cooldown gate; a folded repeat hands its cooldown reservation
+	// back (see above) instead of occupying the global slot. Never
+	// applies to tests, GenAI updates or escalations.
 	if opts.isTest || opts.isEscalation || opts.isTrigger || opts.isReremind || isGenAIUpdate {
 		addGate("visit_merge", GateSkip, "")
 	} else if merged, level, count := visitMerge.check(events[0].Camera, events[0].Label, config.ConfigData.Alerts.General, time.Now()); merged {
 		log.Info().Str("camera", events[0].Camera).Str("reason_code", ReasonVisitMerged).Msg("Notification merged into ongoing visit")
 		addGate("visit_merge", GateDrop, level)
+		notificationCooldown.release(cooldownRes)
+		cancelIncident()
 		suppress(ReasonVisitMerged, map[string]string{
 			"camera": events[0].Camera, "label": events[0].Label,
 			"level": level, "merged": fmt.Sprintf("%d", count),
@@ -452,12 +511,20 @@ func sendAlert(events []models.Event, opts sendOptions) {
 	} else if !hourlyCap.allow(config.ConfigData.Alerts.General.MaxNotificationsPerHour) {
 		log.Info().Str("camera", events[0].Camera).Str("reason_code", ReasonHourlyCap).Msg("Notification dropped - Hourly cap reached")
 		addGate("hourly_cap", GateDrop, fmt.Sprintf("max %d/h", config.ConfigData.Alerts.General.MaxNotificationsPerHour))
+		cancelIncident()
 		suppress(ReasonHourlyCap, map[string]string{
 			"max_per_hour": fmt.Sprintf("%d", config.ConfigData.Alerts.General.MaxNotificationsPerHour),
 		}, "已达每小时上限")
 		return
 	} else {
 		addGate("hourly_cap", GatePass, "")
+	}
+	// The first ring is through every suppressing gate: activate its
+	// incident so later cross-camera repeats may fold into it. The
+	// summary will go to exactly this ring's routed targets.
+	if pendingIncident != "" {
+		incidentGroup.activate(pendingIncident, senderKeyList(senders))
+		pendingIncident = ""
 	}
 	config.Internal.Status.LastNotification = time.Now()
 

@@ -13,6 +13,14 @@ import (
 // camera, zone, label, sublabel, min_score) and its arguments, for the
 // ledger's provider_filter explanation.
 func checkAlertFilters(events []models.Event, filters models.AlertFilter, provider notifMeta) (bool, string, map[string]string) {
+	return checkAlertFiltersAt(events, filters, provider, time.Now())
+}
+
+// checkAlertFiltersAt is checkAlertFilters with the clock injected:
+// the replay preview judges a historical entry by the quiet hours in
+// force at the entry's own time, not by "now". Live behaviour is the
+// wrapper above, unchanged.
+func checkAlertFiltersAt(events []models.Event, filters models.AlertFilter, provider notifMeta, now time.Time) (bool, string, map[string]string) {
 	log.Trace().
 		Str("provider", provider.name).
 		Int("provider_id", provider.index).
@@ -38,7 +46,7 @@ func checkAlertFilters(events []models.Event, filters models.AlertFilter, provid
 	}
 
 	// Check against quiet hours
-	currentTime, _ := time.Parse("15:04:05", time.Now().Format("15:04:05"))
+	currentTime, _ := time.Parse("15:04:05", now.Format("15:04:05"))
 	start, _ := time.Parse("15:04", filters.Quiet.Start)
 	end, _ := time.Parse("15:04", filters.Quiet.End)
 	log.Trace().
