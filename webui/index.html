@@ -3176,7 +3176,7 @@ details.menu-up>.menu-items,details.menu-up>.prof-menu-items,details.menu-up>.ro
 </div>
 <div id="toast" role="status" aria-live="polite"></div>
 <script>
-const SECRET_HINT = /token|password|secret|passwd|api[_-]?key|device[_-]?key/i;
+const SECRET_HINT = /token|password|secret|passwd|api[_-]?key|device[_-]?key|^monitor\.url$/i;
 // Proxy settings are addresses, not secrets — but a proxy address may embed
 // user:password credentials, and those must be masked like any other secret.
 const PROXY_HINT = /(^|\.)proxy(\.url)?$/;
@@ -3322,7 +3322,10 @@ function applyStaticI18n(){
   // JS-owned containers keep their rendered content: their text is written
   // by render functions (which use t()) — resetting textContent here would
   // wipe the rendered config form / lists on every language switch.
-  /* R14 W2 threat reremind i18n additions (zh/en parity) */
+  /* r15 W2 delivery/heartbeat i18n additions (zh/en parity) */
+Object.assign(I18N.zh, {"dr.title": "发送失败自动补推", "dr.desc": "渠道暂时连不上时，先把这条告警存下来，渠道恢复后自动补发；超过保留时长就不再补，账本里会记明。默认关，关着时和以前完全一样。", "dr.enabled": "失败后自动补推", "dr.advanced": "高级：保留多久、最多存几条", "dr.maxAge": "最多保留（小时）", "dr.maxEntries": "最多待补推（条）", "dr.note": "邮件（SMTP）和 Pushover 紧急通知不会补推（怕重复惊吓）；测试、GenAI 更新、升级提醒和总结也不会。补推可能让同一条告警多到一次。", "dr.statusLoading": "正在看待补推情况…", "dr.statusUnavailable": "暂时看不到待补推情况（状态接口没响应），保存的设置不受影响。", "dr.statusOff": "现在关着：发送失败只记在账本里，不会自动补发。", "dr.statusOffPending": "现在关着，还有 {n} 条待补推暂停中；打开并保存后会继续补发。", "dr.statusOnEmpty": "已开启：现在没有待补推的告警，失败的会在 {hours} 小时内自动补发。", "dr.statusOnPending": "有 {n} 条待补推，下一次在 {time}（{cat}）。", "dr.statusUnsaved": "（开关还没保存，下面说的是已保存的状态）", "hb.title": "外部心跳（让外面盯着本机）", "hb.desc": "每隔一段时间访问一次你填的地址，告诉外部服务「我还活着」；本机或进程死了，对方收不到心跳就会告警。默认关。", "hb.enabled": "开启心跳", "hb.url": "心跳地址（带密钥，已打码）", "hb.interval": "每隔多久报一次（秒）", "hb.insecure": "不校验对方证书", "hb.urlPh": "粘贴外部服务给的心跳地址", "hb.urlMasked": "已保存：{host}/••••（完整地址带密钥，不显示；要换就粘贴新的覆盖）", "hb.urlNone": "还没填地址：去 healthchecks.io 或 Uptime Kuma 建一个「心跳/Push」监控，把它给的地址粘到这里。", "hb.periodHint": "对方那边有两个时间：周期（period，多久该收到一次）和宽限（grace，迟到多久才告警）。宽限建议至少是这里间隔的 2–3 倍，不然偶尔一次网络抖动就会误报。", "hb.testBtn": "立即测试一次", "hb.testing": "正在测试…", "hb.saveFirst": "先保存再测试：测试只访问已保存的地址，不会访问你刚改还没保存的。", "hb.testOk": "测试成功：对方已收到这次心跳。", "hb.testFail": "测试没成功：{cat}。检查地址是否完整、网络是否通，再试一次。", "hb.statusLoading": "正在看心跳情况…", "hb.statusUnavailable": "暂时看不到心跳情况（状态接口没响应），保存的设置不受影响。", "hb.statusNoUrl": "还没填心跳地址，填好并保存后才会开始报到。", "hb.statusOff": "现在关着，不会向外报到。", "hb.statusOffLast": "现在关着，上次成功报到是 {time}。", "hb.statusOk": "心跳正常：每 {interval} 秒报一次，上次成功 {time}。", "hb.statusNever": "已开启但还没成功过：{cat}，已连续失败 {n} 次。", "hb.statusFail": "心跳出问题：已连续失败 {n} 次（{cat}），上次成功 {time}。", "disc.title": "断联与恢复告警", "disc.reminder": "长故障每隔多久再提醒（分钟，0=不提醒）", "disc.statusLoading": "正在看连接情况…", "disc.statusUnavailable": "暂时看不到连接情况（状态接口没响应）。", "disc.statusOff": "现在关着：断开和恢复都不会发告警。", "disc.statusOn": "已开启：断开超过 {threshold} 分钟发一条，恢复再发一条{reminder}。现在：{now}。", "disc.statusReminder": "，长故障每 {n} 分钟再提醒一次", "disc.statusNoReminder": "，长故障只提醒一次", "disc.nowOk": "Frigate 和 MQTT 都正常", "disc.nowDown": "{name} 已断开 {dur}", "disc.nowUnknown": "连接状态还不确定", "err.cat.network": "连不上对方（网络不通）", "err.cat.timeout": "等太久没回应（超时）", "err.cat.http": "对方拒绝了这次发送（HTTP {code}）", "err.cat.http429": "对方限流了（HTTP 429），要等一等", "err.cat.http401": "对方不认这个密钥（HTTP {code}）", "err.cat.config": "配置有问题，改好前发不出去", "err.cat.provider": "渠道那边出错了", "err.cat.unknown": "没查明原因的失败", "hist.deliveryQueued": "待补推", "hist.deliveryExpired": "已过期未补推", "hist.deliveryRedelivered": "补推后已送达", "hist.deliveryNext": "下次补推 {time}", "hist.deliveryAttempts": "已补推 {n} 次", "hist.kind.redelivery": "补推结果", "hist.gate.delivery_retry": "自动补推", "hist.reason.ttl_expired": "补推已过期", "hist.reason.queue_full": "待补推太多，最旧的被挤掉", "hist.detail.deliveryRedelivered": "补推成功（第 {n} 次补推）", "hist.detail.deliveryExpired": "补推已过期，未发送", "hist.detail.deliveryDropped": "补推已放弃（{reason}）", "hist.fixDelivery": "看补推设置", "hist.queuedLine": "待补推 {n} 条，下次 {time}", "search.deliveryLabel": "发送失败自动补推", "search.deliverySub": "提醒规则 · 补推 / 重试", "search.heartbeatLabel": "外部心跳（让外面盯着本机）", "search.heartbeatSub": "提醒规则 · 心跳报到", "search.disconnectLabel": "断联与恢复告警", "search.disconnectSub": "提醒规则 · 断开 / 恢复 / 长故障提醒"});
+Object.assign(I18N.en, {"dr.title": "Resend failed alerts automatically", "dr.desc": "When a channel is briefly unreachable, the alert is kept and resent once the channel recovers; past the keep time it is dropped and the ledger says so. Off by default; off behaves exactly as before.", "dr.enabled": "Resend after a failure", "dr.advanced": "Advanced: how long to keep, how many to hold", "dr.maxAge": "Keep at most (hours)", "dr.maxEntries": "Hold at most (alerts)", "dr.note": "Email (SMTP) and emergency Pushover are never resent (a duplicate emergency is worse); neither are tests, GenAI updates, escalations or summaries. A resend can deliver the same alert one extra time.", "dr.statusLoading": "Checking pending resends…", "dr.statusUnavailable": "Pending resends are unavailable right now (status did not answer); saved settings are unaffected.", "dr.statusOff": "Off: a failed send is only recorded in the ledger, never resent.", "dr.statusOffPending": "Off, with {n} alert(s) paused waiting; turn it on and save to resume resending.", "dr.statusOnEmpty": "On: nothing is waiting to resend; failures are resent within {hours} hour(s).", "dr.statusOnPending": "{n} alert(s) waiting to resend; next try at {time} ({cat}).", "dr.statusUnsaved": "(the switch is not saved yet; this describes the saved state)", "hb.title": "External heartbeat (an outside watcher)", "hb.desc": "Every interval this visits the address you paste to tell an outside service “still alive”; if this machine or process dies, the missing heartbeat makes them alert you. Off by default.", "hb.enabled": "Enable heartbeat", "hb.url": "Heartbeat address (secret, masked)", "hb.interval": "Report every (seconds)", "hb.insecure": "Don’t verify their certificate", "hb.urlPh": "Paste the heartbeat address from the outside service", "hb.urlMasked": "Saved: {host}/•••• (the full address carries a secret and is not shown; paste a new one to replace it)", "hb.urlNone": "No address yet: create a heartbeat/push monitor in healthchecks.io or Uptime Kuma and paste the address it gives you here.", "hb.periodHint": "The other side has two times: period (how often a heartbeat is expected) and grace (how late before they alert). Set grace to at least 2–3× the interval here, or one network blip will false-alarm.", "hb.testBtn": "Test once now", "hb.testing": "Testing…", "hb.saveFirst": "Save first: the test only visits the saved address, never an unsaved edit.", "hb.testOk": "Test worked: they received this heartbeat.", "hb.testFail": "Test did not get through: {cat}. Check the address is complete and the network works, then try again.", "hb.statusLoading": "Checking heartbeat…", "hb.statusUnavailable": "Heartbeat state is unavailable right now (status did not answer); saved settings are unaffected.", "hb.statusNoUrl": "No heartbeat address yet; reporting starts once you fill one in and save.", "hb.statusOff": "Off: nothing reports out.", "hb.statusOffLast": "Off; last successful report was {time}.", "hb.statusOk": "Heartbeat healthy: reporting every {interval}s, last success {time}.", "hb.statusNever": "On but never succeeded yet: {cat}, {n} failure(s) in a row.", "hb.statusFail": "Heartbeat in trouble: {n} failure(s) in a row ({cat}), last success {time}.", "disc.title": "Disconnect & recovery alerts", "disc.reminder": "Re-remind during a long outage every (minutes, 0 = never)", "disc.statusLoading": "Checking connections…", "disc.statusUnavailable": "Connection state is unavailable right now (status did not answer).", "disc.statusOff": "Off: disconnects and recoveries send no alert.", "disc.statusOn": "On: one alert after {threshold} minute(s) down, one more on recovery{reminder}. Right now: {now}.", "disc.statusReminder": ", re-reminding every {n} minute(s) during a long outage", "disc.statusNoReminder": ", with no repeats during a long outage", "disc.nowOk": "Frigate and MQTT are both fine", "disc.nowDown": "{name} has been down for {dur}", "disc.nowUnknown": "connection state is not known yet", "err.cat.network": "could not reach them (network down)", "err.cat.timeout": "no answer in time (timeout)", "err.cat.http": "they refused this send (HTTP {code})", "err.cat.http429": "they are rate-limiting (HTTP 429); wait a bit", "err.cat.http401": "they do not accept this secret (HTTP {code})", "err.cat.config": "the configuration is wrong; nothing sends until it is fixed", "err.cat.provider": "the channel itself errored", "err.cat.unknown": "a failure with no clear cause", "hist.deliveryQueued": "Waiting to resend", "hist.deliveryExpired": "Expired, never resent", "hist.deliveryRedelivered": "Delivered after resend", "hist.deliveryNext": "next resend {time}", "hist.deliveryAttempts": "resent {n} time(s)", "hist.kind.redelivery": "Resend outcome", "hist.gate.delivery_retry": "Automatic resend", "hist.reason.ttl_expired": "Resend expired", "hist.reason.queue_full": "Too many waiting; the oldest was dropped", "hist.detail.deliveryRedelivered": "Resent successfully (resend #{n})", "hist.detail.deliveryExpired": "Resend expired, not sent", "hist.detail.deliveryDropped": "Resend given up ({reason})", "hist.fixDelivery": "See resend settings", "hist.queuedLine": "{n} waiting to resend, next {time}", "search.deliveryLabel": "Resend failed alerts automatically", "search.deliverySub": "Alert rules · resend / retry", "search.heartbeatLabel": "External heartbeat (outside watcher)", "search.heartbeatSub": "Alert rules · heartbeat check-in", "search.disconnectLabel": "Disconnect & recovery alerts", "search.disconnectSub": "Alert rules · down / recovery / long-outage reminder"});
+/* R14 W2 threat reremind i18n additions (zh/en parity) */
 Object.assign(I18N.zh, {"rr.title": "高威胁未确认再提醒", "rr.desc": "GenAI 判定为「严重」的告警发出后，如果没人确认，会每隔几分钟再提醒一次，直到有人确认、静默，或提醒满次数。默认关闭；只对「严重」生效，「可疑」不会再提醒。", "rr.enabled": "开启再提醒", "rr.interval": "间隔（分钟）", "rr.max": "最多再提醒（次）", "rr.note": "上限保护：每条最多 3 次、间隔至少 5 分钟、全系统每小时最多 6 次再提醒。确认（通知按钮或历史记录里的「确认处理」）、静默相机/全部、或关掉这个开关，都会立刻停止。安静时段、通知开关和每小时上限对再提醒同样生效，被拦下就停止、不补发。注意：GenAI 的威胁等级是模型判断，可能误判；开启前请想好半夜误报连响的代价。没有确认按钮的渠道（Bark、Webhook、邮件等）请到历史记录里确认，或用静默停止。", "hist.detail.threatReremind": "高威胁再提醒 {n}/{max}", "hist.ackBtn": "确认处理（停止再提醒）", "hist.ackDone": "已确认，后续升级与再提醒已停止", "hist.ackFailed": "确认失败：", "hist.gate.reremind": "再提醒", "hist.kind.reremind": "高威胁再提醒", "hist.reason.reremind_disabled": "再提醒已关闭，停止提醒", "hist.reason.reremind_rate_cap": "再提醒已达全局每小时上限，停止提醒"});
 Object.assign(I18N.en, {"rr.title": "Re-remind if Critical is unacknowledged", "rr.desc": "After a GenAI Critical alert is sent, if nobody acknowledges it, it is re-sent every few minutes until someone acknowledges, mutes, or the repeat limit is reached. Off by default; Critical only — Suspicious never re-reminds.", "rr.enabled": "Enable re-reminders", "rr.interval": "Interval (minutes)", "rr.max": "Max re-reminders", "rr.note": "Hard limits: at most 3 repeats per alert, at least 5 minutes apart, at most 6 re-reminders per hour across the whole system. Acknowledging (notification button or “Acknowledge” in history), muting the camera or everything, or turning this off stops it immediately. Quiet hours, notification switches and the hourly cap apply to repeats too; a blocked repeat stops the chain and is not retried. Note: the GenAI threat level is a model judgement and can be wrong — weigh the cost of a false Critical repeating at night before enabling. Channels without acknowledge buttons (Bark, webhook, email…) can acknowledge from the history page, or stop repeats with mute.", "hist.detail.threatReremind": "Critical re-reminder {n}/{max}", "hist.ackBtn": "Acknowledge (stop re-reminders)", "hist.ackDone": "Acknowledged — escalation and re-reminders stopped", "hist.ackFailed": "Acknowledge failed: ", "hist.gate.reremind": "Re-reminder", "hist.kind.reremind": "Critical re-reminder", "hist.reason.reremind_disabled": "Re-reminders turned off; chain stopped", "hist.reason.reremind_rate_cap": "Re-reminder hourly ceiling reached; chain stopped"});
 const JS_OWNED = {configBox:1, dashStats:1, dashNeedsBody:1, dashFirstReal:1, dashQuickBody:1, dashHistoryBox:1, historyBox:1, feedbackBox:1, askResult:1, tplBox:1, muteList:1, ctrlMuteList:1, verChip:1, statusUpdated:1, healthBox:1};
@@ -3604,6 +3607,14 @@ const FIELD_HELP_PATH = {
   'alerts.general.disconnect_alerts.frigate':'Frigate 网页接口连不上时告警。',
   'alerts.general.disconnect_alerts.mqtt':'MQTT 服务器连接断开时告警（告警本身不走 MQTT）。',
   'alerts.general.disconnect_alerts.cameras':'某台相机不再出帧（Frigate 统计里帧率为 0）时告警。',
+  'alerts.general.disconnect_alerts.reminder_minutes':'故障一直没好时，每隔这么久再提醒一次，免得第一条被错过就忘了。0 就是不重复提醒（默认），最多 1440 分钟。',
+  'alerts.general.delivery_retry.enabled':'勾上后，渠道暂时连不上（断网、超时、对方限流或服务器出错）时，这条告警会存下来自动补发。默认关。',
+  'alerts.general.delivery_retry.max_age_hours':'失败的告警最多存这么久（1–72 小时，默认 6）；过期还没发出去就放弃，账本里记明已过期。',
+  'alerts.general.delivery_retry.max_entries':'最多同时存这么多条待补推（1–1000，默认 100）；超了会挤掉最旧的一条并记在账本里。',
+  'monitor.enabled':'勾上后按间隔访问下面的心跳地址；改完保存即生效，不用重启。默认关。',
+  'monitor.url':'外部服务给的心跳地址，里面带密钥，等同密码不要外传。这里打码显示；要换就粘贴新的覆盖，清空就是删除。',
+  'monitor.interval':'每隔多少秒报一次到（默认 60）。对方的宽限（grace）建议至少是它的 2–3 倍。',
+  'monitor.ignoressl':'对方用了自签名证书时才勾；勾上就不校验对方身份。',
   'alerts.general.genai.enabled':'关掉后，提醒只有 Frigate 自己的原话，不再有 AI 写的一句话解说。',
   'alerts.general.genai.update_notif':'勾上：AI 看完截图后，更新原来那条提醒；不勾就另外再发一条。',
   'alerts.general.genai.summary_idle_time':'好久没动静时，AI 帮你总结一下这段时间都发生了什么；0 就是不总结。',
@@ -3767,6 +3778,14 @@ const FIELD_HELP_PATH_EN = {
   "alerts.general.disconnect_alerts.frigate": "Alert when the Frigate API is unreachable.",
   "alerts.general.disconnect_alerts.mqtt": "Alert when the MQTT broker connection drops (the alert itself does not travel over MQTT).",
   "alerts.general.disconnect_alerts.cameras": "Alert when a camera stops delivering frames (camera_fps 0 in Frigate stats).",
+  "alerts.general.disconnect_alerts.reminder_minutes": "While an outage lasts, re-send the alert every this many minutes so a missed first alert is not forgotten. 0 never repeats (the default), up to 1440.",
+  "alerts.general.delivery_retry.enabled": "When on, an alert whose channel is briefly unreachable (network down, timeout, rate limit, server error) is kept and resent automatically. Off by default.",
+  "alerts.general.delivery_retry.max_age_hours": "How long a failed alert is kept (1-72 hours, default 6); past that it is dropped and the ledger marks it expired.",
+  "alerts.general.delivery_retry.max_entries": "How many alerts may wait at once (1-1000, default 100); beyond that the oldest is dropped and recorded in the ledger.",
+  "monitor.enabled": "When on, the heartbeat address below is visited every interval; saving applies at once, no restart. Off by default.",
+  "monitor.url": "The heartbeat address from the outside service; it carries a secret, treat it like a password. Shown masked; paste a new one to replace it, clear it to delete.",
+  "monitor.interval": "Seconds between check-ins (default 60). Their grace should be at least 2-3x this.",
+  "monitor.ignoressl": "Only for a self-signed certificate on their side; on means their identity is not verified.",
  "alerts.general.genai.enabled": "When off, alerts carry only Frigate’s own wording, with no one-line AI summary.",
  "alerts.general.genai.update_notif": "On: once AI has looked at the snapshot, it updates the original alert; off: a separate new alert is sent.",
  "alerts.general.genai.summary_idle_time": "After a long quiet stretch, AI sums up what happened in that period; 0 turns summaries off.",
@@ -3895,6 +3914,7 @@ function foldSubsections(root){
   // Big nested cards (digest/disconnect/escalation) fold to summary rows.
   root.querySelectorAll('.cfg-section .card .card, #sub-routing-escalation > .card').forEach(card=>{
     if(card.closest('details.sub-fold') || card.classList.contains('rule-card') || card.classList.contains('signal-card')) return;
+    if(card.id==='deliveryRetryCard' || card.id==='heartbeatCard') return;
     // digest/disconnect reuse .schedule-card; collectConfig excludes them
     // by id, so the id must stay on the card, never move to the wrapper.
     if(card.classList.contains('schedule-card') && card.id!=='statsDigestCard' && card.id!=='disconnectCard') return;
@@ -4970,6 +4990,9 @@ const DIR_LEAVES = {
   ],
   general: [
     {id:'rules', key:'cfg.generalTitle'},
+    {id:'delivery', key:'dr.title'},
+    {id:'heartbeat', key:'hb.title'},
+    {id:'disconnect', key:'disc.title'},
     {id:'proxy', key:'cfg.proxyTitle'},
     {id:'signals', key:'sig.cfgTitle'},
   ],
@@ -5206,6 +5229,9 @@ const SEARCH_LEAF_KW = {
   'routing:escalation':'genai 升级 升级 威胁 escalation threat',
   'general:rules':'提醒规则 冷却 频率 间隔 合并 去重 上限 cooldown frequency interval merge dedupe limit',
   'general:proxy':'出站代理 代理 proxy','general:signals':'信号 signal profile',
+  'general:delivery':'补推 重试 失败补发 没发出去 渠道断了 resend retry redeliver failed delivery',
+  'general:heartbeat':'心跳 外部监控 报到 存活 healthchecks kuma heartbeat check-in ping dead man',
+  'general:disconnect':'断联恢复 断联 恢复 断开提醒 长故障提醒 disconnect recovery outage reminder',
   'genai:settings':'解说设置 解说 模型 置信度 阈值 灵敏度 设置 settings narration model confidence threshold sensitivity',
   'genai:schedules':'定时总结 定时 摘要 日报 周报 统计 schedules schedule digest daily weekly stats',
   'threat:normal':'普通 normal','threat:suspicious':'可疑 suspicious','threat:critical':'严重 critical urgent',
@@ -5247,6 +5273,8 @@ const SEARCH_PINYIN = {
   'leaf:providers:presets':'changyongshe cys yushe ys','leaf:providers:other':'qitaqudao qtqd qudao qd',
   'leaf:routing:rules':'luyouguize lygz luyou ly','leaf:routing:escalation':'shengji sj weixie wx',
   'leaf:general:rules':'tixingguize txgz lengque lq','leaf:general:proxy':'daili dl chuzhandaili czdl',
+  'leaf:general:delivery':'butui bt chongshi cs shibaibufa sbbf','leaf:general:heartbeat':'xintiao xt baodao bd cunhuo ch',
+  'leaf:general:disconnect':'duanlian dl huifu hf duankaitixing dktx',
   'leaf:general:signals':'xinhao xh','leaf:genai:settings':'jieshuoshezhi jssz jieshuo js shezhi sz',
   'leaf:genai:schedules':'dingshizongjie dszj dingshi ds zhaiyao zy tongji tj ribao rb zhoubao zb',
   'leaf:threat:normal':'putong pt','leaf:threat:suspicious':'keyi ky','leaf:threat:critical':'yanzhong yz',
@@ -5277,6 +5305,11 @@ const SEARCH_INTENT = [
   ['bark 图片','capability'],['bark图片','capability'],['图片通知','capability'],
   ['原地更新','capability'],['更新原消息','capability'],['capability','capability'],
   ['mqtt 设置','leaf:frigate:conn'],['mqtt设置','leaf:frigate:conn'],['mqtt settings','leaf:frigate:conn'],
+  ['补推','leaf:general:delivery'],['重试','leaf:general:delivery'],['失败补发','leaf:general:delivery'],
+  ['没发出去','leaf:general:delivery'],['resend','leaf:general:delivery'],['retry','leaf:general:delivery'],
+  ['redeliver','leaf:general:delivery'],['心跳','leaf:general:heartbeat'],['heartbeat','leaf:general:heartbeat'],
+  ['healthchecks','leaf:general:heartbeat'],['断联恢复','leaf:general:disconnect'],['断开提醒','leaf:general:disconnect'],
+  ['长故障提醒','leaf:general:disconnect'],['disconnect alert','leaf:general:disconnect'],
   ['为什么没发','symptom:missed'],['为什么没收到','symptom:missed'],['没收到','symptom:missed'],
   ['收不到','symptom:missed'],['没通知','symptom:missed'],['通知没来','symptom:missed'],
   ['漏发','symptom:missed'],['不推送','symptom:missed'],['没推送','symptom:missed'],
@@ -5360,6 +5393,18 @@ function searchIndex(){
     "if(cfgGo('quiet')!==false) showPage('config')",
     '晚上别发 夜间别发 每晚 静默时段 免打扰 quiet at night quiet hours dnd',
     'sec:quiet', 2);
+  add('delivery-retry', t('search.deliveryLabel'), t('search.deliverySub'),
+    "dirGoLeaf('general','delivery')",
+    '补推 重试 失败补发 没发出去 渠道断了 待补推 已过期 resend retry redeliver failed delivery queued expired',
+    'leaf:general:delivery', 2);
+  add('heartbeat', t('search.heartbeatLabel'), t('search.heartbeatSub'),
+    "dirGoLeaf('general','heartbeat')",
+    '心跳 外部监控 报到 存活 healthchecks kuma uptime heartbeat check-in ping dead man switch',
+    'leaf:general:heartbeat', 2);
+  add('disconnect-alerts', t('search.disconnectLabel'), t('search.disconnectSub'),
+    "dirGoLeaf('general','disconnect')",
+    '断联恢复 断联 恢复 断开提醒 长故障提醒 相机离线 disconnect recovery outage reminder camera offline',
+    'leaf:general:disconnect', 2);
   add('export-ledger', t('search.exportLedgerLabel'), t('search.exportLedgerSub'),
     "showPage('history')",
     '导出 账本 历史 export ledger csv json download',
@@ -5670,6 +5715,9 @@ function leafAnchor(page, sec, leaf){
       'frigate/assoc':()=>document.querySelector('#configBox [data-section="frigate_assoc"]'),
       'frigate/profile':()=>document.getElementById('sub-frigate-profile'),
       'general/rules':()=>field('alerts.general.title'),
+      'general/delivery':()=>document.getElementById('deliveryRetryCard'),
+      'general/heartbeat':()=>document.getElementById('heartbeatCard'),
+      'general/disconnect':()=>document.getElementById('disconnectCard'),
       'genai/settings':()=>field('alerts.general.genai.enabled'),
       'quiet/start':()=>field('alerts.quiet.start'), 'quiet/end':()=>field('alerts.quiet.end'),
     };
@@ -5854,6 +5902,12 @@ function histDetailText(h){
     case 'genai_timeout': return join([prov, t('hist.detail.genaiTimeout')]);
     case 'genai_dropped': return join([prov, t('hist.detail.genaiDropped')]);
     case 'genai_escalation': return join([prov, t('hist.detail.genaiEscalation')]);
+    case 'delivery_redelivered': return join([a.provider ? providerLabel(a.provider) : prov,
+      t('hist.detail.deliveryRedelivered').replace('{n}', a.attempts || '1')]);
+    case 'delivery_expired': return join([a.provider ? providerLabel(a.provider) : prov,
+      t('hist.detail.deliveryExpired')]);
+    case 'delivery_dropped': return join([a.provider ? providerLabel(a.provider) : prov,
+      t('hist.detail.deliveryDropped').replace('{reason}', reasonLabel(a.reason_code || h.reason_code || ''))]);
     case 'threat_reremind': return join([prov, t('hist.detail.threatReremind').replace('{n}', a.n||'').replace('{max}', a.max||'')]);
     case 'genai_update': return join([prov, t('hist.detail.genaiUpdate')]);
     case 'test': return join([prov, t('hist.detail.test')]);
@@ -8173,6 +8227,8 @@ function histFixHtml(h){
   if(rc.indexOf('switch_off') !== -1)
     return btn(t('hist.fixSwitch'), "dirGoLeaf('controls','list')");
   if(rc==='no_eligible_provider') return btn(t('hist.fixChannels'), cfgGoTo('providers',''));
+  if(h.detail_code==='delivery_expired' || (h.deliveries||[]).some(dl=>dl.queued))
+    return btn(t('hist.fixDelivery'), "dirGoLeaf('general','delivery')");
   const failedDl = (h.deliveries||[]).find(dl=>dl.status==='failed');
   if(rc==='provider_failed' || decision==='failed' || decision==='partial'){
     const diag = '<div class="hist-fix"><a class="btn btn-sm" href="/api/v1/diagnostics/download">'
@@ -8216,11 +8272,33 @@ function ledgerDetailHtml(h){
   }
   if(h.deliveries && h.deliveries.length){
     out += '<h4>'+t('hist.deliveriesTitle')+'</h4>' + h.deliveries.map(dl=>{
-      const st = dl.status==='sent' ? '✓ '+t('hist.deliverySent') : (dl.status==='failed' ? '✗ '+t('hist.deliveryFailed') : '— '+t('hist.deliverySkipped'));
+      // Four delivery states in plain words: delivered / waiting to
+      // resend / failed (with the classified cause) / expired.
+      const expired = h.detail_code==='delivery_expired';
+      const cat = (dl.error_category || dl.http_status)
+        ? deliveryCatText(dl.error_category, dl.http_status)
+        : (dl.error && !/^(http_\d+|network|timeout|config|provider|unknown)$/.test(dl.error)
+            ? plainErrMsg(dl.error) : (dl.error ? deliveryCatText(dl.error, 0) : ''));
+      let st, cls = '';
+      if(dl.status==='sent'){
+        st = '✓ ' + (dl.attempts ? t('hist.deliveryRedelivered') : t('hist.deliverySent'));
+      }else if(expired){
+        st = '✗ ' + t('hist.deliveryExpired'); cls = 'drop';
+      }else if(dl.status==='failed' && dl.queued){
+        st = '◷ ' + t('hist.deliveryQueued'); cls = 'skip';
+      }else if(dl.status==='failed'){
+        st = '✗ ' + t('hist.deliveryFailed'); cls = 'drop';
+      }else{ st = '— ' + t('hist.deliverySkipped'); cls = 'skip'; }
       const fbNote = dl.fallback_from ? ' · '+esc(t('hist.deliveryFallback').replace('{from}', dl.fallback_from))+(dl.fallback_reason ? ' ('+esc(plainErrMsg(dl.fallback_reason))+')' : '') : '';
-      const extra = (dl.status==='sent' && dl.latency_ms ? ' · '+(dl.latency_ms/1000).toFixed(1)+'s' : (dl.error ? ' · '+esc(plainErrMsg(dl.error)) : '')) + fbNote;
+      let extra = '';
+      if(dl.status==='sent' && dl.latency_ms) extra += ' · '+(dl.latency_ms/1000).toFixed(1)+'s';
+      if(dl.attempts) extra += ' · ' + esc(t('hist.deliveryAttempts').replace('{n}', dl.attempts));
+      if(dl.status==='failed' && cat) extra += ' · ' + esc(cat);
+      if(dl.queued && dl.next_attempt_at)
+        extra += ' · ' + esc(t('hist.deliveryNext').replace('{time}', fmtClock(dl.next_attempt_at, 1)));
+      extra += fbNote;
       const rawTitle = dl.error ? ' title="'+esc(dl.error)+'"' : '';
-      return '<div class="ledger-gate '+(dl.status==='failed'?'drop':(dl.status==='skipped'?'skip':''))+'"'+rawTitle+'><span class="g-name">'+esc(dl.provider)+' #'+dl.index+'</span><span class="g-out">'+st+extra+'</span></div>';
+      return '<div class="ledger-gate '+cls+'"'+rawTitle+'><span class="g-name">'+esc(dl.provider)+' #'+dl.index+'</span><span class="g-out">'+st+extra+'</span></div>';
     }).join('');
   }
   if(h.routing && ((h.routing.matched_rules||[]).length || h.routing.trigger || h.routing.no_match)){
@@ -8261,7 +8339,10 @@ function histPillCls(cls){
 }
 function histSearchText(h){
   return [h.genai_title, histTitleText(h), h.genai_summary, h.description, h.detail, histDetailText(h), h.camera, cameraLabel(h.camera), h.time,
-    (h.labels||[]).join(' '), (h.providers||[]).map(providerLabel).join(' ')]
+    (h.labels||[]).join(' '), (h.providers||[]).map(providerLabel).join(' '),
+    (h.deliveries||[]).map(dl=>[dl.status, dl.queued ? 'queued 待补推 补推' : '',
+      dl.error_category || '', dl.error || ''].join(' ')).join(' '),
+    h.kind==='redelivery' ? 'redelivery 补推 已过期 expired' : '']
     .filter(Boolean).join(' ').toLowerCase();
 }
 function toggleHistBody(btn){
@@ -8329,12 +8410,18 @@ function historyGroupsHtml(picked, src, prevDay){
         const decision = histDecisionOf(h);
         const decisionLabel = t('hist.'+decision) === 'hist.'+decision ? r.label : t('hist.'+decision);
         const rowCls = decision==='partial' ? 'partial' : (decision==='held' ? 'held' : r.cls);
-        const provLine = (h.deliveries||[]).filter(dl=>dl.status==='failed').map(dl=>esc(dl.provider)+' ✗').join(' · ');
+        const provLine = (h.deliveries||[]).filter(dl=>dl.status==='failed' && !dl.queued).map(dl=>esc(dl.provider)+' ✗').join(' · ');
+        const queuedDls = (h.deliveries||[]).filter(dl=>dl.queued);
+        const queuedLine = queuedDls.length
+          ? esc(t('hist.queuedLine').replace('{n}', queuedDls.length)
+              .replace('{time}', fmtClock(queuedDls.map(dl=>dl.next_attempt_at).filter(Boolean).sort()[0], 1)))
+          : '';
         const rerouted = (h.deliveries||[]).filter(dl=>dl.fallback_from && dl.status==='sent')
           .map(dl=>esc(t('hist.reroutedTo').replace('{to}', dl.provider+' #'+dl.index))).join(' · ');
         const decisionParts = [];
         if(h.reason_code && reasonLabel(h.reason_code) !== decisionLabel) decisionParts.push(esc(reasonLabel(h.reason_code)));
         if(provLine) decisionParts.push(provLine);
+        if(queuedLine) decisionParts.push(queuedLine);
         if(rerouted) decisionParts.push(rerouted);
         let decisionLine = decisionParts.join(' · ');
         if(h.coalesced) decisionLine += (decisionLine?' · ':'') + t('hist.coalescedPrefix') + h.coalesced + t('hist.coalescedSuffix');
@@ -9008,6 +9095,8 @@ function renderConfig(){
     + fieldHtml('alerts.general.ledger_retention',t('cfg.ledgerRetention'), (gen.ledger_retention===undefined||gen.ledger_retention===null)?2000:gen.ledger_retention, 'number')
     + statsDigestHtml(gen)
     + disconnectHtml(gen)
+    + deliveryRetryHtml(gen)
+    + heartbeatHtml()
     + '<h3 id="sub-general-proxy" style="margin:18px 0 4px">'+t('cfg.proxyTitle')+'</h3><p class="muted" style="margin:0 0 10px">'+t('cfg.proxyIntro')+'</p><div class="grid">'
     + fieldHtml('alerts.general.proxy.url',t('cfg.proxyUrl'), (gen.proxy||{}).url).replace('data-path="alerts.general.proxy.url"', 'data-path="alerts.general.proxy.url" placeholder="http://127.0.0.1:7890" class="mono"')
     + fieldHtml('alerts.general.proxy.no_proxy',t('cfg.proxyNoProxy'), ((gen.proxy||{}).no_proxy||[]).join(', '))
@@ -9073,6 +9162,7 @@ function renderConfig(){
   renderProfileCard();
   refreshTelegramButtonStatus();
   refreshActionsStatus();
+  refreshDeliveryStatus();
   applyPresetsState();
   applyCfgSection();
   initWizFromCfg();
@@ -9687,8 +9777,179 @@ function disconnectHtml(gen){
     + fieldHtml('alerts.general.disconnect_alerts.frigate',t('disc.frigate'), on(d.frigate,true))
     + fieldHtml('alerts.general.disconnect_alerts.mqtt',t('disc.mqtt'), on(d.mqtt,true))
     + fieldHtml('alerts.general.disconnect_alerts.cameras',t('disc.cameras'), on(d.cameras,true))
+    + fieldHtml('alerts.general.disconnect_alerts.reminder_minutes',t('disc.reminder'), (d.reminder_minutes===undefined||d.reminder_minutes===null)?0:d.reminder_minutes, 'number')
     + t('sched.targetsHead') + ruleTargetsHtml(Array.isArray(d.targets)?d.targets:[])
-    + '</div></div>';
+    + '</div><p class="muted" id="discStatus" role="status" style="margin:10px 0 0">'+esc(t('disc.statusLoading'))+'</p></div>';
+}
+
+// ---------------- r15 W2: delivery retry + external heartbeat ----------------
+// One switch and one whole sentence each; the numbers a first-time
+// user never needs (keep hours / hold count) fold away. Status text
+// always describes the SAVED state (the queue/heartbeat only know
+// saved config); an unsaved switch says so instead of lying.
+function deliveryCatText(cat, httpStatus){
+  let c = String(cat || '');
+  let code = Number(httpStatus) || 0;
+  const m = c.match(/^http_(\d+)$/);
+  if(m){ code = Number(m[1]); c = 'http'; }
+  if(c === 'http' && code === 429) return t('err.cat.http429');
+  if(c === 'http' && (code === 401 || code === 403)) return t('err.cat.http401').replace('{code}', code);
+  const key = 'err.cat.' + (c || 'unknown');
+  const v = t(key);
+  return (v === key ? t('err.cat.unknown') : v).replace('{code}', code || '');
+}
+function deliveryRetryHtml(gen){
+  const dr = gen.delivery_retry || {};
+  const val = (k, d)=> (dr[k]===undefined||dr[k]===null) ? d : dr[k];
+  return '<div class="card" id="deliveryRetryCard" style="margin-top:14px">'
+    + '<h3 style="margin:0 0 4px">'+esc(t('dr.title'))+'</h3>'
+    + '<p class="muted" id="drDesc" style="margin:0 0 10px">'+esc(t('dr.desc'))+'</p>'
+    + '<div class="grid">'
+    + fieldHtml('alerts.general.delivery_retry.enabled', t('dr.enabled'), !!val('enabled', false))
+    + '</div>'
+    + '<p class="muted" id="drStatus" role="status" style="margin:10px 0 0">'+esc(t('dr.statusLoading'))+'</p>'
+    + '<details class="note-fold" style="margin-top:10px"><summary>'+esc(t('dr.advanced'))+'</summary><div class="grid" style="margin-top:10px">'
+    + fieldHtml('alerts.general.delivery_retry.max_age_hours', t('dr.maxAge'), val('max_age_hours', 6), 'number')
+    + fieldHtml('alerts.general.delivery_retry.max_entries', t('dr.maxEntries'), val('max_entries', 100), 'number')
+    + '</div></details>'
+    + '<p class="muted" id="drNote" style="margin:10px 0 0">'+esc(t('dr.note'))+'</p>'
+    + '</div>';
+}
+function heartbeatMaskedHost(url){
+  try{ const u = new URL(url); return u.protocol + '//' + u.host; }
+  catch(_){ return 'https://••••'; }
+}
+function heartbeatHtml(){
+  const mon = (cfg && cfg.monitor) || {};
+  const urlField = fieldHtml('monitor.url', t('hb.url'), mon.url || '')
+    .replace('data-path="monitor.url"', 'data-path="monitor.url" placeholder="'+esc(t('hb.urlPh'))+'" autocomplete="off"');
+  const masked = mon.url
+    ? '<p class="muted" id="hbMasked" style="margin:0 0 10px">'+esc(t('hb.urlMasked').replace('{host}', heartbeatMaskedHost(mon.url)))+'</p>'
+    : '<p class="muted" id="hbMasked" style="margin:0 0 10px">'+esc(t('hb.urlNone'))+'</p>';
+  return '<div class="card" id="heartbeatCard" style="margin-top:14px">'
+    + '<h3 style="margin:0 0 4px">'+esc(t('hb.title'))+'</h3>'
+    + '<p class="muted" id="hbDesc" style="margin:0 0 10px">'+esc(t('hb.desc'))+'</p>'
+    + masked
+    + '<div class="grid">'
+    + fieldHtml('monitor.enabled', t('hb.enabled'), !!mon.enabled)
+    + urlField
+    + fieldHtml('monitor.interval', t('hb.interval'), (mon.interval===undefined||mon.interval===null||mon.interval===0)?60:mon.interval, 'number')
+    + fieldHtml('monitor.ignoressl', t('hb.insecure'), !!mon.ignoressl)
+    + '</div>'
+    + '<p class="muted" id="hbPeriod" style="margin:10px 0 0">'+esc(t('hb.periodHint'))+'</p>'
+    + '<p class="muted" id="hbStatus" role="status" style="margin:10px 0 0">'+esc(t('hb.statusLoading'))+'</p>'
+    + '<div class="row" style="margin-top:10px"><button type="button" class="btn btn-sm" id="hbTestBtn"'
+    + ' aria-label="'+esc(t('hb.testBtn'))+'" title="'+esc(t('hb.testBtn'))+'" onclick="testHeartbeat(this)">'
+    + esc(t('hb.testBtn'))+'</button></div>'
+    + '</div>';
+}
+function setStatusLine(id, text, kind){
+  const el = document.getElementById(id);
+  if(!el) return;
+  el.textContent = text;
+  el.style.color = kind === 'bad' ? 'var(--fn-danger,#d93036)'
+    : kind === 'warn' ? 'var(--fn-warn)' : kind === 'ok' ? 'var(--fn-ok-text)' : '';
+}
+function renderDeliveryStatus(queue, monitor, sentinel){
+  // Delivery retry sentence.
+  if(document.getElementById('drStatus')){
+    if(!queue) setStatusLine('drStatus', t('dr.statusUnavailable'), 'warn');
+    else{
+      const entries = Array.isArray(queue.entries) ? queue.entries : [];
+      const pending = queue.pending || entries.length || 0;
+      const gen = (cfgOrig && cfgOrig.alerts && cfgOrig.alerts.general) || {};
+      const hours = ((gen.delivery_retry || {}).max_age_hours) || 6;
+      let text, kind = '';
+      if(!queue.enabled && !pending){ text = t('dr.statusOff'); }
+      else if(!queue.enabled){ text = t('dr.statusOffPending').replace('{n}', pending); kind = 'warn'; }
+      else if(!pending){ text = t('dr.statusOnEmpty').replace('{hours}', hours); kind = 'ok'; }
+      else{
+        const next = entries.slice().sort((a,b)=>String(a.next_attempt_at).localeCompare(String(b.next_attempt_at)))[0] || {};
+        text = t('dr.statusOnPending').replace('{n}', pending)
+          .replace('{time}', fmtClock(next.next_attempt_at, 1))
+          .replace('{cat}', deliveryCatText(next.last_category, next.last_http_status));
+        kind = 'warn';
+      }
+      const cb = document.querySelector('[data-path="alerts.general.delivery_retry.enabled"]');
+      if(cb && !!cb.checked !== !!queue.enabled) text += ' ' + t('dr.statusUnsaved');
+      setStatusLine('drStatus', text, kind);
+    }
+  }
+  // Heartbeat sentence.
+  if(document.getElementById('hbStatus')){
+    if(!monitor) setStatusLine('hbStatus', t('hb.statusUnavailable'), 'warn');
+    else if(!monitor.url_configured) setStatusLine('hbStatus', t('hb.statusNoUrl'), '');
+    else if(!monitor.enabled){
+      const lastOk = monitor.last_ok && !/^0001-/.test(monitor.last_ok) ? fmtDateTime(monitor.last_ok) : '';
+      setStatusLine('hbStatus', lastOk ? t('hb.statusOffLast').replace('{time}', lastOk) : t('hb.statusOff'), '');
+    }else if((monitor.consecutive_failures || 0) > 0){
+      const cat = deliveryCatText(monitor.last_error_category, 0);
+      const lastOk = monitor.last_ok && !/^0001-/.test(monitor.last_ok) ? fmtDateTime(monitor.last_ok) : '';
+      setStatusLine('hbStatus', lastOk
+        ? t('hb.statusFail').replace('{n}', monitor.consecutive_failures).replace('{cat}', cat).replace('{time}', lastOk)
+        : t('hb.statusNever').replace('{n}', monitor.consecutive_failures).replace('{cat}', cat), 'bad');
+    }else{
+      const lastOk = monitor.last_ok && !/^0001-/.test(monitor.last_ok) ? fmtDateTime(monitor.last_ok) : '—';
+      setStatusLine('hbStatus', t('hb.statusOk')
+        .replace('{interval}', monitor.interval_seconds || 60).replace('{time}', lastOk), 'ok');
+    }
+  }
+  // Disconnect sentence: saved settings + live sentinel state.
+  if(document.getElementById('discStatus')){
+    const gen = (cfgOrig && cfgOrig.alerts && cfgOrig.alerts.general) || {};
+    const d = gen.disconnect_alerts || {};
+    if(!d.enabled) setStatusLine('discStatus', t('disc.statusOff'), '');
+    else if(!sentinel) setStatusLine('discStatus', t('disc.statusUnavailable'), 'warn');
+    else{
+      const down = sentinel.filter(x=>x.state === 'down');
+      const now = down.length
+        ? down.map(x=>t('disc.nowDown')
+            .replace('{name}', x.key === 'frigate' ? 'Frigate' : x.key === 'mqtt' ? 'MQTT' : x.key.replace(/^camera:/, ''))
+            .replace('{dur}', sentinelDurText(x.down_since))).join(LANG==='en' ? '; ' : '；')
+        : (sentinel.length ? t('disc.nowOk') : t('disc.nowUnknown'));
+      const reminder = d.reminder_minutes
+        ? t('disc.statusReminder').replace('{n}', d.reminder_minutes) : t('disc.statusNoReminder');
+      setStatusLine('discStatus', t('disc.statusOn')
+        .replace('{threshold}', d.threshold_minutes || 5)
+        .replace('{reminder}', reminder).replace('{now}', now), down.length ? 'bad' : 'ok');
+    }
+  }
+}
+async function refreshDeliveryStatus(){
+  if(!document.getElementById('drStatus') && !document.getElementById('hbStatus')
+     && !document.getElementById('discStatus')) return;
+  let queue = null, monitor = null, sentinel = null;
+  try{
+    const stRaw = await api('/api/v1/status');
+    const st = stRaw.status || stRaw;
+    monitor = st.monitor_detail || null;
+    sentinel = Array.isArray(st.sentinel) ? st.sentinel : [];
+    if(st.delivery_queue && !document.getElementById('drStatus')) queue = st.delivery_queue;
+  }catch(_){ /* sentences below say unavailable */ }
+  try{
+    const q = await api('/api/v1/delivery_queue');
+    queue = q.delivery_queue || q;
+  }catch(_){ if(!queue) queue = null; }
+  renderDeliveryStatus(queue, monitor, sentinel);
+}
+async function testHeartbeat(btn){
+  // Only the saved address is ever pinged (the endpoint takes no
+  // URL); unsaved edits must be saved first, said out loud.
+  if(isDirty()){ toast(t('hb.saveFirst'), {kind:'warn'}); return; }
+  const mon = (cfgOrig && cfgOrig.monitor) || {};
+  if(!mon.url){ toast(t('hb.statusNoUrl'), {kind:'warn'}); return; }
+  btn.disabled = true;
+  const old = btn.textContent;
+  btn.textContent = t('hb.testing');
+  try{
+    const res = await api('/api/v1/monitor/test', {method:'POST'});
+    const st = res.monitor || {};
+    if(res.ok){ toast(t('hb.testOk'), {kind:'ok'}); }
+    else toast(t('hb.testFail').replace('{cat}', deliveryCatText(st.last_error_category, 0)), {kind:'err', hotkey:false});
+    refreshDeliveryStatus();
+  }catch(e){
+    toast(t('hb.testFail').replace('{cat}', errText(e)), {kind:'err', hotkey:false});
+  }finally{ btn.disabled = false; btn.textContent = old; }
 }
 // ---------------- Phase 5: per-label minimum score ----------------
 function minScoreHtml(key, idx, minScore){
@@ -10079,6 +10340,13 @@ const DEFAULT_FILL = {
   'alerts.general.disconnect_alerts.frigate': true,
   'alerts.general.disconnect_alerts.mqtt': true,
   'alerts.general.disconnect_alerts.cameras': true,
+  'alerts.general.disconnect_alerts.reminder_minutes': 0,
+  'alerts.general.delivery_retry.enabled': false,
+  'alerts.general.delivery_retry.max_age_hours': 6,
+  'alerts.general.delivery_retry.max_entries': 100,
+  'monitor.enabled': false,
+  'monitor.interval': 60,
+  'monitor.ignoressl': false,
   'alerts.bark.*.update_in_place': true,
   'alerts.bark.*.ack_action': 'update',
   'alerts.telegram.*.buttons_enabled': false,
@@ -10348,6 +10616,22 @@ function collectConfig(){
     next.alerts.general.stats_digest.targets = collectTargets(digestCard, baseTargets);
     const wd = next.alerts.general.stats_digest.weekday;
     if(typeof wd === 'string') next.alerts.general.stats_digest.weekday = Number(wd);
+  }
+  // Untouched new blocks stay absent (zero-migration display defaults):
+  // delivery_retry off/6/100 and an empty monitor must not dirty an
+  // old config merely by opening this page.
+  if(next.alerts && next.alerts.general && next.alerts.general.delivery_retry){
+    const origDr = cfgOrig.alerts && cfgOrig.alerts.general && cfgOrig.alerts.general.delivery_retry;
+    if(!origDr && looseEqual(next.alerts.general.delivery_retry, {enabled:false, max_age_hours:6, max_entries:100}))
+      delete next.alerts.general.delivery_retry;
+  }
+  if(next.monitor){
+    const origMon = cfgOrig.monitor;
+    const mon = next.monitor;
+    if(!origMon && !mon.enabled && !mon.url && (mon.interval===60 || mon.interval===0) && !mon.ignoressl)
+      delete next.monitor;
+    else if(origMon && !origMon.url && !mon.url && mon.interval===60 && origMon.interval===undefined)
+      delete mon.interval;
   }
   const discCard = document.getElementById('disconnectCard');
   if(discCard){
