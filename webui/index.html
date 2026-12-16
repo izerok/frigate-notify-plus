@@ -10666,6 +10666,11 @@ function coerceInput(inp, raw, orig){
     if(typeof orig === 'number') return 0;
     if(typeof orig === 'boolean') return false;
     if(Array.isArray(orig)) return [];
+    // List fields render as comma-separated text; when the loaded
+    // config never set the key, orig is undefined and an empty field
+    // used to collect as "" — a string where the schema wants an
+    // array, which 422'd the replay preview (and would 422 a save).
+    if(/(^|\.)(cameras|labels|zones|sublabels|triggers|tags|urls|allow|block|exclude|states|types|recipients|action_buttons)$/.test(inp.dataset.path)) return [];
     if(orig && typeof orig==='object') return {};
     if(inp.type==='number') return 0;
     return '';
@@ -11025,8 +11030,26 @@ function collectConfig(){
     const baseTargets = (cfg.alerts && cfg.alerts.general && cfg.alerts.general.disconnect_alerts && cfg.alerts.general.disconnect_alerts.targets) || [];
     next.alerts.general.disconnect_alerts.targets = collectTargets(discCard, baseTargets);
   }
+  pruneEmptyQuiet(next);
   pruneMissingDefaults(next, cfgOrig, '');
   return next;
+}
+// An unset quiet-hours bound collects as "" from its text input, but
+// the schema wants HH:MM or absence — "" 422'd the replay preview
+// (and would 422 a save). Empty means unset ("留空就是不静默"), so
+// drop empty bounds wherever a quiet object sits (global or
+// per-profile filters). Diff-safe: looseEqual already treats ""
+// and absent as the same zero.
+function pruneEmptyQuiet(v){
+  if(Array.isArray(v)){ v.forEach(pruneEmptyQuiet); return; }
+  if(!isPlainObj(v)) return;
+  for(const k of Object.keys(v)){
+    if(k==='quiet' && isPlainObj(v[k])){
+      if(v[k].start==='') delete v[k].start;
+      if(v[k].end==='') delete v[k].end;
+    }
+    pruneEmptyQuiet(v[k]);
+  }
 }
 function isPlainObj(v){ return v && typeof v==='object' && !Array.isArray(v); }
 function diffValStr(v){
