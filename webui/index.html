@@ -9254,7 +9254,7 @@ async function fetchReplayPreview(cfgObj, days){
 }
 function whatIfHtml(){
   return '<div class="whatif-box" id="whatIfBox">'
-    + '<div class="whatif-controls"><strong>' + esc(t('whatif.title')) + '</strong>'<label>' + esc(t('whatif.days'))
+    + '<div class="whatif-controls"><strong>' + esc(t('whatif.title')) + '</strong>' + '<label>' + esc(t('whatif.days'))
     + ' <select id="whatIfDays"><option value="1">1</option><option value="7" selected>7</option><option value="14">14</option></select></label>'
     + '<label><input type="checkbox" id="whatIfSimIncident"> ' + esc(t('whatif.simIncident')) + '</label>'
     + '<button type="button" class="btn" id="whatIfBtn" onclick="runWhatIf(this)">' + esc(t('whatif.btn')) + '</button></div>'
