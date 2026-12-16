@@ -8972,7 +8972,7 @@ function renderConfig(){
     + cooldownPresetsHtml(gen.cooldown)
     + fieldHtml('alerts.general.max_notifications_per_hour',t('cfg.hourlyCap'), gen.max_notifications_per_hour, 'number')
     + t('cfg.hourlyCapNote')
-    + '<div style="grid-column:1/-1;display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap;margin-top:-4px">' + fieldHtml('alerts.general.silence_recap.enabled',t('cfg.silenceRecap'), !!((gen.silence_recap||{}).enabled))
+    + '<div style="grid-column:1/-1;display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap;margin-top:-10px">' + fieldHtml('alerts.general.silence_recap.enabled',t('cfg.silenceRecap'), !!((gen.silence_recap||{}).enabled))
     + '<div class="muted field-help" style="flex:1;min-width:280px">'+esc(t('cfg.silenceRecapHint'))+'</div></div>'
     + whatIfHtml()
     + fieldHtml('alerts.general.camera_cooldown',t('cfg.cameraCooldown'), cameraCooldownText(gen.camera_cooldown))
