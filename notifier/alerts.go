@@ -76,6 +76,15 @@ type sendOptions struct {
 	// testID, when set, records this dispatch's per-channel outcome
 	// in the test registry (see test_outcome.go).
 	testID string
+	// isReremind marks a Critical re-reminder repeat (reremind.go):
+	// fresh alert, kind=reremind, never arms another chain and never
+	// escalates. reremindN/Max are the repeat counter for the ledger.
+	isReremind  bool
+	reremindN   int
+	reremindMax int
+	// onOutcome, when set, receives the final decision (sent /
+	// partial / failed / suppressed) exactly once.
+	onOutcome func(decision string)
 }
 
 // SendAlert forwards alert information to all enabled alerting methods.
@@ -176,6 +185,10 @@ func sendAlert(events []models.Event, opts sendOptions) {
 		entry.Kind = KindTest
 	case opts.isTrigger:
 		entry.Kind = KindTrigger
+	case opts.isReremind:
+		entry.Kind = KindReremind
+		entry.IsGenAIUpdate = false
+		entry.ParentID = latestEntryID(events[0].Extra.ReviewID, KindAlert, KindEscalation, KindGenAIUpdate, KindReremind)
 	case opts.isEscalation:
 		entry.Kind = KindEscalation
 		entry.IsGenAIUpdate = false
@@ -196,6 +209,9 @@ func sendAlert(events []models.Event, opts sendOptions) {
 		entry.Deliveries = skipped
 		id := recordSuppressedEntry(entry, reason, args, detail)
 		completeTestOutcome(opts.testID, id, DecisionSuppressed, reason, skipped)
+		if opts.onOutcome != nil {
+			opts.onOutcome(DecisionSuppressed)
+		}
 	}
 
 	// Only alerts with at least one eligible destination can consume a cooldown.
@@ -403,7 +419,7 @@ func sendAlert(events []models.Event, opts sendOptions) {
 	// summary follows once the visit goes quiet (visit.go). Runs after
 	// the cooldown gate so existing cooldown semantics are untouched,
 	// and never applies to tests, GenAI updates or escalations.
-	if opts.isTest || opts.isEscalation || opts.isTrigger || isGenAIUpdate {
+	if opts.isTest || opts.isEscalation || opts.isTrigger || opts.isReremind || isGenAIUpdate {
 		addGate("visit_merge", GateSkip, "")
 	} else if merged, level, count := visitMerge.check(events[0].Camera, events[0].Label, config.ConfigData.Alerts.General, time.Now()); merged {
 		log.Info().Str("camera", events[0].Camera).Str("reason_code", ReasonVisitMerged).Msg("Notification merged into ongoing visit")
@@ -443,7 +459,7 @@ func sendAlert(events []models.Event, opts sendOptions) {
 	// already carries GenAI data, for tests/escalations/updates, or
 	// without a review to wait on (events mode, audio-only).
 	var heldSenders []alertSender
-	if !opts.isTest && !opts.isEscalation && !isGenAIUpdate &&
+	if !opts.isTest && !opts.isEscalation && !opts.isReremind && !isGenAIUpdate &&
 		events[0].Extra.ReviewID != "" && events[0].Extra.GenAITitle == "" &&
 		models.DerefBool(config.ConfigData.Alerts.General.GenAI.Enabled, true) {
 		var immediate []alertSender
@@ -509,7 +525,12 @@ func sendAlert(events []models.Event, opts sendOptions) {
 			entry.Gates = append(append([]GateOutcome{}, gates...),
 				GateOutcome{Gate: "delivery", Outcome: deliveryGateOutcome(results), Detail: deliveryDetail(results)})
 			entry.DetailArgs = map[string]string{"providers": strings.Join(senderNames(senders), ", ")}
-			if opts.isEscalation {
+			if opts.isReremind {
+				entry.Detail = fmt.Sprintf("%s · 高威胁再提醒 %d/%d", strings.Join(senderNames(senders), ", "), opts.reremindN, opts.reremindMax)
+				entry.DetailCode = "threat_reremind"
+				entry.DetailArgs["n"] = fmt.Sprintf("%d", opts.reremindN)
+				entry.DetailArgs["max"] = fmt.Sprintf("%d", opts.reremindMax)
+			} else if opts.isEscalation {
 				entry.Detail = strings.Join(senderNames(senders), ", ") + " · GenAI 升级提醒"
 				entry.DetailCode = "genai_escalation"
 			} else if opts.isTrigger {
@@ -526,7 +547,18 @@ func sendAlert(events []models.Event, opts sendOptions) {
 				entry.DetailCode = "providers"
 			}
 			id := recordDispatch(entry, all)
-			completeTestOutcome(opts.testID, id, decisionForDeliveries(results), "", all)
+			decision := decisionForDeliveries(results)
+			completeTestOutcome(opts.testID, id, decision, "", all)
+			if opts.onOutcome != nil {
+				opts.onOutcome(decision)
+			}
+			// A delivered Critical alert starts the unacknowledged
+			// re-reminder chain (off by default; arm checks inside).
+			// Tests, triggers and repeats themselves never arm.
+			if (decision == DecisionSent || decision == DecisionPartial) &&
+				!opts.isTest && !opts.isTrigger && !opts.isReremind {
+				armReremindIfNeeded(events)
+			}
 		} else if len(heldSenders) == 0 && len(heldKeys) == 0 {
 			// Unreachable given the empty-senders return above, kept as a
 			// guard so a dispatch can never vanish unrecorded.

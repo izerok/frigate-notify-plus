@@ -84,6 +84,10 @@ type ExtraFields struct {
 	// trigger, and trigger rules never match ordinary alerts.
 	TriggerName  string
 	TriggerScore float64
+	// ReremindCount / ReremindMax mark a Critical re-reminder repeat
+	// (n of max); zero on ordinary alerts.
+	ReremindCount int
+	ReremindMax   int
 	// IsTest marks a manual test notification (set by the send path, never
 	// from Frigate): Telegram test messages carry a path-check button
 	// instead of real silence buttons.

@@ -321,6 +321,7 @@ type General struct {
 	DisconnectAlerts DisconnectAlerts `koanf:"disconnect_alerts" yaml:"disconnect_alerts,omitempty" json:"disconnect_alerts,omitempty" doc:"Alerts when Frigate, MQTT or a camera disconnects (and recovers)"`
 	GenAI            GenAIConfig      `koanf:"genai" yaml:"genai,omitempty" json:"genai,omitempty" doc:"GenAI feature settings"`
 	ThreatPriority   ThreatPriority   `koanf:"threat_priority" yaml:"threat_priority,omitempty" json:"threat_priority,omitempty" doc:"Per-threat-level notification priority per provider"`
+	ThreatReremind   ThreatReremind   `koanf:"threat_reremind" yaml:"threat_reremind,omitempty" json:"threat_reremind,omitempty" doc:"Re-remind about unacknowledged Critical-threat reviews (off by default)"`
 	Proxy            Proxy            `koanf:"proxy" yaml:"proxy,omitempty" json:"proxy,omitempty" doc:"Outbound proxy for notification delivery"`
 	// UpdateCheckEnabled gates the periodic GitHub releases check that
 	// powers the console update banner. Pointer: unset means on. The
@@ -421,6 +422,47 @@ type ThreatPriority struct {
 	TelegramSilentNormal     *bool `koanf:"telegram_silent_normal" yaml:"telegram_silent_normal,omitempty" json:"telegram_silent_normal,omitempty" doc:"Send Telegram alerts for Normal threat level without sound (disable_notification)" default:"true"`
 	TelegramSilentSuspicious *bool `koanf:"telegram_silent_suspicious" yaml:"telegram_silent_suspicious,omitempty" json:"telegram_silent_suspicious,omitempty" doc:"Send Telegram alerts for Suspicious threat level without sound (disable_notification)" default:"false"`
 	TelegramSilentCritical   *bool `koanf:"telegram_silent_critical" yaml:"telegram_silent_critical,omitempty" json:"telegram_silent_critical,omitempty" doc:"Send Telegram alerts for Critical threat level without sound (disable_notification)" default:"false"`
+}
+
+// ThreatReremind re-sends a fresh alert when a Critical-threat review
+// stays unacknowledged. Deliberately narrow (the safe subset): Critical
+// only, off by default, at most MaxReminders repeats (hard cap 3) spaced
+// IntervalMinutes apart (floor 5). Acknowledging the review, muting its
+// camera (or everything), or turning this off stops the chain at once;
+// every repeat still passes the normal send funnel (switches, mutes,
+// quiet hours, routing, hourly cap) and lands in the ledger as
+// kind=reremind. Pointer fields: nil reads as the documented default.
+type ThreatReremind struct {
+	Enabled         *bool `koanf:"enabled" yaml:"enabled,omitempty" json:"enabled,omitempty" doc:"Re-remind about unacknowledged Critical-threat reviews until acknowledged or muted" default:"false"`
+	IntervalMinutes *int  `koanf:"interval_minutes" yaml:"interval_minutes,omitempty" json:"interval_minutes,omitempty" doc:"Minutes between re-reminders (5-60)" minimum:"5" maximum:"60" default:"10"`
+	MaxReminders    *int  `koanf:"max_reminders" yaml:"max_reminders,omitempty" json:"max_reminders,omitempty" doc:"Maximum re-reminders per review (1-3)" minimum:"1" maximum:"3" default:"2"`
+}
+
+// EnabledOrDefault reports whether re-reminders are on (default off).
+func (t ThreatReremind) EnabledOrDefault() bool { return DerefBool(t.Enabled, false) }
+
+// IntervalOrDefault returns the repeat spacing, clamped to 5-60 minutes.
+func (t ThreatReremind) IntervalOrDefault() int {
+	v := DerefInt(t.IntervalMinutes, 10)
+	if v < 5 {
+		return 5
+	}
+	if v > 60 {
+		return 60
+	}
+	return v
+}
+
+// MaxOrDefault returns the per-review repeat cap, clamped to 1-3.
+func (t ThreatReremind) MaxOrDefault() int {
+	v := DerefInt(t.MaxReminders, 2)
+	if v < 1 {
+		return 1
+	}
+	if v > 3 {
+		return 3
+	}
+	return v
 }
 
 type GenAIConfig struct {

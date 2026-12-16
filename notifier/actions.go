@@ -510,6 +510,8 @@ func ApplyAction(a Action, via string) (ActionResult, error) {
 		res.State = "acked"
 		res.Already = already
 		if !already {
+			// Ack also stops any Critical re-reminder chain.
+			cancelReremind(a.ReviewID)
 			// Ack wins over a pending hold: cancel it and record the
 			// suppression instead of letting it release later.
 			if h := claimHeld(a.ReviewID); h != nil {
@@ -538,11 +540,14 @@ func ApplyAction(a Action, via string) (ActionResult, error) {
 		if err := MuteCameraUntil(a.Camera, until); err != nil {
 			return ActionResult{}, err
 		}
+		// Silencing a camera also stops its re-reminder chains.
+		cancelReremindsForCamera(a.Camera)
 		res.MutedUntil = &until
 		res.State = "muted_camera"
 	case ActionSilenceAll:
 		until := now.Add(time.Hour)
 		MuteGlobalUntil(until)
+		cancelReremindsForCamera("")
 		res.MutedUntil = &until
 		res.State = "muted_global"
 	case ActionRestore:

@@ -3322,7 +3322,10 @@ function applyStaticI18n(){
   // JS-owned containers keep their rendered content: their text is written
   // by render functions (which use t()) — resetting textContent here would
   // wipe the rendered config form / lists on every language switch.
-  const JS_OWNED = {configBox:1, dashStats:1, dashNeedsBody:1, dashFirstReal:1, dashQuickBody:1, dashHistoryBox:1, historyBox:1, feedbackBox:1, askResult:1, tplBox:1, muteList:1, ctrlMuteList:1, verChip:1, statusUpdated:1, healthBox:1};
+  /* R14 W2 threat reremind i18n additions (zh/en parity) */
+Object.assign(I18N.zh, {"rr.title": "高威胁未确认再提醒", "rr.desc": "GenAI 判定为「严重」的告警发出后，如果没人确认，会每隔几分钟再提醒一次，直到有人确认、静默，或提醒满次数。默认关闭；只对「严重」生效，「可疑」不会再提醒。", "rr.enabled": "开启再提醒", "rr.interval": "间隔（分钟）", "rr.max": "最多再提醒（次）", "rr.note": "上限保护：每条最多 3 次、间隔至少 5 分钟、全系统每小时最多 6 次再提醒。确认（通知按钮或历史记录里的「确认处理」）、静默相机/全部、或关掉这个开关，都会立刻停止。安静时段、通知开关和每小时上限对再提醒同样生效，被拦下就停止、不补发。注意：GenAI 的威胁等级是模型判断，可能误判；开启前请想好半夜误报连响的代价。没有确认按钮的渠道（Bark、Webhook、邮件等）请到历史记录里确认，或用静默停止。", "hist.detail.threatReremind": "高威胁再提醒 {n}/{max}", "hist.ackBtn": "确认处理（停止再提醒）", "hist.ackDone": "已确认，后续升级与再提醒已停止", "hist.ackFailed": "确认失败：", "hist.gate.reremind": "再提醒", "hist.kind.reremind": "高威胁再提醒", "hist.reason.reremind_disabled": "再提醒已关闭，停止提醒", "hist.reason.reremind_rate_cap": "再提醒已达全局每小时上限，停止提醒"});
+Object.assign(I18N.en, {"rr.title": "Re-remind if Critical is unacknowledged", "rr.desc": "After a GenAI Critical alert is sent, if nobody acknowledges it, it is re-sent every few minutes until someone acknowledges, mutes, or the repeat limit is reached. Off by default; Critical only — Suspicious never re-reminds.", "rr.enabled": "Enable re-reminders", "rr.interval": "Interval (minutes)", "rr.max": "Max re-reminders", "rr.note": "Hard limits: at most 3 repeats per alert, at least 5 minutes apart, at most 6 re-reminders per hour across the whole system. Acknowledging (notification button or “Acknowledge” in history), muting the camera or everything, or turning this off stops it immediately. Quiet hours, notification switches and the hourly cap apply to repeats too; a blocked repeat stops the chain and is not retried. Note: the GenAI threat level is a model judgement and can be wrong — weigh the cost of a false Critical repeating at night before enabling. Channels without acknowledge buttons (Bark, webhook, email…) can acknowledge from the history page, or stop repeats with mute.", "hist.detail.threatReremind": "Critical re-reminder {n}/{max}", "hist.ackBtn": "Acknowledge (stop re-reminders)", "hist.ackDone": "Acknowledged — escalation and re-reminders stopped", "hist.ackFailed": "Acknowledge failed: ", "hist.gate.reremind": "Re-reminder", "hist.kind.reremind": "Critical re-reminder", "hist.reason.reremind_disabled": "Re-reminders turned off; chain stopped", "hist.reason.reremind_rate_cap": "Re-reminder hourly ceiling reached; chain stopped"});
+const JS_OWNED = {configBox:1, dashStats:1, dashNeedsBody:1, dashFirstReal:1, dashQuickBody:1, dashHistoryBox:1, historyBox:1, feedbackBox:1, askResult:1, tplBox:1, muteList:1, ctrlMuteList:1, verChip:1, statusUpdated:1, healthBox:1};
   document.querySelectorAll('[data-i18n]').forEach(el=>{ if(el.id && JS_OWNED[el.id]) return; el.textContent = t(el.dataset.i18n); });
   document.querySelectorAll('[data-i18n-title]').forEach(el=>{ el.setAttribute('title', t(el.dataset.i18nTitle)); });
   document.querySelectorAll('[data-i18n-aria]').forEach(el=>{ el.setAttribute('aria-label', t(el.dataset.i18nAria)); });
@@ -3586,6 +3589,9 @@ const FIELD_HELP_PATH = {
   'alerts.general.nosnap':'有些事件 Frigate 没抓到图：选“照常发”还是“跳过不发”。',
   'alerts.general.audio_only':'比如只听到声音、没看到东西的事件：照常发还是跳过。',
   'alerts.general.max_notifications_per_hour':'怕半夜被刷屏就设个上限；到了上限，多余的提醒会被拦下并在账本里记一条。',
+'alerts.general.threat_reremind.enabled':'只对 GenAI 判定「严重」且没人确认的告警再提醒；确认或静默立刻停。默认关。',
+'alerts.general.threat_reremind.interval_minutes':'两次再提醒之间至少等多久（5-60 分钟）。',
+'alerts.general.threat_reremind.max_reminders':'同一条告警最多再提醒几次（1-3 次），满了就停。',
   'alerts.routing.semantic_triggers.enabled':'勾上后消费 Frigate 的语义触发器（frigate/triggers 主题）。触发器只通过写了它名字的路由规则发送，没有规则命中就不发，不会和 review 告警重复。',
   'alerts.routing.no_match':'有规则但一条都没命中时怎么办：全部渠道与旧版一致；不发送是严格路由。语义触发器不受这个设置影响，没规则命中永远不发。',
   'alerts.general.ledger_retention':'投递账本保留多少条（100–20000），被拦下的记录也算在内，默认 2000。调小会立刻删掉更旧的记录；定时总结用单独的计数，不受这个影响。旧的 history_retention 若已设置会作为它的初始值。',
@@ -3746,6 +3752,9 @@ const FIELD_HELP_PATH_EN = {
  "alerts.general.nosnap": "Some events have no snapshot from Frigate: send them anyway, or skip them.",
  "alerts.general.audio_only": "Events where only a sound was heard and nothing was seen: send, or skip.",
  "alerts.general.max_notifications_per_hour": "Set a cap if you fear being flooded at night; past the cap, extra alerts are held back and noted in history.",
+"alerts.general.threat_reremind.enabled": "Only re-reminds GenAI Critical alerts nobody acknowledged; acknowledge or mute stops it at once. Off by default.",
+"alerts.general.threat_reremind.interval_minutes": "Minimum wait between repeats (5-60 minutes).",
+"alerts.general.threat_reremind.max_reminders": "Maximum repeats for one alert (1-3), then it stops.",
  "alerts.routing.semantic_triggers.enabled": "Consume Frigate semantic triggers (the frigate/triggers topic). A trigger only sends through a routing rule naming it; with no claiming rule nothing is sent, so it never duplicates the review alert.",
  "alerts.routing.no_match": "When rules exist but none matches: all channels keeps the previous behaviour; send nowhere is strict routing. Semantic triggers ignore this setting and never send without a claiming rule.",
  "alerts.general.ledger_retention": "How many delivery-ledger entries to keep (100–20000), suppressions included; default 2000. Lowering it deletes older entries immediately; the statistics digest uses its own counters and is unaffected. A legacy history_retention, if set, becomes its initial value.",
@@ -5845,6 +5854,7 @@ function histDetailText(h){
     case 'genai_timeout': return join([prov, t('hist.detail.genaiTimeout')]);
     case 'genai_dropped': return join([prov, t('hist.detail.genaiDropped')]);
     case 'genai_escalation': return join([prov, t('hist.detail.genaiEscalation')]);
+    case 'threat_reremind': return join([prov, t('hist.detail.threatReremind').replace('{n}', a.n||'').replace('{max}', a.max||'')]);
     case 'genai_update': return join([prov, t('hist.detail.genaiUpdate')]);
     case 'test': return join([prov, t('hist.detail.test')]);
     case 'ack_cancelled': return t('hist.detail.ackCancelled');
@@ -8346,6 +8356,7 @@ function historyGroupsHtml(picked, src, prevDay){
           + '<div class="hist-side"><span class="pill '+histPillCls(rowCls)+'">'+decisionLabel+'</span>'
           + '<span class="hist-time" title="'+esc(h.time||'')+'">'+esc(fmtTime(h.time, '').slice(0,5))+'</span>'
           + t('hist.moreMenu')
+          + ((h.review_id && !h.acked && h.genai_threat==='Critical') ? '<button type="button" class="btn btn-sm" onclick="closeHistMenus();ackHistory(\''+src+'\','+i+')">'+esc(t('hist.ackBtn'))+'</button>' : '')
           + '<button type="button" class="btn btn-sm" onclick="closeHistMenus();openHistMuteDialog(\''+src+'\','+i+t('hist.muteCameraBtn')
           + '<button type="button" class="btn btn-sm" onclick="closeHistMenus();retestHistory(this,\''+src+'\','+i+t('hist.retestBtn')
           + '<button type="button" class="btn btn-sm" onclick="closeHistMenus();copyHistoryText(\''+src+'\','+i+t('hist.copyBtn')
@@ -8476,6 +8487,15 @@ function focusLedgerEntry(){
   setTimeout(()=>row.classList.remove('sub-flash'), 1600);
 }
 
+async function ackHistory(src, idx){
+  const h = (src==='page' ? histEntries : lastHistory)[idx];
+  if(!h || !h.review_id) return;
+  try{
+    await api('/api/v1/actions/ack', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({review_id:h.review_id, camera:h.camera||''})});
+    toast(t('hist.ackDone'));
+    if(src==='page') loadHistoryPage(true); else loadHistory();
+  }catch(e){ toast(t('hist.ackFailed') + (e && e.message ? e.message : e), {kind:'err'}); }
+}
 async function retestHistory(btn, src, idx){ return withBusy('retest', null, ()=>retestHistoryInner(btn, src, idx)); }
 async function retestHistoryInner(btn, src, idx){
   const h = (src==='page' ? histEntries : lastHistory)[idx];
@@ -9027,9 +9047,17 @@ function renderConfig(){
     + fieldHtml('alerts.general.genai.wait_timeout_seconds',t('cfg.genaiWaitTimeout'), gn.wait_timeout_seconds, 'number')
     + t('cfg.genaiNote')
     + '<div id="sub-genai-schedules">' + scheduleHtml(gn) + '</div>', 'alerts.general.genai', t('cfg.genaiIntro')) + '</div>';
+  const rr = gen.threat_reremind || {};
+  const rrVal = (k, d)=> (rr[k]===undefined || rr[k]===null) ? d : rr[k];
   html += '<div class="cfg-section" data-cfgsec="threat">' + sectionHtml(t('cfg.threatTitle'),
     t('cfg.threatTableHead') + tpRows + '</table></div>'
-    + t('cfg.threatNote') + threatPreviewHtml(al), 'alerts.general.threat_priority', t('cfg.threatIntro')) + '</div>';
+    + t('cfg.threatNote')
+    + '<h3 id="threat-reremind-card" style="margin:18px 0 4px">'+esc(t('rr.title'))+'</h3><p class="muted" id="rrDesc" style="margin:0 0 10px">'+esc(t('rr.desc'))+'</p><div class="grid">'
+    + fieldHtml('alerts.general.threat_reremind.enabled',t('rr.enabled'), !!rrVal('enabled', false))
+    + fieldHtml('alerts.general.threat_reremind.interval_minutes',t('rr.interval'), rrVal('interval_minutes', 10), 'number')
+    + fieldHtml('alerts.general.threat_reremind.max_reminders',t('rr.max'), rrVal('max_reminders', 2), 'number')
+    + '</div><p class="muted" id="rrNote" style="margin:0 0 10px">'+esc(t('rr.note'))+'</p>'
+    + threatPreviewHtml(al), 'alerts.general.threat_priority', t('cfg.threatIntro')) + '</div>';
   html += '<div class="cfg-section" data-cfgsec="providers">' + presetHtml
     + '<div class="cap-anchor-row"><button type="button" class="btn small" onclick="scrollToCapMatrix()">' + esc(t('cap.anchorChip')) + ' ↓</button></div>'
     + sectionHtml(t('cfg.providersTitle'), providerHtml(al), 'alerts', t('cfg.providersIntro')) + capMatrixHtml() + '</div>';
@@ -10123,6 +10151,10 @@ function collectConfig(){
   }
   // Same for the outbound proxy block: if the loaded config had no
   // proxy object and the form still shows it empty, keep it absent.
+  if(next.alerts && next.alerts.general && next.alerts.general.threat_reremind){
+    const origRr = cfgOrig.alerts && cfgOrig.alerts.general && cfgOrig.alerts.general.threat_reremind;
+    if(!origRr && looseEqual(next.alerts.general.threat_reremind, {enabled:false, interval_minutes:10, max_reminders:2})) delete next.alerts.general.threat_reremind;
+  }
   if(next.alerts && next.alerts.general && next.alerts.general.proxy){
     const origProxy = cfgOrig.alerts && cfgOrig.alerts.general && cfgOrig.alerts.general.proxy;
     const p = next.alerts.general.proxy;

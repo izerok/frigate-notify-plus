@@ -32,6 +32,7 @@ const (
 	KindTest         = "test"
 	KindAction       = "action"
 	KindSignal       = "signal"
+	KindReremind     = "reremind"
 	KindSilenceRecap = "silence_recap"
 )
 
