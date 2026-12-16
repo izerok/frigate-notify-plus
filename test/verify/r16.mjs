@@ -71,7 +71,8 @@ try {
         };
         const status = await (await fetch('/api/v1/status')).json();
         const notifs = (status.status || status).notifications || {};
-        const first = Object.values(notifs).flat()[0] || {};
+        const first = Object.values(notifs).filter(Array.isArray).flat()
+          .find(x => x && typeof x === 'object') || {};
         return {
           retryUnknown: await post('/api/v1/delivery_queue/retry', 'no-such-entry'),
           cancelUnknown: await post('/api/v1/delivery_queue/cancel', 'no-such-entry'),
