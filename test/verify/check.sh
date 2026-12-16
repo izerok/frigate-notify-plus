@@ -406,8 +406,10 @@ n=$(wc -l < /tmp/webhook-posts.jsonl)
 curl -fsS $API/api/v1/status | python3 -c "
 import json,sys
 w = json.load(sys.stdin)['status']['notifications']['webhook'][0]
-assert '127.0.0.1:9' in w['last_error'], w
-print('dead-proxy ok: failure recorded, last_error names the proxy:', w['last_error'][:120])
+# r15: last_error is a redacted category code, never the target/proxy address.
+assert w['last_error'] in ('network', 'timeout'), w
+assert '127.0.0.1:9' not in w['last_error'], w
+print('dead-proxy ok: failure recorded, last_error is a category code:', w['last_error'][:120])
 "
 # Restore the pre-proxy config for the steps that follow.
 python3 - <<'EOF'
