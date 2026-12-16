@@ -3401,6 +3401,7 @@ function setLang(l){
   if(themeMenu) themeMenu.removeAttribute('open');
   try{ localStorage.setItem('frigate-notify-lang', LANG); }catch(_){}
   applyStaticI18n();
+  if(typeof renderServerClocks === 'function') renderServerClocks();
   syncLangUI();
   syncThemeUI();
   renderMainNav();
