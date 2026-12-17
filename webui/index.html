@@ -13349,6 +13349,15 @@ async function importYamlFile(input){
 let topoData = null; // {status, mutes, history, summary, at, stale}
 let topoLoading = false;
 function topoEsc(s){ return esc(String(s == null ? '' : s)); }
+function topoLabel(raw){
+  // Ledger summary entries carry backend Chinese labels; map the
+  // known legacy ones in English like the ledger title renderer.
+  if(LANG === 'en'){
+    const legacy = {'活动摘要':'Activity summary','通知统计':'Notification statistics'};
+    if(legacy[raw]) return legacy[raw];
+  }
+  return raw || '';
+}
 function topoStateRank(s){ return s === 'bad' ? 3 : s === 'warn' ? 2 : s === 'off' ? 1 : 0; }
 function topoWorst(list){
   let w = 'ok';
@@ -13453,7 +13462,7 @@ function renderTopology(){
 
   // --- capture: cameras (meta union sentinel union history/mutes) ---
   const camNames = [];
-  const addCam = n=>{ if(n && camNames.indexOf(n) < 0) camNames.push(n); };
+  const addCam = n=>{ if(n && n !== '全部相机' && camNames.indexOf(n) < 0) camNames.push(n); };
   try{ metaList('cameras').forEach(addCam); }catch(_){}
   (Array.isArray(st.sentinel) ? st.sentinel : []).forEach(s=>{
     if(s && (s.key || '').indexOf('camera:') === 0) addCam(s.key.slice(7));
@@ -13484,7 +13493,7 @@ function renderTopology(){
     }else if(frigateApi && frigateApi !== 'ok'){
       state = 'warn'; sub = t('topo.camUnknown');
     }else if(last){
-      const label = (last.labels && last.labels[0]) || last.genai_title || '';
+      const label = topoLabel((last.labels && last.labels[0]) || last.genai_title || '');
       sub = t('topo.camLast').replace('{label}', label).replace('{ago}', topoAgo(last.time) || '—');
     }else sub = t('topo.camNoEvent');
     camStates.push(state);
@@ -13673,7 +13682,7 @@ function renderTopology(){
       : dec === 'failed' ? t('topo.evFailed')
       : dec === 'partial' ? t('topo.evPartial') : t('topo.evHeld');
     return '<div class="topo-ev"><time>' + topoEsc(fmtClock(h.time, 0)) + '</time>'
-      + '<span class="topo-ev-main">' + topoEsc((h.camera || '') + (h.labels && h.labels[0] ? ' · ' + h.labels[0] : '')) + '</span>'
+      + '<span class="topo-ev-main">' + topoEsc(cameraLabel(h.camera || '') + (h.labels && h.labels[0] ? ' · ' + topoLabel(h.labels[0]) : '')) + '</span>'
       + '<em class="' + cls + '">' + topoEsc(label) + '</em></div>';
   }).join('') || '<div class="topo-note">' + topoEsc(t('topo.noEvents')) + '</div>';
   const sum = topoData.summary || {};
