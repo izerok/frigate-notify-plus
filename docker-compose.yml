@@ -1,6 +1,6 @@
 services:
   frigate-notify-plus:
-    image: ghcr.io/izerok/frigate-notify-plus:v0.26.0
+    image: ghcr.io/izerok/frigate-notify-plus:v0.26.1
     container_name: frigate-notify-plus
     network_mode: host
     environment:

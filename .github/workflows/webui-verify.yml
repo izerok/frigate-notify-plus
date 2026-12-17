@@ -185,8 +185,12 @@ jobs:
           curl -fsS -X PUT -H 'Content-Type: application/json' --data @/tmp/setup-config-put.json http://127.0.0.1:8000/api/v1/config | grep -q '"status":"ok"'
           sleep 5
           test -f "$RUNNER_TEMP/fn-data-empty/config.yml" || { echo "FAIL: setup save did not land in data dir"; ls -R "$RUNNER_TEMP/fn-data-empty"; exit 1; }
-          grep -q "Setup Mode Config" "$RUNNER_TEMP/fn-data-empty/config.yml" || { echo "FAIL: saved config has wrong title"; exit 1; }
-          test -s "$RUNNER_TEMP/fn-data-empty/logs/frigate-notify.log" || { echo "FAIL: no log file in setup data dir"; exit 1; }
+          # config.yml is 0600 (secrets) and owned by the container user,
+          # so the runner needs sudo to read it back.
+          sudo grep -q "Setup Mode Config" "$RUNNER_TEMP/fn-data-empty/config.yml" || { echo "FAIL: saved config has wrong title"; exit 1; }
+          mode=$(sudo stat -c %a "$RUNNER_TEMP/fn-data-empty/config.yml")
+          test "$mode" = "600" || { echo "FAIL: config.yml mode $mode, want 600"; exit 1; }
+          sudo test -s "$RUNNER_TEMP/fn-data-empty/logs/frigate-notify.log" || { echo "FAIL: no log file in setup data dir"; exit 1; }
           echo "setup save ok: config.yml + logs in data dir"
 
       - name: Dump logs on failure
