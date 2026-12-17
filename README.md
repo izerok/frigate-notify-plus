@@ -62,7 +62,7 @@ English | [简体中文](README.zh-CN.md)
 
 ## Install
 
-You need Frigate 0.18.x reachable on your LAN and Docker. GenAI features need a [GenAI provider](https://docs.frigate.video/configuration/genai/) with the `descriptions` role in Frigate. GHCR and Docker Hub carry the same build (amd64 + arm64):
+You need Frigate 0.18.x reachable on your LAN and Docker. GenAI features need a [GenAI provider](https://docs.frigate.video/configuration/genai/genai_config/) with the `descriptions` role in Frigate. GHCR and Docker Hub carry the same build (amd64 + arm64):
 
 ```bash
 docker run -d --name frigate-notify-plus --network host \
