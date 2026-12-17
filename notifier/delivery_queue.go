@@ -346,8 +346,11 @@ func deliveryDedupID(qctx queueContext, sender alertSender, event models.Event) 
 }
 
 // enqueueDelivery adds one failed delivery to the queue. It returns
-// the next attempt time and whether the entry is queued (false when
-// an identical entry is already pending — the original stands).
+// the next attempt time and whether the entry is queued. False means
+// not queued: either an identical entry is already pending (the
+// original stands, returned time is its next attempt) or the queue
+// is full with every entry in flight (the incoming entry is dropped
+// with a queue_full ledger note).
 func enqueueDelivery(qctx queueContext, sender alertSender, event models.Event, failed Delivery) (time.Time, bool) {
 	now := deliveryNowFn()
 	cfg := deliveryRetryConfig()
@@ -396,7 +399,20 @@ func enqueueDelivery(qctx queueContext, sender alertSender, event models.Event, 
 			}
 		}
 		if idx < 0 {
-			break
+			// Every queued entry is mid-redelivery: evicting one would
+			// lose its outcome, and appending anyway would break the
+			// size cap. Drop the incoming entry instead, with the same
+			// ledger note an evicted entry gets.
+			deliveryQueueMu.Unlock()
+			for _, e := range evicted {
+				recordRedeliveryOutcome(e, "dropped", "queue_full", nil)
+			}
+			recordRedeliveryOutcome(entry, "dropped", "queue_full", nil)
+			log.Warn().
+				Str("provider", sender.name).Int("provider_id", sender.index).
+				Str("event_id", event.ID).
+				Msg("Redelivery queue full with all entries in flight, dropping incoming")
+			return time.Time{}, false
 		}
 		evicted = append(evicted, deliveryQueue[idx])
 		deliveryQueue = append(deliveryQueue[:idx], deliveryQueue[idx+1:]...)
