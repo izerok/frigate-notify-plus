@@ -57,6 +57,33 @@ func isSecretKey(key string) bool {
 	return false
 }
 
+// isPathSecretValue reports whether a scalar is a credential because
+// of where it sits, not what its key is called.
+func isPathSecretValue(path, key string) bool {
+	switch {
+	case key == "url" && (path == "monitor" || strings.HasSuffix(path, ".monitor")):
+		return true
+	case key == "server" && strings.Contains(path, ".webhook."):
+		return true
+	}
+	return false
+}
+
+// maskURLPath keeps scheme and host (the diagnostic value) and drops
+// userinfo, path and query (where webhook secrets ride).
+func maskURLPath(v string) string {
+	v = stripURLUserinfo(v)
+	i := strings.Index(v, "://")
+	if i < 0 {
+		return redactedPlaceholder
+	}
+	rest := v[i+3:]
+	if slash := strings.IndexAny(rest, "/?#"); slash >= 0 {
+		return v[:i+3] + rest[:slash] + "/" + redactedPlaceholder
+	}
+	return v
+}
+
 // stripURLUserinfo removes user:password@ from a URL-shaped scalar.
 // Non-URL values and URLs without userinfo pass through unchanged.
 func stripURLUserinfo(v string) string {
@@ -100,6 +127,22 @@ func redactNode(node *yaml.Node, path string, mutate bool, fields *[]string) {
 			switch {
 			case key == "headers" || key == "params":
 				redactHeaderList(val, child, mutate, fields)
+			case isPathSecretValue(path, key) && val.Kind == yaml.ScalarNode:
+				// Credential-by-path values the key name alone does
+				// not flag: the external-heartbeat ping URL (the
+				// UUID in its path is the credential) and a webhook
+				// profile's server URL (secret commonly rides in
+				// the path/query; scheme+host stay for diagnosis).
+				if nodeHasValue(val) {
+					*fields = append(*fields, child)
+					if mutate {
+						if key == "server" {
+							val.Value = maskURLPath(val.Value)
+						} else {
+							replaceWithPlaceholder(val)
+						}
+					}
+				}
 			case isSecretKey(key) && (val.Kind == yaml.ScalarNode || key == "urls" || key == "recipients"):
 				// Scalar credentials (and the two list-valued ones,
 				// Apprise urls / Signal recipients). A list under a

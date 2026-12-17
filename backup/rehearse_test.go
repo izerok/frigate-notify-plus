@@ -232,3 +232,34 @@ func TestRedactExportBlocksRestore(t *testing.T) {
 		t.Error("double redaction accepted")
 	}
 }
+
+// Credential-by-path values: the heartbeat ping URL and a webhook
+// server URL whose secret rides in the path must not survive a
+// redacted export (or the diagnostic bundle's config section, which
+// reuses this redactor), while scheme+host stay for diagnosis.
+func TestRedactConfigYAMLPathSecrets(t *testing.T) {
+	raw := []byte("monitor:\n  enabled: true\n  url: https://hc-ping.com/PINGUUIDSECRET\n" +
+		"alerts:\n  webhook:\n    - enabled: true\n      server: https://example.com/hook/WEBHOOKPATHSECRET?key=QUERYSECRET\n" +
+		"  bark:\n    - enabled: true\n      server: https://api.day.app\n      device_key: BARKSECRET\n")
+	out, fields, err := RedactConfigYAML(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, secret := range []string{"PINGUUIDSECRET", "WEBHOOKPATHSECRET", "QUERYSECRET", "BARKSECRET"} {
+		if strings.Contains(string(out), secret) {
+			t.Errorf("redacted config still contains %s:\n%s", secret, out)
+		}
+	}
+	if !strings.Contains(string(out), "https://example.com/REDACTED") {
+		t.Errorf("webhook host lost:\n%s", out)
+	}
+	if !strings.Contains(string(out), "https://api.day.app") {
+		t.Errorf("non-secret bark server lost:\n%s", out)
+	}
+	joined := strings.Join(fields, ",")
+	for _, want := range []string{"monitor.url", "alerts.webhook.0.server", "alerts.bark.0.device_key"} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("fields %v missing %s", fields, want)
+		}
+	}
+}

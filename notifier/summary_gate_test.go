@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/izerok/frigate-notify-plus/config"
+	"github.com/izerok/frigate-notify-plus/controls"
 )
 
 // setGlobalMuteForTest sets the all-camera timed mute directly (no
@@ -163,6 +164,66 @@ func TestSummaryGateCameraMuteScope(t *testing.T) {
 	})
 	if e.ReasonCode != ReasonMutedCamera {
 		t.Errorf("incident entry reason = %q, want muted_camera", e.ReasonCode)
+	}
+}
+
+// The global switch is the first summary-gate layer: turning every
+// notification off after the first ring holds back incident, visit
+// and backfill-overflow summaries exactly like a timed mute, and the
+// ledger names the switch (global_switch_off), not a mute.
+func TestSummaryGateGlobalSwitchOffHoldsSummaries(t *testing.T) {
+	posts := gateSetup(t)
+	setupMuteDir(t)
+	if _, err := controls.SetSwitch("global", false, controls.SourceAPI); err != nil {
+		t.Fatal(err)
+	}
+
+	dispatchIncidentSummary(incidentFixture())
+	dispatchVisitSummary(visitFixture())
+	SendBackfillOverflowSummary(3, []string{"garage"})
+
+	if len(posts) != 0 {
+		t.Fatalf("summaries rang with the global switch off: %d posts", len(posts))
+	}
+	if len(History()) != 3 {
+		t.Fatalf("ledger entries = %d, want 3 held summaries", len(History()))
+	}
+	for _, e := range History() {
+		if e.Decision != DecisionSuppressed || e.ReasonCode != ReasonGlobalSwitchOff ||
+			e.DetailArgs["drop_reason"] != ReasonGlobalSwitchOff {
+			t.Errorf("entry = %+v args=%v, want suppressed global_switch_off", e, e.DetailArgs)
+		}
+	}
+}
+
+// A recap held by the global switch keeps its bucket (the count is
+// not eaten) and rings once the switch comes back on.
+func TestRecapHeldByGlobalSwitchOffKeepsBucket(t *testing.T) {
+	hits := recapSetup(t, true)
+	setupMuteDir(t)
+	prependHistory(mutedEntry("rev-g1", "front_door", ReasonMutedGlobal, ""))
+	prependHistory(mutedEntry("rev-g2", "garage", ReasonMutedGlobal, ""))
+	if _, err := controls.SetSwitch("global", false, controls.SourceAPI); err != nil {
+		t.Fatal(err)
+	}
+
+	flushRecapScope("global")
+	if hits.Load() != 0 {
+		t.Fatalf("recap rang with the global switch off: %d hits", hits.Load())
+	}
+	recapMu.Lock()
+	b := recapBuckets["global"]
+	recapMu.Unlock()
+	if b == nil || b.Count != 2 || b.BlockedReason != ReasonGlobalSwitchOff {
+		t.Fatalf("bucket = %+v, want count 2 held by global_switch_off", b)
+	}
+
+	if _, err := controls.SetSwitch("global", true, controls.SourceAPI); err != nil {
+		t.Fatal(err)
+	}
+	flushRecapScope("global")
+	if hits.Load() != 1 {
+		t.Fatalf("recap after switch back on hits = %d, want 1", hits.Load())
 	}
 }
 

@@ -100,16 +100,15 @@ func Load() []string {
 
 	log.Info().Msg("Config loaded")
 
-	log.Trace().
-		Interface("config", ConfigData).
-		Msg("Config loaded")
+	// Never log the config itself, even at trace: it carries every
+	// channel credential in plaintext, and trace logs are exactly
+	// what gets shared for support. The diagnostic bundle redacts,
+	// but the raw log file must not need it to.
 
 	// Send config file to validation before completing
 	validationErrors := ConfigData.Validate()
 
-	log.Trace().
-		Interface("config", ConfigData).
-		Msg("Config file loaded & validation completed")
+	log.Trace().Msg("Config file loaded & validation completed")
 
 	if len(validationErrors) > 0 {
 		fmt.Println()
