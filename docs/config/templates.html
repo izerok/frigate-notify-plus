@@ -294,7 +294,7 @@ still exists, copy its <code>/app/templates/*.template</code> files into your da
 </div>
 <h2 id="alert-templates">Alert Templates</h2>
 <p>Custom message templates can be defined by configuring the <code>template</code> section of any notification provider.</p>
-<p>By default, Frigate-Notify-Plus includes a few templates that it uses for building notification messages: <a href="https://github.com/izerok/frigate-notify-plus/blob/main/templates/html.template">HTML</a>, <a href="https://github.com/izerok/frigate-notify-plus/blob/main/templates/plaintext.template">Plaintext</a>, <a href="https://github.com/izerok/frigate-notify-plus/blob/main/templates/markdown.template">Markdown</a>, and <a href="https://github.com/izerok/frigate-notify-plus/blob/main/templates/json.template">JSON</a>. All of these are the same message contents, but formatted differently for different notification providers. As you define your own custom templates, it may be helpful to reference these.</p>
+<p>By default, Frigate-Notify-Plus includes a few templates that it uses for building notification messages: <a href="https://github.com/izerok/frigate-notify-plus/blob/main/templates/html.template">HTML</a>, <a href="https://github.com/izerok/frigate-notify-plus/blob/main/templates/plaintext.template">Plaintext</a>, <a href="https://github.com/izerok/frigate-notify-plus/blob/main/templates/markdown.template">Markdown</a>. All of these are the same message contents, but formatted differently for different notification providers. As you define your own custom templates, it may be helpful to reference these.</p>
 <div class="admonition note">
 <p class="admonition-title">Note</p>
 <p>Each notification provider has it's own supported/unsupported formats, so be sure to check before defining a custom template.</p>
@@ -472,7 +472,7 @@ still exists, copy its <code>/app/templates/*.template</code> files into your da
 </table>
 <div class="admonition note">
 <p class="admonition-title">Note</p>
-<p>GenAI variables are only populated when Frigate has <a href="https://docs.frigate.video/configuration/genai/">GenAI</a> configured and the event has GenAI metadata available. When no GenAI data is present, these variables will be empty strings. Use conditional template logic (e.g. <code>{{ if ge (len .Extra.GenAITitle) 1 }}...{{ end }}</code>) to handle this gracefully.</p>
+<p>GenAI variables are only populated when Frigate has <a href="https://docs.frigate.video/configuration/genai/genai_config/">GenAI</a> configured and the event has GenAI metadata available. When no GenAI data is present, these variables will be empty strings. Use conditional template logic (e.g. <code>{{ if ge (len .Extra.GenAITitle) 1 }}...{{ end }}</code>) to handle this gracefully.</p>
 </div>
 <div class="admonition note">
 <p class="admonition-title">Note</p>
