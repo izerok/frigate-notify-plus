@@ -2569,13 +2569,120 @@ details.menu-up>.menu-items,details.menu-up>.prof-menu-items,details.menu-up>.ro
   .field>label:has(>input[type=checkbox]){display:flex;align-items:center;gap:8px;min-height:44px}
   .field-help a,.hist-fix a{display:inline-flex;align-items:center;min-height:44px;padding:0 4px}
 }
+
+/* v0.27.0 topology (D refined horizontal chain): capture -> detect ->
+   decision -> delivery, per-node SVG links drawn after render. */
+.topo-pill{display:inline-flex;align-items:center;gap:7px;padding:5px 13px;border-radius:var(--r-pill);font-size:var(--t-sub);font-weight:600;border:1px solid var(--fn-border);color:var(--fn-text-muted);background:var(--fn-surface)}
+.topo-pill .dot{width:9px;height:9px;border-radius:50%;background:var(--fn-text-faint);flex:none}
+.topo-pill.ok{color:var(--fn-ok-text);border-color:var(--fn-ok);background:var(--fn-ok-soft)}
+.topo-pill.ok .dot{background:var(--fn-ok);box-shadow:0 0 0 4px var(--fn-ok-soft),0 0 10px var(--fn-ok)}
+.topo-pill.warn{color:var(--fn-warn);border-color:var(--fn-warn);background:var(--fn-warn-soft)}
+.topo-pill.warn .dot{background:var(--fn-warn);box-shadow:0 0 0 4px var(--fn-warn-soft)}
+.topo-pill.bad{color:var(--fn-danger);border-color:var(--fn-danger);background:var(--fn-danger-soft)}
+.topo-pill.bad .dot{background:var(--fn-danger);box-shadow:0 0 0 4px var(--fn-danger-soft),0 0 12px var(--fn-danger);animation:topo-pulse 1.4s infinite}
+@keyframes topo-pulse{50%{box-shadow:0 0 0 7px transparent,0 0 18px var(--fn-danger)}}
+.topo-banner{display:flex;gap:10px;align-items:flex-start;background:var(--fn-danger-soft);border:1px solid var(--fn-danger);color:var(--fn-text);border-radius:var(--r-card);padding:11px 16px;font-size:var(--t-body);margin-bottom:16px;line-height:1.55}
+.topo-banner .icon{color:var(--fn-danger);flex:none;margin-top:2px}
+.topo-flow{position:relative;display:grid;grid-template-columns:minmax(180px,1fr) 44px minmax(180px,1fr) 44px minmax(320px,1.4fr) 44px minmax(230px,1.05fr);align-items:start}
+.topo-links{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible;z-index:0}
+.topo-links path{fill:none;stroke-width:2.5;opacity:.9;stroke-dasharray:5 5;animation:topo-dash 1.2s linear infinite}
+.topo-links path.l-ok{stroke:var(--fn-info)}
+.topo-links path.l-warn{stroke:var(--fn-warn)}
+.topo-links path.l-bad{stroke:var(--fn-danger);stroke-width:2.6}
+@keyframes topo-dash{to{stroke-dashoffset:-10}}
+.topo-col{position:relative;z-index:1;min-width:0}
+.topo-gutter{position:relative;z-index:0}
+.topo-colh{font-size:var(--t-cap);letter-spacing:.13em;color:var(--fn-text-muted);text-transform:uppercase;margin-bottom:12px;display:flex;align-items:center;gap:8px;font-weight:600}
+.topo-colh:after{content:"";flex:1;height:1px;background:var(--fn-border)}
+.topo-stack{display:grid;gap:12px}
+.topo-node{display:flex;gap:12px;align-items:center;width:100%;text-align:left;font:inherit;color:var(--fn-text);background:var(--fn-surface);border:1px solid var(--fn-border);border-radius:var(--r-modal);padding:13px 15px;cursor:pointer;box-shadow:var(--fn-shadow);transition:border-color .18s,transform .18s,box-shadow .18s;min-height:64px}
+.topo-node:hover{border-color:var(--fn-info);transform:translateY(-1px);box-shadow:var(--fn-shadow-hover)}
+.topo-node:focus-visible,.topo-chip:focus-visible{outline:2px solid var(--fn-focus);outline-offset:2px}
+.topo-node.is-bad{border-color:var(--fn-danger)}
+.topo-node.is-warn{border-color:var(--fn-warn)}
+.topo-ic{width:38px;height:38px;border-radius:var(--r-card);display:grid;place-items:center;flex:none;color:#fff}
+.topo-ic .icon{width:20px;height:20px}
+.topo-g-blue{background:linear-gradient(135deg,#2f81f7,#1f6feb)}
+.topo-g-purple{background:linear-gradient(135deg,#8957e5,#6e40c9)}
+.topo-g-teal{background:linear-gradient(135deg,#1abc9c,#0e8a6d)}
+.topo-g-orange{background:linear-gradient(135deg,#f0883e,#d2691e)}
+.topo-g-pink{background:linear-gradient(135deg,#db61a2,#b83a7e)}
+.topo-g-gray{background:linear-gradient(135deg,#6e7681,#484f58)}
+.topo-main{min-width:0;flex:1}
+.topo-main b{font-size:var(--t-row);display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.topo-main span{font-size:var(--t-cap);color:var(--fn-text-muted);display:block;margin-top:3px;line-height:1.45;overflow-wrap:anywhere}
+.topo-dot{width:9px;height:9px;border-radius:50%;flex:none;margin-left:auto}
+.topo-dot.ok{background:var(--fn-ok);box-shadow:0 0 0 4px var(--fn-ok-soft),0 0 10px var(--fn-ok)}
+.topo-dot.warn{background:var(--fn-warn);box-shadow:0 0 0 4px var(--fn-warn-soft),0 0 10px var(--fn-warn)}
+.topo-dot.bad{background:var(--fn-danger);box-shadow:0 0 0 4px var(--fn-danger-soft),0 0 12px var(--fn-danger);animation:topo-pulse 1.4s infinite}
+.topo-dot.off{background:var(--fn-text-faint);box-shadow:0 0 0 4px var(--fn-surface-3)}
+.topo-rate{font-size:var(--t-cap);font-weight:600;padding:2px 8px;border-radius:var(--r-pill);background:var(--fn-ok-soft);color:var(--fn-ok-text);border:1px solid var(--fn-ok);flex:none;white-space:nowrap}
+.topo-rate.low{background:var(--fn-danger-soft);color:var(--fn-danger);border-color:var(--fn-danger)}
+.topo-rate.na{background:var(--fn-surface-2);color:var(--fn-text-muted);border-color:var(--fn-border)}
+.topo-judge{background:linear-gradient(160deg,var(--fn-info-soft),var(--fn-accent-soft-2));border:1px solid var(--fn-info);border-radius:var(--r-modal);padding:17px;box-shadow:var(--fn-shadow)}
+.topo-judge.is-bad{border-color:var(--fn-danger)}
+.topo-judge.is-warn{border-color:var(--fn-warn)}
+.topo-judge-head{display:flex;gap:11px;align-items:center;width:100%;text-align:left;font:inherit;color:var(--fn-text);background:none;border:0;padding:0;cursor:pointer;border-radius:var(--r-card)}
+.topo-judge-head b{font-size:var(--t-card)}
+.topo-judge-head span{color:var(--fn-text-muted);font-size:var(--t-sub);display:block;margin-top:2px}
+.topo-chips{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}
+.topo-chip{background:var(--fn-surface);border:1px solid var(--fn-border);border-radius:var(--r-card);padding:11px 13px;font:inherit;color:var(--fn-text);text-align:left;cursor:pointer;min-height:64px;transition:border-color .18s,transform .18s}
+.topo-chip:hover{border-color:var(--fn-info);transform:translateY(-1px)}
+.topo-chip b{display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:var(--t-body)}
+.topo-chip span{color:var(--fn-text-muted);font-size:var(--t-cap);display:block;margin-top:4px;line-height:1.45;overflow-wrap:anywhere}
+.topo-chip.is-warn{border-color:var(--fn-warn)}
+.topo-chip.is-bad{border-color:var(--fn-danger)}
+.topo-tag{font-size:var(--t-cap);font-weight:600;padding:1px 7px;border-radius:var(--r-pill);background:var(--fn-info-soft);color:var(--fn-info);flex:none;white-space:nowrap}
+.topo-tag.off{background:var(--fn-surface-3);color:var(--fn-text-muted)}
+.topo-tag.warn{background:var(--fn-warn-soft);color:var(--fn-warn)}
+.topo-tag.bad{background:var(--fn-danger-soft);color:var(--fn-danger)}
+.topo-bottom{display:grid;grid-template-columns:1.4fr 1fr 1fr;gap:14px;margin-top:18px}
+.topo-panel{background:var(--fn-surface);border:1px solid var(--fn-border);border-radius:var(--r-modal);padding:16px 18px;box-shadow:var(--fn-shadow);min-width:0}
+.topo-panel h4{font-size:var(--t-body);color:var(--fn-text-muted);letter-spacing:.08em;margin:0 0 12px;text-transform:uppercase}
+.topo-ev{display:flex;gap:10px;font-size:var(--t-body);padding:7px 0;border-bottom:1px dashed var(--fn-border);align-items:baseline}
+.topo-ev:last-child{border-bottom:0}
+.topo-ev time{color:var(--fn-text-muted);font-variant-numeric:tabular-nums;flex:none}
+.topo-ev .topo-ev-main{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.topo-ev em{margin-left:auto;font-style:normal;color:var(--fn-ok-text);font-size:var(--t-cap);flex:none;text-align:right}
+.topo-ev em.bad{color:var(--fn-danger)}
+.topo-ev em.warn{color:var(--fn-warn)}
+.topo-big{font-size:var(--t-stat);font-weight:600;line-height:1.15;color:var(--fn-text)}
+.topo-big small{font-size:var(--t-body);color:var(--fn-text-muted);font-weight:400}
+.topo-bars{display:flex;gap:4px;align-items:flex-end;height:44px;margin-top:14px}
+.topo-bars i{flex:1;min-height:3px;background:linear-gradient(180deg,var(--fn-info),var(--fn-info-soft));border-radius:var(--r-ctl) var(--r-ctl) 0 0}
+.topo-healthbar{height:8px;border-radius:var(--r-pill);background:var(--fn-surface-3);margin-top:20px;overflow:hidden}
+.topo-healthbar i{display:block;height:100%;background:linear-gradient(90deg,var(--fn-ok),var(--fn-ok-text));border-radius:var(--r-pill)}
+.topo-panel .topo-note{color:var(--fn-text-muted);font-size:var(--t-cap);margin-top:10px;line-height:1.5;overflow-wrap:anywhere}
+.topo-legend{display:flex;gap:20px;flex-wrap:wrap;color:var(--fn-text-muted);font-size:var(--t-sub);margin-top:18px;align-items:center}
+.topo-legend i{width:9px;height:9px;border-radius:50%;display:inline-block;margin-right:6px}
+.topo-legend .lg-ok{background:var(--fn-ok)}
+.topo-legend .lg-warn{background:var(--fn-warn)}
+.topo-legend .lg-bad{background:var(--fn-danger)}
+@media (max-width:1080px){
+  .topo-flow{grid-template-columns:1fr 1fr;gap:18px 22px}
+  .topo-gutter{display:none}
+  .topo-bottom{grid-template-columns:1fr 1fr}
+}
+@media (max-width:720px){
+  .topo-flow{grid-template-columns:1fr;gap:16px}
+  .topo-bottom{grid-template-columns:1fr}
+  .topo-chips{grid-template-columns:1fr 1fr}
+  .topo-node{min-height:56px;padding:12px 13px}
+}
+@media (prefers-reduced-motion:reduce){
+  .topo-links path,.topo-dot.bad,.topo-pill.bad .dot{animation:none}
+  .topo-node,.topo-chip{transition:none}
+  .topo-node:hover,.topo-chip:hover{transform:none}
+}
 </style>
+
 </head>
 <body>
 <a class="skip-link" href="#mainContent" data-i18n="shell.skip" onclick="return skipToMain(event)">跳到主要内容</a>
 <a class="skip-link skip-quick" href="#dashQuickBody" data-i18n="a11y.skipQuick" onclick="return skipToQuick(event)">跳到快捷控制</a>
 <svg class="svg-sprite" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg">
   <symbol id="i-activity" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2.5-7 5 14 2.5-7h4"/></symbol>
+  <symbol id="i-topo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="6" r="2.4"/><circle cx="5" cy="18" r="2.4"/><circle cx="19" cy="12" r="2.4"/><path d="M7.2 7.2 16.8 10.8M7.2 16.8l9.6-3.6"/></symbol>
   <symbol id="i-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
   <symbol id="i-file" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></symbol>
   <symbol id="i-sliders" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h9M18 6h2M4 12h3M12 12h8M4 18h7M16 18h4"/><circle cx="15.5" cy="6" r="2"/><circle cx="9.5" cy="12" r="2"/><circle cx="13.5" cy="18" r="2"/></symbol>
@@ -2695,6 +2802,7 @@ details.menu-up>.menu-items,details.menu-up>.prof-menu-items,details.menu-up>.ro
           </div>
           <div class="page-actions">
             <span class="updated" id="statusUpdated" data-i18n="status.updatedDash">更新于 —</span><span class="muted" data-i18n="dash.autoRefresh">每 30 秒自动更新</span>
+            <button type="button" class="btn" onclick="showPage('topology')"><svg class="icon" aria-hidden="true"><use href="#i-topo"></use></svg><span data-i18n="page.topology">拓扑</span></button>
             <button type="button" class="btn" onclick="loadStatus(false, this)"><svg class="icon" aria-hidden="true"><use href="#i-refresh"></use></svg><span data-i18n="common.refresh">刷新</span></button>
           </div>
         </div>
@@ -2741,6 +2849,21 @@ details.menu-up>.menu-items,details.menu-up>.prof-menu-items,details.menu-up>.ro
             <div id="dashMeta"></div></details>
           </div>
         </div>
+      </section>
+
+      <section class="page" id="page-topology">
+        <div class="page-head">
+          <div>
+            <h1 data-i18n="page.topology">拓扑</h1>
+            <p class="page-sub" data-i18n="topo.pageSub">相机 → Frigate → MQTT → 判定 → 投递 · 点任意节点去对应设置</p>
+          </div>
+          <div class="page-actions">
+            <span class="topo-pill" id="topoPill"><span class="dot" aria-hidden="true"></span>…</span>
+            <span class="updated" id="topoUpdated" data-i18n="status.updatedDash">更新于 —</span><span class="muted" data-i18n="topo.autoRefresh">每 30 秒自动更新</span>
+            <button type="button" class="btn" onclick="loadTopology(false)"><svg class="icon" aria-hidden="true"><use href="#i-refresh"></use></svg><span data-i18n="common.refresh">刷新</span></button>
+          </div>
+        </div>
+        <div id="topoBody" aria-busy="true"><span class="visually-hidden" data-i18n="common.loadingAria">正在加载</span><span class="skel" aria-hidden="true"><span class="skel-line w80"></span><span class="skel-line"></span><span class="skel-line w60"></span></span></div>
       </section>
 
       <section class="page" id="page-history">
@@ -3296,6 +3419,9 @@ Object.assign(I18N.en, {"cfg.modeReviewsShort":"reviews only","cfg.modeEventsSho
 /* R6 W1 trust & error recovery i18n additions (zh/en parity) */
 Object.assign(I18N.zh, {"err.nextRetryEdit": "下一步：检查连接后点「重试保存」；你的修改还留在这页，没有丢失。", "err.nextFixField": "下一步：按字段下的提示改好，再重新保存；你的修改还留在这页，没有丢失。", "err.dataKept": "你的修改还留在这页，没有丢失。", "err.dataUnchanged": "当前配置没有被改动。", "err.retrySave": "重试保存", "err.goFix": "去修改", "err.saveWriteFailed": "配置没能写入磁盘（磁盘满或只读？），这次保存没有生效", "err.nextSaveWrite": "下一步：检查数据目录的磁盘空间与写权限，再重试保存；你的修改还留在这页，没有丢失。", "err.hintConflict": "下一步：选择继续编辑这页的修改、仍然保存覆盖最新配置，或重新加载最新配置。", "err.provAuth": "对方拒绝了密钥（401/403）：密钥可能填错或已失效", "err.nextProvAuth": "下一步：核对该渠道的密钥（token），改好后再发送测试。", "err.provNotFound": "对方找不到目标（404）：群组或设备 ID 可能填错", "err.nextProvNotFound": "下一步：核对群组/设备 ID（如 chatid），改好后再发送测试。", "err.provRate": "对方限流了（429）：发送太频繁", "err.nextProvRate": "下一步：等一会儿再重试；若经常出现，加大冷却时间。", "err.provServer": "对方服务出错（5xx），不是你的配置问题", "err.nextProvServer": "下一步：稍后重试；持续失败时查看对方服务状态。", "err.nextProvNetwork": "下一步：检查该渠道的服务器地址、代理与网络，再发送测试。", "err.provUnknown": "发送失败（对方返回了未识别的错误）", "err.nextProvGeneric": "下一步：核对该渠道的地址与密钥后重试；原始错误可在账本中查看。", "dash.needChannelFailRecent": "{name} 最近一次投递失败（{time}，本次运行共失败 {n} 次）{err}", "dash.chanRecovered": "上次失败 {time}，其后已恢复正常（本次运行共失败 {n} 次）", "sys.loginNetwork": "连不上后端，无法登录——先确认服务在运行，再重试。", "sys.reloginKeptEdits": "你未保存的修改还在页面上，没有被刷新冲掉。", "val.range": "须在 {a} 到 {b} 之间", "val.nonNegative": "不能为负数", "val.required": "这一项不能为空", "val.unknownProvider": "未知渠道「{name}」，请选择已有渠道", "val.indexRange": "指向的渠道配置不存在（序号超出范围），请重新选择", "val.genaiRequired": "需要先开启 GenAI 才能启用这一项", "val.choice": "只能填 {opts}", "val.neverMatch": "下限高于上限，这条规则永远不会命中：请调低下限或调高上限", "val.invalid": "这一项填写有误，请检查后重试", "val.quietTime": "时间格式须为 00:00（时:分）", "val.noFrigateServer": "还没有填 Frigate 服务器地址", "val.publicUrl": "公网地址须以 http:// 或 https:// 开头", "val.frigateAuth": "Frigate 用户名和密码须同时填写", "val.mqttServer": "还没有填 MQTT 服务器地址", "val.mqttPassword": "填了 MQTT 用户名，还须填密码", "val.onePolling": "事件来源只能选一种：Frigate Web API 或 MQTT，不要同时开启", "val.mqttMode": "MQTT 模式只能填 events 或 reviews", "val.reviewsVersion": "reviews 模式需要 Frigate 0.14 或更高版本；请改用 events 模式或升级 Frigate", "val.invalidPort": "端口号无效", "val.cannotReach": "连不上 Frigate 服务器，请检查地址与网络", "val.topicPrefix": "主题前缀不能含 + / # 通配符、空格或首尾的 /", "val.proxyBypass": "不走代理的条目须是主机名、域名后缀、CIDR 或 localhost，不能带协议头或空格", "val.cooldownNegative": "冷却时间不能为负数", "val.hourlyCap": "每小时上限不能为负数（0 = 不限）"});
 Object.assign(I18N.en, {"err.nextRetryEdit": "Next: check the connection and tap \"Retry save\" — your edits are still on this page, nothing is lost.", "err.nextFixField": "Next: fix the fields marked below, then save again — your edits are still on this page, nothing is lost.", "err.dataKept": "Your edits are still on this page — nothing is lost.", "err.dataUnchanged": "The current config was not changed.", "err.retrySave": "Retry save", "err.goFix": "Fix it", "err.saveWriteFailed": "The config could not be written to disk (full or read-only?) — this save did not take effect", "err.nextSaveWrite": "Next: check free space and write permission on the data directory, then retry — your edits are still on this page, nothing is lost.", "err.hintConflict": "Next: keep editing this page, overwrite with this page's edits, or reload the latest config.", "err.provAuth": "The service rejected the key (401/403): it may be wrong or revoked", "err.nextProvAuth": "Next: re-check this channel's key (token), fix it, then send a test again.", "err.provNotFound": "The service could not find the target (404 / chat not found): the group or device ID may be wrong", "err.nextProvNotFound": "Next: check the group/device ID (e.g. chatid), fix it, then send a test again.", "err.provRate": "Rate limited by the service (429): sending too often", "err.nextProvRate": "Next: wait a bit and retry; if it keeps happening, raise the cooldown.", "err.provServer": "The other service returned an error (5xx) — not your config", "err.nextProvServer": "Next: retry later; if it persists, check that service's status.", "err.nextProvNetwork": "Next: check this channel's server address, proxy and network, then send a test again.", "err.provUnknown": "Send failed (unrecognised error from the service)", "err.nextProvGeneric": "Next: check this channel's address and key, then retry; the raw error is in the ledger.", "dash.needChannelFailRecent": "{name}: last delivery failed ({time}; {n} failures this run){err}", "dash.chanRecovered": "Last failure {time}; sending normally since ({n} failures this run)", "sys.loginNetwork": "Cannot reach the backend to log in — check the service is running, then retry.", "sys.reloginKeptEdits": "Your unsaved edits are still on the page — the refresh did not overwrite them.", "val.range": "Must be between {a} and {b}", "val.nonNegative": "Must not be negative", "val.required": "This must not be empty", "val.unknownProvider": "Unknown channel \"{name}\" — pick an existing channel", "val.indexRange": "The channel config it points to does not exist (index out of range) — pick again", "val.genaiRequired": "Turn GenAI on first to enable this", "val.choice": "Must be one of: {opts}", "val.neverMatch": "The lower bound is above the upper bound, so this rule can never match — lower the minimum or raise the maximum", "val.invalid": "This value is not valid — check it and try again", "val.quietTime": "Time must look like 00:00 (HH:MM)", "val.noFrigateServer": "No Frigate server address yet", "val.publicUrl": "Public URL must start with http:// or https://", "val.frigateAuth": "Frigate username and password must both be set", "val.mqttServer": "No MQTT server address yet", "val.mqttPassword": "MQTT username is set but the password is missing", "val.onePolling": "Pick one event source only: Frigate Web API or MQTT, not both", "val.mqttMode": "MQTT mode must be \"events\" or \"reviews\"", "val.reviewsVersion": "\"reviews\" mode needs Frigate 0.14+; use \"events\" mode or update Frigate", "val.invalidPort": "Invalid port number", "val.cannotReach": "Cannot reach the Frigate server — check the address and network", "val.topicPrefix": "Topic prefix must not contain + / # wildcards, spaces, or a leading/trailing /", "val.proxyBypass": "Bypass entries must be hostnames, domain suffixes, CIDRs or localhost, without a scheme or spaces", "val.cooldownNegative": "Cooldown must not be negative", "val.hourlyCap": "Hourly cap must not be negative (0 = unlimited)"});
+/* v0.27.0 topology i18n additions (zh/en parity) */
+Object.assign(I18N.zh, {"page.topology": "拓扑", "topo.pageSub": "相机 → Frigate → MQTT → 判定 → 投递 · 点任意节点去对应设置", "topo.autoRefresh": "每 30 秒自动更新", "topo.pillOk": "链路正常 · {n} 台相机", "topo.pillWarn": "链路降级 · 有静默或待处理", "topo.pillBad": "链路异常 · {n} 处断点", "topo.bannerCam": "相机 {name} 已断联。", "topo.bannerFrigate": "Frigate 连不上：新事件进不来，先查 Frigate 连接设置。", "topo.bannerMqtt": "MQTT 已断联（{ago}）：新事件到不了判定层。", "topo.bannerBackfill": "已开启断联回补，恢复后会自动补回。", "topo.bannerChannel": "{name} 连续失败 {n} 次。", "topo.bannerQueue": "{n} 条待补推，渠道恢复后自动重发。", "topo.bannerHeartbeat": "外部心跳连续失败 {n} 次。", "topo.bannerHomekit": "HomeKit 桥没在运行。", "topo.bannerPaused": "全部通知已暂停，判定层不会往外发。", "topo.bannerStale": "刚刷新失败，下面是上一次的数据。", "topo.colCapture": "采集", "topo.colDetect": "识别", "topo.colJudge": "判定层 · frigate-notify-plus", "topo.colDeliver": "投递", "topo.camDown": "已断联 · {ago}", "topo.camMuted": "静默至 {time}", "topo.camUnknown": "Frigate 连不上，状态未知", "topo.camLast": "{label} · 最近 {ago}", "topo.camNoEvent": "最近没有事件", "topo.moreCams": "另有 {n} 台相机", "topo.moreCamsSub": "点开看全部相机的静默设置", "topo.noCams": "还没有相机", "topo.noCamsSub": "先完成首次设置，连上 Frigate", "topo.frigateOk": "已连接", "topo.frigateBad": "连不上 · {ago}", "topo.genaiOn": "GenAI 开", "topo.genaiOff": "GenAI 关", "topo.mqttOk": "已连接 · 订阅中", "topo.mqttBad": "已断联 · {ago} · 重连中", "topo.mqttOff": "未启用 MQTT", "topo.mqttOffWebapi": "未启用 MQTT · 走 WebAPI 轮询", "topo.judgeTitle": "判定层", "topo.judgeSub": "决定响不响、响几条、发给谁", "topo.chipSilence": "静默", "topo.chipVisit": "到访合并", "topo.chipGrouping": "跨相机分组", "topo.chipWhatif": "改参预演", "topo.chipQueue": "待补推队列", "topo.chipHeartbeat": "外部心跳", "topo.silenceGlobal": "全部静默至 {time}", "topo.silenceCams": "{n} 台相机静默中", "topo.silenceQuiet": "静默时段 {range}", "topo.silenceNone": "当前没有静默", "topo.visitSub": "同相机反复触发只响一条", "topo.groupingSub": "同人穿行多相机只响一条", "topo.whatifSub": "改前先算少响还是多响", "topo.queuePending": "{n} 条等待重试", "topo.queueEmpty": "队列为空", "topo.queueOff": "未开启补推", "topo.heartbeatOff": "未开启外部心跳", "topo.heartbeatBad": "连续失败 {n} 次", "topo.heartbeatOk": "每 {min} 分钟报活 · 正常", "topo.tagActive": "生效中", "topo.tagOn": "已开启", "topo.tagOff": "未开启", "topo.tagReady": "可用", "topo.tagOk": "正常", "topo.tagBad": "异常", "topo.tagLegacy": "冷却节奏", "topo.chanRateSub": "近 7 天 {sent} / {sample} 条成功", "topo.chanInsufficientSub": "近 7 天仅投递 {sample} 条", "topo.chanBadSub": "连续失败 {n} 次", "topo.rateInsufficient": "样本不足", "topo.rateNone": "无记录", "topo.noChannels": "还没有投递渠道", "topo.noChannelsSub": "添加一个渠道才能收到通知", "topo.homekitOff": "未开启 HomeKit 桥", "topo.homekitStopped": "桥没在运行", "topo.homekitPaired": "已配对 · {n} 个配件", "topo.homekitUnpaired": "运行中 · 未配对 · {n} 个配件", "topo.switches": "开关", "topo.switchesSub": "{on} / {total} 个开着", "topo.switchesNone": "还没有开关", "topo.recent": "最近事件", "topo.noEvents": "最近没有事件记录", "topo.evSent": "已发 {who}", "topo.evFailed": "投递失败", "topo.evPartial": "部分送达", "topo.evHeld": "未发 · 已拦截", "topo.today": "近 24 小时打扰", "topo.todaySub": "条已发 · 拦截 {held} 条", "topo.health": "链路健康", "topo.healthSub": "% 近 7 天投递成功", "topo.healthNone": "样本不足，暂不给成功率", "topo.legendOk": "正常", "topo.legendWarn": "静默 / 降级", "topo.legendBad": "断联 / 失败", "topo.legendFlow": "连线流动 = 事件在途", "search.topologyLabel": "通知拓扑（链路图）", "search.topologySub": "监控 · 相机到渠道全链路"});
+Object.assign(I18N.en, {"page.topology": "Topology", "topo.pageSub": "Cameras → Frigate → MQTT → Decision → Delivery · click a node to open its settings", "topo.autoRefresh": "Auto-refresh every 30s", "topo.pillOk": "Pipeline healthy · {n} cameras", "topo.pillWarn": "Pipeline degraded · muted or pending items", "topo.pillBad": "Pipeline fault · {n} breakpoints", "topo.bannerCam": "Camera {name} is disconnected.", "topo.bannerFrigate": "Frigate is unreachable: no new events can arrive. Check the Frigate connection settings.", "topo.bannerMqtt": "MQTT disconnected ({ago}): new events cannot reach the decision layer.", "topo.bannerBackfill": "Backfill is on and will replay the gap on reconnect.", "topo.bannerChannel": "{name} failed {n} times in a row.", "topo.bannerQueue": "{n} queued for redelivery; they resend when the channel recovers.", "topo.bannerHeartbeat": "External heartbeat failed {n} times in a row.", "topo.bannerHomekit": "The HomeKit bridge is not running.", "topo.bannerPaused": "All notifications are paused; the decision layer sends nothing.", "topo.bannerStale": "The last refresh failed; showing the previous data.", "topo.colCapture": "Capture", "topo.colDetect": "Detect", "topo.colJudge": "Decision · frigate-notify-plus", "topo.colDeliver": "Delivery", "topo.camDown": "Disconnected · {ago}", "topo.camMuted": "Muted until {time}", "topo.camUnknown": "Frigate unreachable, state unknown", "topo.camLast": "{label} · {ago}", "topo.camNoEvent": "No recent events", "topo.moreCams": "{n} more cameras", "topo.moreCamsSub": "Open mute settings for all cameras", "topo.noCams": "No cameras yet", "topo.noCamsSub": "Finish first-time setup and connect Frigate", "topo.frigateOk": "Connected", "topo.frigateBad": "Unreachable · {ago}", "topo.genaiOn": "GenAI summary on", "topo.genaiOff": "GenAI summary off", "topo.mqttOk": "Connected · subscribed to reviews", "topo.mqttBad": "Disconnected · {ago} · retrying", "topo.mqttOff": "MQTT not enabled", "topo.mqttOffWebapi": "MQTT off · polling via WebAPI", "topo.judgeTitle": "Decision layer", "topo.judgeSub": "Decides whether, how often, and to whom", "topo.chipSilence": "Silence", "topo.chipVisit": "Visit merge", "topo.chipGrouping": "Cross-camera grouping", "topo.chipWhatif": "What-if preview", "topo.chipQueue": "Retry queue", "topo.chipHeartbeat": "Heartbeat", "topo.silenceGlobal": "All muted until {time}", "topo.silenceCams": "{n} cameras muted", "topo.silenceQuiet": "Quiet hours {range}", "topo.silenceNone": "Nothing muted right now", "topo.visitSub": "Repeat alerts from one camera ring once", "topo.groupingSub": "One ring per walk-through", "topo.whatifSub": "Count rings before you change a rule", "topo.queuePending": "{n} waiting to retry", "topo.queueEmpty": "Queue empty", "topo.queueOff": "Redelivery not enabled", "topo.heartbeatOff": "External heartbeat off", "topo.heartbeatBad": "Failed {n} times in a row", "topo.heartbeatOk": "Checks in every {min} min · healthy", "topo.tagActive": "active", "topo.tagOn": "on", "topo.tagOff": "off", "topo.tagReady": "ready", "topo.tagOk": "healthy", "topo.tagBad": "failing", "topo.tagLegacy": "cooldown rhythm", "topo.chanRateSub": "{sent} of {sample} delivered in 7 days", "topo.chanInsufficientSub": "Only {sample} sent in 7 days", "topo.chanBadSub": "Failed {n} times in a row", "topo.rateInsufficient": "too few", "topo.rateNone": "no record", "topo.noChannels": "No delivery channels yet", "topo.noChannelsSub": "Add a channel to receive notifications", "topo.homekitOff": "HomeKit bridge off", "topo.homekitStopped": "Bridge not running", "topo.homekitPaired": "Paired · {n} accessories", "topo.homekitUnpaired": "Running · not paired · {n} accessories", "topo.switches": "Switches", "topo.switchesSub": "{on} of {total} on", "topo.switchesNone": "No switches yet", "topo.recent": "Recent events", "topo.noEvents": "No recent events recorded", "topo.evSent": "sent to {who}", "topo.evFailed": "delivery failed", "topo.evPartial": "partially delivered", "topo.evHeld": "held back", "topo.today": "Disturbance, last 24h", "topo.todaySub": "alerts sent · {held} held back", "topo.health": "Pipeline health", "topo.healthSub": "% delivered, last 7 days", "topo.healthNone": "too few samples for a rate", "topo.legendOk": "healthy", "topo.legendWarn": "muted / degraded", "topo.legendBad": "down / failing", "topo.legendFlow": "animated line = event in flight", "search.topologyLabel": "Notification topology (pipeline map)", "search.topologySub": "Monitor · cameras to channels, end to end"});
 /* R6 W2 i18n additions (zh/en parity) */
 Object.assign(I18N.zh, {"mute.unmuteFailed": "恢复通知失败：", "shell.language": "语言", "ctrl.globalName": "全局通知", "ctrl.source.console": "控制台", "ctrl.source.scene": "场景", "ctrl.source.schedule": "定时计划", "ctrl.source.simulated_mqtt": "模拟 MQTT", "ctrl.source.MQTT": "MQTT", "ctrl.source.HomeKit": "HomeKit", "ctrl.source.API": "API", "cfg.notifyLang": "通知语言", "hist.detailHead": "详情", "hist.detail.genaiHeld": "等待 GenAI 生成后发送", "hist.detail.genaiReleased": "GenAI 生成后发送", "hist.detail.genaiTimeout": "GenAI 等待超时，已直接发送", "hist.detail.genaiDropped": "GenAI 等待后未发送（开关/静默/渠道已关闭）", "hist.detail.genaiEscalation": "GenAI 升级提醒", "hist.detail.genaiUpdate": "GenAI 更新", "hist.detail.test": "测试通知", "hist.detail.ackCancelled": "已确认，等待中的通知已取消", "hist.detail.semanticTrigger": "语义触发 {trigger}", "hist.detail.source": "来源 {source}", "hist.label.summaryActivity": "活动总结", "hist.label.summaryScheduled": "定时总结 {window}", "hist.label.summaryStats": "统计摘要 {frequency}", "hist.freq.daily": "每日", "hist.freq.weekly": "每周", "hist.window.today": "今天", "hist.window.last_hours": "过去 {n} 小时", "hist.label.systemDown": "系统告警 · {name} 断联", "hist.label.systemRecovered": "系统告警 · {name} 已恢复", "hist.cameraName": "相机 {name}", "hist.title.activity": "活动摘要", "hist.title.stats": "通知统计", "hist.signal.classification": "{camera} {model} 变为 {state}", "hist.signal.audio": "{camera} 检测到音频事件 {type}", "hist.signal.face": "{camera} 识别到 {value}", "hist.signal.lpr": "{camera} 识别到车牌 {value}", "hist.signal.classify": "{camera} 分类为 {value}", "hist.profileSwitch": "Frigate 配置档：{prev} → {next}（{source}）", "hist.profileNone": "无（none）", "hist.profileLocal": "本机切换", "hist.profileExternal": "外部切换", "hist.action.ack": "确认", "hist.action.silence": "静默", "hist.action.silence_morning": "静默到明早", "hist.action.silence_all": "全部静默", "hist.action.useful": "标记有用", "hist.action.false_alarm": "标记误报", "hist.action.feedback_revoke": "撤销标记", "hist.action.proposal_approve": "批准建议", "hist.action.proposal_reject": "拒绝建议", "hist.via.console": "控制台", "err.validationFailed": "校验未通过，请按字段提示修改。", "err.genaiDisabled": "GenAI 未启用。", "err.emptySummary": "Frigate 返回了空摘要。"});
 Object.assign(I18N.en, {"mute.unmuteFailed": "Failed to restore notifications: ", "shell.language": "Language", "ctrl.globalName": "All notifications", "ctrl.source.console": "Console", "ctrl.source.scene": "Scene", "ctrl.source.schedule": "Schedule", "ctrl.source.simulated_mqtt": "Simulated MQTT", "ctrl.source.MQTT": "MQTT", "ctrl.source.HomeKit": "HomeKit", "ctrl.source.API": "API", "cfg.notifyLang": "Notification language", "hist.detailHead": "Details", "hist.detail.genaiHeld": "Waiting for GenAI before sending", "hist.detail.genaiReleased": "Sent after GenAI", "hist.detail.genaiTimeout": "GenAI wait timed out; sent as-is", "hist.detail.genaiDropped": "Not sent after GenAI wait (switch/mute/channel off)", "hist.detail.genaiEscalation": "GenAI escalation", "hist.detail.genaiUpdate": "GenAI update", "hist.detail.test": "Test notification", "hist.detail.ackCancelled": "Acknowledged; held notification cancelled", "hist.detail.semanticTrigger": "Semantic trigger {trigger}", "hist.detail.source": "Source: {source}", "hist.label.summaryActivity": "Activity summary", "hist.label.summaryScheduled": "Scheduled summary {window}", "hist.label.summaryStats": "Statistics digest {frequency}", "hist.freq.daily": "daily", "hist.freq.weekly": "weekly", "hist.window.today": "today", "hist.window.last_hours": "last {n} hours", "hist.label.systemDown": "System alert · {name} disconnected", "hist.label.systemRecovered": "System alert · {name} recovered", "hist.cameraName": "Camera {name}", "hist.title.activity": "Activity summary", "hist.title.stats": "Notification statistics", "hist.signal.classification": "{camera} {model} changed to {state}", "hist.signal.audio": "{camera} detected audio event {type}", "hist.signal.face": "{camera} recognised {value}", "hist.signal.lpr": "{camera} recognised licence plate {value}", "hist.signal.classify": "{camera} classified as {value}", "hist.profileSwitch": "Frigate profile: {prev} → {next} ({source})", "hist.profileNone": "none", "hist.profileLocal": "switched locally", "hist.profileExternal": "switched externally", "hist.action.ack": "Acknowledged", "hist.action.silence": "Muted", "hist.action.silence_morning": "Muted until morning", "hist.action.silence_all": "All muted", "hist.action.useful": "Marked useful", "hist.action.false_alarm": "Marked false alarm", "hist.action.feedback_revoke": "Mark removed", "hist.action.proposal_approve": "Proposal approved", "hist.action.proposal_reject": "Proposal rejected", "hist.via.console": "Console", "err.validationFailed": "Validation failed; fix the marked fields.", "err.genaiDisabled": "GenAI is not enabled.", "err.emptySummary": "Frigate returned an empty summary."});
@@ -3485,6 +3611,7 @@ function setLang(l){
   if(askLastResult) renderAskResult();
   setTplStatus();
   if(page === 'setup') renderSetup();
+  if(typeof renderTopology === 'function' && topoData) renderTopology();
   renderMuteCameraOptions();
   loadMutes();
   document.querySelectorAll('.sb-search-results:not([hidden])').forEach(box=>{
@@ -5270,6 +5397,7 @@ const SEARCH_ALIASES = {
 // Keywords are bilingual on purpose: the zh UI must answer English
 // queries and the en UI must answer Chinese ones.
 const SEARCH_KEYWORDS = {
+  topology: '拓扑 链路 链路图 断点 哪一环 卡在哪 pipeline topology chain map breakpoint where stuck',
   dashboard:'总览 首页 主页 概览 统计 dashboard overview home stats statistics today 今天',
   history:'投递账本 账本 历史 记录 通知记录 发送记录 导出 ledger history records deliveries export',
   feedback:'反馈与噪音 反馈 噪音 误报 标记 有用 统计 feedback noise false alarm spam marked useful',
@@ -5540,6 +5668,9 @@ function searchIndex(){
     "showPage('history')",
     '导出 账本 历史 export ledger csv json download',
     'page:history-export', 2);
+  add('topology', t('search.topologyLabel'), t('search.topologySub'), "showPage('topology')",
+    '拓扑 链路图 断点 卡在哪 哪一环 断联 渠道成功率 topology pipeline chain breakpoint stuck disconnected',
+    'page:topology', 1);
   add('settings', t('search.settingsLabel'), t('nav.groupConfigure'), "showPage('confighome')",
     '设置 配置 settings config preferences', 'page:confighome', 0);
   add('setup', t('page.setup'), t('nav.groupSystem'), "showPage('setup')",
@@ -5924,6 +6055,7 @@ function showPage(name){
   syncRoute(name);
   try{ window.scrollTo({top:0, behavior:'instant'}); }catch(_){ window.scrollTo(0,0); }
   if(name==='dashboard'){ loadStatus(); loadHistory(); loadControls(); }
+  if(name==='topology'){ loadTopology(); }
   if(name==='controls'){ loadControls(); loadMutes(); loadFrigateMeta(false).then(()=>renderMuteCameraOptions()); }
   if(name==='confighome') renderConfigHome();
   if(name==='config' && cfgStale && cfgOrig && !cfgRendered){ renderConfig(); updateDirty(); }
@@ -7460,7 +7592,7 @@ async function ctrlSensorResetSaveInner(){
 }
 function startPagePoll(name){
   if(pollTimer){ clearInterval(pollTimer); pollTimer = null; }
-  if(name!=='dashboard' && name!=='controls' && name!=='system') return;
+  if(name!=='dashboard' && name!=='controls' && name!=='system' && name!=='topology') return;
   // D5 (F15): the dashboard keeps its 5s switch sync, but the status
   // numbers only refresh every 30s (light tick — no list re-render, no
   // setup redirect, failures stay inline). Paused while hidden.
@@ -7472,6 +7604,10 @@ function startPagePoll(name){
     if(name==='dashboard' && Date.now()-lastLight >= 30000){
       lastLight = Date.now();
       jobs.push(loadStatus(true));
+    }
+    if(name==='topology' && Date.now()-lastLight >= 30000){
+      lastLight = Date.now();
+      jobs.push(loadTopology(true));
     }
     Promise.all(jobs).catch(()=>{}).finally(()=>{ pollBusy = false; });
   }, 5000);
@@ -13201,6 +13337,473 @@ async function importYamlFile(input){
   }catch(e){ toastErr(t('import.failedPrefix'), e, {}); }
   input.value = '';
 }
+
+
+
+// ---- v0.27.0 topology page (D refined horizontal chain) -------------
+// Capture -> detect -> decision -> delivery on one screen, every node
+// live from the existing read-only status surfaces (status, insights
+// 7-day rates, mute, controls/HomeKit, frigate_meta, ledger summary,
+// history). No new config keys, no new endpoints, zero migration.
+// Clicking a node lands on the settings/status surface that owns it.
+let topoData = null; // {status, mutes, history, summary, at, stale}
+let topoLoading = false;
+function topoEsc(s){ return esc(String(s == null ? '' : s)); }
+function topoLabel(raw){
+  // Ledger summary entries carry backend Chinese labels; map the
+  // known legacy ones in English like the ledger title renderer.
+  if(LANG === 'en'){
+    const legacy = {'活动摘要':'Activity summary','通知统计':'Notification statistics'};
+    if(legacy[raw]) return legacy[raw];
+  }
+  return raw || '';
+}
+function topoStateRank(s){ return s === 'bad' ? 3 : s === 'warn' ? 2 : s === 'off' ? 1 : 0; }
+function topoWorst(list){
+  let w = 'ok';
+  list.forEach(s=>{ if(topoStateRank(s) > topoStateRank(w)) w = s; });
+  return w === 'off' ? 'ok' : w; // off is a choice, not a fault
+}
+function topoAgo(iso){
+  const ms = Date.now() - Date.parse(iso || '');
+  if(!isFinite(ms) || ms < 0) return '';
+  return agoText(ms);
+}
+function topoSentinel(st, key){
+  return (Array.isArray(st.sentinel) ? st.sentinel : []).find(x=>x && x.key === key) || null;
+}
+async function loadTopology(light){
+  if(topoLoading) return;
+  topoLoading = true;
+  const box = document.getElementById('topoBody');
+  if(box && !topoData && !light) box.setAttribute('aria-busy', 'true');
+  try{
+    const grab = p=>p.catch(()=>null);
+    const [stRaw, muteRaw, histRaw, sumRaw] = await Promise.all([
+      api('/api/v1/status'),
+      grab(api('/api/v1/mute')),
+      grab(api('/api/v1/history?limit=30')),
+      grab(api('/api/v1/ledger/summary?window=24h')),
+    ]);
+    const st = (stRaw && stRaw.status) || stRaw || {};
+    lastHealth = st.health || lastHealth;
+    topoData = {
+      status: st,
+      mutes: muteRaw && Array.isArray(muteRaw.mutes) ? muteRaw.mutes : (topoData ? topoData.mutes : []),
+      history: histRaw && Array.isArray(histRaw.history) ? histRaw.history : (topoData ? topoData.history : []),
+      summary: sumRaw || (topoData ? topoData.summary : null),
+      at: Date.now(), stale: false,
+    };
+    if(sumRaw) dashDisturb = sumRaw;
+    // Companion caches (controls/HomeKit switches, camera meta, 7-day
+    // rates) refresh through their own loaders; render again when in.
+    loadControls().then(()=>{ if(activePageName() === 'topology') renderTopology(); });
+    loadFrigateMeta(false).then(()=>{ if(activePageName() === 'topology') renderTopology(); });
+    if(!insightsData) loadInsights().then(()=>{ if(activePageName() === 'topology') renderTopology(); });
+    renderTopology();
+  }catch(e){
+    if(topoData){ topoData.stale = true; renderTopology(); }
+    else if(box){
+      box.removeAttribute('aria-busy');
+      box.innerHTML = '<div class="card">' + errorHtml(e, 'loadTopology()') + '</div>';
+    }
+  }finally{ topoLoading = false; }
+}
+function topoGo(kind, a, b){
+  if(kind === 'camera') dirGoLeaf('controls', 'mute');
+  else if(kind === 'frigate' || kind === 'mqtt'){ if(cfgGo('frigate') !== false) showPage('config'); }
+  else if(kind === 'channel') openChannelCard(a, Number(b || 0));
+  else if(kind === 'channels'){ if(cfgGo('providers') !== false) showPage('config'); }
+  else if(kind === 'homekit') dirGoLeaf('system', 'homekit');
+  else if(kind === 'switches') showPage('controls');
+  else if(kind === 'silence') dirGoLeaf('controls', 'mute');
+  else if(kind === 'quiet'){ if(cfgGo('quiet') !== false) showPage('config'); }
+  else if(kind === 'visit' || kind === 'grouping' || kind === 'whatif'){
+    if(cfgGo('general') === false) return;
+    showPage('config');
+    const target = kind === 'visit' ? 'f_alerts_general_visit_merge'
+      : kind === 'grouping' ? 'f_alerts_general_incident_grouping' : 'whatIfBox';
+    setTimeout(()=>tocGo(target), 90);
+  }
+  else if(kind === 'queue') dirGoLeaf('general', 'delivery');
+  else if(kind === 'heartbeat') dirGoLeaf('general', 'heartbeat');
+  else if(kind === 'history') showPage('history');
+  else if(kind === 'setup') showPage('setup');
+  else if(kind === 'judge'){ if(cfgGo('general') !== false) showPage('config'); }
+}
+function topoNode(id, icon, grad, title, sub, state, go, extra){
+  return '<button type="button" class="topo-node is-' + state + '" data-topo-id="' + id + '"'
+    + ' data-topo-state="' + state + '" onclick="' + go + '"'
+    + ' aria-label="' + topoEsc(title + ' · ' + sub) + '">'
+    + '<span class="topo-ic ' + grad + '"><svg class="icon" aria-hidden="true"><use href="#' + icon + '"></use></svg></span>'
+    + '<span class="topo-main"><b>' + topoEsc(title) + '</b><span>' + topoEsc(sub) + '</span></span>'
+    + (extra || '')
+    + '<span class="topo-dot ' + state + '" aria-hidden="true"></span></button>';
+}
+function topoChip(kind, title, sub, tag, tagCls, state){
+  return '<button type="button" class="topo-chip is-' + state + '" data-topo-chip="' + kind + '"'
+    + ' onclick="topoGo(\'' + kind + '\')" aria-label="' + topoEsc(title + ' · ' + sub) + '">'
+    + '<b>' + topoEsc(title) + (tag ? '<span class="topo-tag ' + (tagCls || '') + '">' + topoEsc(tag) + '</span>' : '') + '</b>'
+    + '<span>' + topoEsc(sub) + '</span></button>';
+}
+function renderTopology(){
+  const box = document.getElementById('topoBody');
+  if(!box || !topoData) return;
+  box.removeAttribute('aria-busy');
+  const st = topoData.status || {};
+  const cfgNow = cfgOrig || cfg || {};
+  const alerts = cfgNow.alerts || {};
+  const general = alerts.general || {};
+  const frigateCfg = cfgNow.frigate || {};
+  const history = topoData.history || [];
+  const mutes = topoData.mutes || [];
+  const faults = []; // banner sentences, worst first
+  const warns = [];
+
+  // --- capture: cameras (meta union sentinel union history/mutes) ---
+  const camNames = [];
+  const addCam = n=>{ if(n && n !== '全部相机' && camNames.indexOf(n) < 0) camNames.push(n); };
+  try{ metaList('cameras').forEach(addCam); }catch(_){}
+  (Array.isArray(st.sentinel) ? st.sentinel : []).forEach(s=>{
+    if(s && (s.key || '').indexOf('camera:') === 0) addCam(s.key.slice(7));
+  });
+  mutes.forEach(m=>{ if(m && m.camera) addCam(m.camera); });
+  history.forEach(h=>{ if(h && h.camera) addCam(h.camera); });
+  const frigateApi = (st.frigate && st.frigate.api) || '';
+  const mqttState = (st.frigate && st.frigate.mqtt) || '';
+  const mqttCfg = frigateCfg.mqtt || {};
+  const mqttEnabled = mqttCfg.enabled !== false && !!mqttCfg.server;
+  const webapiEnabled = !!(frigateCfg.webapi && frigateCfg.webapi.enabled);
+  const camGrads = ['topo-g-blue', 'topo-g-gray', 'topo-g-teal', 'topo-g-purple', 'topo-g-orange', 'topo-g-pink'];
+  const camNodes = [];
+  const camStates = [];
+  const shownCams = camNames.slice(0, 10);
+  shownCams.forEach((name, i)=>{
+    const sent = topoSentinel(st, 'camera:' + name);
+    const mute = mutes.find(m=>m && m.camera === name && m.scope !== 'global');
+    const last = history.find(h=>h && h.camera === name);
+    let state = 'ok', sub;
+    if(sent && sent.state === 'down'){
+      state = 'bad';
+      sub = t('topo.camDown').replace('{ago}', topoAgo(sent.down_since) || '—');
+      faults.push(t('topo.bannerCam').replace('{name}', name));
+    }else if(mute){
+      state = 'warn';
+      sub = t('topo.camMuted').replace('{time}', mute.until ? fmtClock(mute.until, 0) : '—');
+    }else if(frigateApi && frigateApi !== 'ok'){
+      state = 'warn'; sub = t('topo.camUnknown');
+    }else if(last){
+      const label = topoLabel((last.labels && last.labels[0]) || last.genai_title || '');
+      sub = t('topo.camLast').replace('{label}', label).replace('{ago}', topoAgo(last.time) || '—');
+    }else sub = t('topo.camNoEvent');
+    camStates.push(state);
+    camNodes.push({id:'cam-' + i, state:state,
+      html: topoNode('cam-' + i, 'i-camera', camGrads[i % camGrads.length], name, sub, state, "topoGo('camera')")});
+  });
+  if(camNames.length > shownCams.length){
+    camNodes.push({id:'cam-more', state:'off',
+      html: topoNode('cam-more', 'i-camera', 'topo-g-gray',
+        t('topo.moreCams').replace('{n}', camNames.length - shownCams.length),
+        t('topo.moreCamsSub'), 'off', "topoGo('camera')")});
+  }
+  if(!camNames.length){
+    camNodes.push({id:'cam-none', state:'warn',
+      html: topoNode('cam-none', 'i-camera', 'topo-g-gray', t('topo.noCams'), t('topo.noCamsSub'), 'warn', "topoGo('setup')")});
+    camStates.push('warn');
+  }
+
+  // --- detect: Frigate + MQTT ---
+  const frigateBad = !!frigateApi && frigateApi !== 'ok';
+  const frigateSent = topoSentinel(st, 'frigate');
+  const frigateState = frigateBad ? 'bad' : 'ok';
+  if(frigateBad) faults.push(t('topo.bannerFrigate'));
+  const frigateVer = (frigateMeta && frigateMeta.version) ? ' ' + frigateMeta.version : '';
+  const genaiOn = !!(general.genai && general.genai.enabled);
+  const frigateSub = frigateBad
+    ? t('topo.frigateBad').replace('{ago}', topoAgo(frigateSent && frigateSent.down_since) || '—')
+    : t('topo.frigateOk') + ' · ' + t(genaiOn ? 'topo.genaiOn' : 'topo.genaiOff');
+  const mqttSent = topoSentinel(st, 'mqtt');
+  const mqttBad = mqttEnabled && !!mqttState && mqttState !== 'ok';
+  const mqttNodeState = !mqttEnabled ? 'off' : mqttBad ? 'bad' : 'ok';
+  if(mqttBad) faults.push(t('topo.bannerMqtt').replace('{ago}', topoAgo(mqttSent && mqttSent.down_since) || '—')
+    + ((general.mqtt_backfill && general.mqtt_backfill.enabled) ? ' ' + t('topo.bannerBackfill') : ''));
+  const mqttSub = !mqttEnabled
+    ? (webapiEnabled ? t('topo.mqttOffWebapi') : t('topo.mqttOff'))
+    : mqttBad ? t('topo.mqttBad').replace('{ago}', topoAgo(mqttSent && mqttSent.down_since) || '—')
+    : t('topo.mqttOk');
+
+  // --- decision chips ---
+  const globalMute = mutes.find(m=>m && m.scope === 'global');
+  const camMuteCount = mutes.filter(m=>m && m.scope !== 'global' && m.camera).length;
+  const quiet = alerts.quiet || {};
+  const quietRange = (quiet.start && quiet.end) ? quiet.start + '–' + quiet.end : '';
+  let silenceSub, silenceTag = '', silenceTagCls = '', silenceState = 'ok';
+  if(globalMute){
+    silenceState = 'warn'; silenceTag = t('topo.tagActive'); silenceTagCls = 'warn';
+    silenceSub = t('topo.silenceGlobal').replace('{time}', globalMute.until ? fmtClock(globalMute.until, 0) : '—');
+  }else if(camMuteCount){
+    silenceState = 'warn'; silenceTag = t('topo.tagActive'); silenceTagCls = 'warn';
+    silenceSub = t('topo.silenceCams').replace('{n}', camMuteCount)
+      + (quietRange ? ' · ' + t('topo.silenceQuiet').replace('{range}', quietRange) : '');
+  }else if(quietRange){
+    silenceSub = t('topo.silenceQuiet').replace('{range}', quietRange);
+  }else silenceSub = t('topo.silenceNone');
+  const visitLevel = general.visit_merge || '';
+  const visitLegacy = !visitLevel && ((general.cooldown || 0) > 0
+    || Object.keys(general.camera_cooldown || {}).length > 0);
+  const visitKey = visitLevel || 'balanced';
+  const visitTag = visitLegacy ? t('topo.tagLegacy')
+    : t({quiet:'cfg.visitQuiet', balanced:'cfg.visitBalanced',
+         sensitive:'cfg.visitSensitive', off:'cfg.visitOff'}[visitKey] || 'cfg.visitBalanced');
+  const visitState = visitLevel === 'off' ? 'off' : 'ok';
+  const groupingOn = !!(general.incident_grouping && general.incident_grouping.enabled);
+  const queue = st.delivery_queue || {};
+  const queuePending = queue.pending || 0;
+  const queueState = queuePending > 0 ? 'warn' : queue.enabled ? 'ok' : 'off';
+  if(queuePending > 0) warns.push(t('topo.bannerQueue').replace('{n}', queuePending));
+  const monitor = st.monitor_detail || {};
+  const monitorState = !monitor.enabled ? 'off'
+    : (monitor.consecutive_failures || 0) > 0 ? 'bad' : 'ok';
+  if(monitorState === 'bad') faults.push(t('topo.bannerHeartbeat').replace('{n}', monitor.consecutive_failures));
+  const monitorSub = !monitor.enabled ? t('topo.heartbeatOff')
+    : monitorState === 'bad' ? t('topo.heartbeatBad').replace('{n}', monitor.consecutive_failures)
+    : t('topo.heartbeatOk').replace('{min}', Math.max(1, Math.round((monitor.interval_seconds || 300) / 60)));
+  const notifEnabled = !st.notifications || st.notifications.enabled !== false;
+  if(!notifEnabled) warns.push(t('topo.bannerPaused'));
+  // Intentional silence / off features are yellow on their chip but do
+  // not degrade the chain; only queue backlog, heartbeat failure, a
+  // paused pipeline or a broken upstream turn the judge yellow/red.
+  const judgeState = topoWorst([mqttBad || frigateBad ? 'warn' : 'ok',
+    notifEnabled ? 'ok' : 'warn', queueState, monitorState]);
+  const chipsHtml =
+    topoChip('silence', t('topo.chipSilence'), silenceSub, silenceTag, silenceTagCls, silenceState)
+    + topoChip('visit', t('topo.chipVisit'), t('topo.visitSub'), visitTag,
+        visitState === 'off' ? 'off' : '', visitState)
+    + topoChip('grouping', t('topo.chipGrouping'), t('topo.groupingSub'),
+        t(groupingOn ? 'topo.tagOn' : 'topo.tagOff'), groupingOn ? '' : 'off', groupingOn ? 'ok' : 'off')
+    + topoChip('whatif', t('topo.chipWhatif'), t('topo.whatifSub'), t('topo.tagReady'), '', 'ok')
+    + topoChip('queue', t('topo.chipQueue'),
+        queuePending > 0 ? t('topo.queuePending').replace('{n}', queuePending)
+          : queue.enabled ? t('topo.queueEmpty') : t('topo.queueOff'),
+        queuePending > 0 ? String(queuePending) : '', queuePending > 0 ? 'warn' : '', queueState)
+    + topoChip('heartbeat', t('topo.chipHeartbeat'), monitorSub,
+        t(monitor.enabled ? (monitorState === 'bad' ? 'topo.tagBad' : 'topo.tagOk') : 'topo.tagOff'),
+        monitorState === 'bad' ? 'bad' : monitor.enabled ? '' : 'off', monitorState);
+
+  // --- delivery: channels + HomeKit + switches ---
+  const rates = (insightsData && insightsData.channel_rates_7d) || null;
+  const chanNodes = [];
+  const chanStates = [];
+  let rateSent = 0, rateSample = 0;
+  PROVIDERS.forEach(k=>{
+    const profiles = Array.isArray(alerts[k]) ? alerts[k] : [];
+    profiles.forEach((p, i)=>{
+      if(p && p.enabled === false) return;
+      const prov = ((st.notifications || {})[k] || [])[i] || {};
+      const cs = chanState(prov);
+      const state = cs === 'bad' ? 'bad' : cs === 'recovered' ? 'warn' : 'ok';
+      if(cs === 'bad') faults.push(t('topo.bannerChannel')
+        .replace('{name}', providerLabel(k) + (profiles.length > 1 ? ' #' + (i + 1) : ''))
+        .replace('{n}', prov.consecutive_failures || prov.failed || 0));
+      const r = rates ? rates.find(x=>x.provider === k && x.index === i) : null;
+      let rateHtml, sub;
+      if(r && r.sufficient && typeof r.rate === 'number'){
+        rateSent += r.sent || 0; rateSample += r.sample || 0;
+        rateHtml = '<span class="topo-rate' + (r.rate < 90 ? ' low' : '') + '">' + r.rate + '%</span>';
+        sub = t('topo.chanRateSub').replace('{sent}', r.sent).replace('{sample}', r.sample);
+      }else if(r && r.sample){
+        rateHtml = '<span class="topo-rate na">' + topoEsc(t('topo.rateInsufficient')) + '</span>';
+        sub = t('topo.chanInsufficientSub').replace('{sample}', r.sample);
+      }else{
+        rateHtml = '<span class="topo-rate na">' + topoEsc(t('topo.rateNone')) + '</span>';
+        sub = t('chan7.none');
+      }
+      if(cs === 'bad') sub = t('topo.chanBadSub').replace('{n}', prov.consecutive_failures || prov.failed || 0);
+      chanStates.push(state);
+      const chanLook = {telegram:['i-send','topo-g-blue'], bark:['i-bell','topo-g-orange'],
+        webhook:['i-link','topo-g-pink'], ntfy:['i-bell','topo-g-teal'], discord:['i-send','topo-g-purple'],
+        smtp:['i-inbox','topo-g-gray']}[k] || ['i-send', camGrads[chanNodes.length % camGrads.length]];
+      chanNodes.push({id:'chan-' + k + '-' + i, state:state,
+        html: topoNode('chan-' + k + '-' + i, chanLook[0], chanLook[1],
+          providerLabel(k) + (profiles.length > 1 ? ' #' + (i + 1) : ''), sub, state,
+          "topoGo('channel','" + k + "'," + i + ")", rateHtml)});
+    });
+  });
+  if(!chanNodes.length){
+    chanNodes.push({id:'chan-none', state:'warn',
+      html: topoNode('chan-none', 'i-bell', 'topo-g-gray', t('topo.noChannels'), t('topo.noChannelsSub'), 'warn', "topoGo('channels')")});
+    chanStates.push('warn');
+  }
+  const hk = hkCache || {};
+  const hkState = !hk.homekit_enabled ? 'off' : hk.server_running ? 'ok' : 'bad';
+  if(hkState === 'bad') faults.push(t('topo.bannerHomekit'));
+  const hkSub = !hk.homekit_enabled ? t('topo.homekitOff')
+    : !hk.server_running ? t('topo.homekitStopped')
+    : t(hk.paired ? 'topo.homekitPaired' : 'topo.homekitUnpaired')
+        .replace('{n}', hk.accessory_count || 0);
+  chanNodes.push({id:'homekit', state:hkState,
+    html: topoNode('homekit', 'i-shield', 'topo-g-teal', 'HomeKit', hkSub, hkState, "topoGo('homekit')",
+      '<span class="topo-rate na">—</span>')});
+  const switches = controlsCache || [];
+  const swOn = switches.filter(sw=>sw && sw.enabled).length;
+  const globalSw = switches.find(sw=>sw && sw.slug === 'global');
+  const swState = !switches.length ? 'off' : (globalSw && !globalSw.enabled) ? 'warn' : 'ok';
+  chanNodes.push({id:'switches', state:swState,
+    html: topoNode('switches', 'i-toggle', 'topo-g-orange', t('topo.switches'),
+      switches.length ? t('topo.switchesSub').replace('{on}', swOn).replace('{total}', switches.length)
+        : t('topo.switchesNone'),
+      swState, "topoGo('switches')")});
+
+  // --- overall pill + banner ---
+  const camFaultStates = camStates.filter(x=>x === 'bad');
+  const chanFaultStates = chanStates.filter(x=>x === 'bad');
+  const overall = topoWorst(camFaultStates.concat(
+    [frigateState, mqttNodeState, judgeState], chanFaultStates, [hkState, swState],
+    camNames.length ? [] : ['warn']));
+  const pill = document.getElementById('topoPill');
+  if(pill){
+    pill.className = 'topo-pill ' + (faults.length ? 'bad' : overall === 'warn' || warns.length ? 'warn' : 'ok');
+    pill.innerHTML = '<span class="dot" aria-hidden="true"></span>' + topoEsc(
+      faults.length ? t('topo.pillBad').replace('{n}', faults.length)
+      : (overall === 'warn' || warns.length) ? t('topo.pillWarn')
+      : t('topo.pillOk').replace('{n}', camNames.length));
+  }
+  const bannerParts = faults.concat(warns);
+  if(topoData.stale) bannerParts.unshift(t('topo.bannerStale'));
+  const bannerHtml = bannerParts.length
+    ? '<div class="topo-banner" role="alert"><svg class="icon" aria-hidden="true"><use href="#i-alert"></use></svg><div>'
+      + bannerParts.map(topoEsc).join(' ') + '</div></div>' : '';
+
+  // --- bottom panels: recent / disturbance / health (mock skeleton) ---
+  const evHtml = history.slice(0, 3).map(h=>{
+    const dec = h.decision || h.result || '';
+    const cls = dec === 'failed' ? 'bad' : (dec === 'sent' ? '' : 'warn');
+    const label = dec === 'sent' ? t('topo.evSent').replace('{who}', (h.providers || []).map(providerLabel).join(', ') || '—')
+      : dec === 'failed' ? t('topo.evFailed')
+      : dec === 'partial' ? t('topo.evPartial') : t('topo.evHeld');
+    return '<div class="topo-ev"><time>' + topoEsc(fmtClock(h.time, 0)) + '</time>'
+      + '<span class="topo-ev-main">' + topoEsc(cameraLabel(h.camera || '') + (h.labels && h.labels[0] ? ' · ' + topoLabel(h.labels[0]) : '')) + '</span>'
+      + '<em class="' + cls + '">' + topoEsc(label) + '</em></div>';
+  }).join('') || '<div class="topo-note">' + topoEsc(t('topo.noEvents')) + '</div>';
+  const sum = topoData.summary || {};
+  const byDec = sum.by_decision || {};
+  const sent24 = (byDec.sent || 0) + (byDec.partial || 0);
+  const held24 = byDec.suppressed || 0;
+  const hours = Array.isArray(sum.sent_by_hour) && sum.sent_by_hour.length === 24 ? sum.sent_by_hour : [];
+  const last12 = hours.slice(12);
+  const maxH = Math.max(1, ...last12);
+  const barsHtml = last12.length
+    ? '<div class="topo-bars" aria-hidden="true">' + last12.map(v=>
+        '<i style="height:' + Math.max(7, Math.round(v / maxH * 100)) + '%"></i>').join('') + '</div>' : '';
+  const healthPct = rateSample > 0 ? Math.round(rateSent / rateSample * 1000) / 10 : null;
+  const healthNote = chanNodes.filter(n=>n.id.indexOf('chan-') === 0).map(n=>{
+    const m = n.html.match(/topo-rate[^>]*>([^<]+)</);
+    return m ? m[1] : '';
+  }).filter(Boolean).join(' · ');
+
+  box.innerHTML = bannerHtml
+    + '<div class="topo-flow" id="topoFlow">'
+    + '<svg class="topo-links" id="topoLinks" aria-hidden="true"></svg>'
+    + '<div class="topo-col"><div class="topo-colh">' + topoEsc(t('topo.colCapture')) + '</div>'
+    + '<div class="topo-stack">' + camNodes.map(n=>n.html).join('') + '</div></div>'
+    + '<div class="topo-gutter"></div>'
+    + '<div class="topo-col"><div class="topo-colh">' + topoEsc(t('topo.colDetect')) + '</div>'
+    + '<div class="topo-stack">'
+    + topoNode('frigate', 'i-eye', 'topo-g-purple', 'Frigate' + frigateVer, frigateSub, frigateState, "topoGo('frigate')")
+    + topoNode('mqtt', 'i-wifi', mqttBad ? 'topo-g-pink' : 'topo-g-teal', 'MQTT', mqttSub, mqttNodeState, "topoGo('mqtt')")
+    + '</div></div>'
+    + '<div class="topo-gutter"></div>'
+    + '<div class="topo-col"><div class="topo-colh">' + topoEsc(t('topo.colJudge')) + '</div>'
+    + '<div class="topo-judge is-' + judgeState + '" data-topo-id="judge" data-topo-state="' + judgeState + '">'
+    + '<button type="button" class="topo-judge-head" onclick="topoGo(\'judge\')" aria-label="'
+    + topoEsc(t('topo.judgeTitle') + ' · ' + t('topo.judgeSub')) + '">'
+    + '<span class="topo-ic topo-g-purple"><svg class="icon" aria-hidden="true"><use href="#i-eye"></use></svg></span>'
+    + '<span class="topo-main"><b>' + topoEsc(t('topo.judgeTitle')) + '</b><span>' + topoEsc(t('topo.judgeSub')) + '</span></span>'
+    + '<span class="topo-dot ' + judgeState + '" aria-hidden="true"></span></button>'
+    + '<div class="topo-chips">' + chipsHtml + '</div></div></div>'
+    + '<div class="topo-gutter"></div>'
+    + '<div class="topo-col"><div class="topo-colh">' + topoEsc(t('topo.colDeliver')) + '</div>'
+    + '<div class="topo-stack">' + chanNodes.map(n=>n.html).join('') + '</div></div>'
+    + '</div>'
+    + '<div class="topo-bottom">'
+    + '<div class="topo-panel"><h4>' + topoEsc(t('topo.recent')) + '</h4>' + evHtml + '</div>'
+    + '<div class="topo-panel"><h4>' + topoEsc(t('topo.today')) + '</h4>'
+    + '<div class="topo-big">' + sent24 + ' <small>' + topoEsc(t('topo.todaySub').replace('{held}', held24)) + '</small></div>'
+    + barsHtml + '</div>'
+    + '<div class="topo-panel"><h4>' + topoEsc(t('topo.health')) + '</h4>'
+    + (healthPct === null
+        ? '<div class="topo-big">— <small>' + topoEsc(t('topo.healthNone')) + '</small></div>'
+        : '<div class="topo-big">' + healthPct + '<small>' + topoEsc(t('topo.healthSub')) + '</small></div>'
+          + '<div class="topo-healthbar" aria-hidden="true"><i style="width:' + Math.min(100, healthPct) + '%"></i></div>')
+    + (healthNote ? '<div class="topo-note">' + topoEsc(healthNote) + '</div>' : '')
+    + '</div></div>'
+    + '<div class="topo-legend">'
+    + '<span><i class="lg-ok"></i>' + topoEsc(t('topo.legendOk')) + '</span>'
+    + '<span><i class="lg-warn"></i>' + topoEsc(t('topo.legendWarn')) + '</span>'
+    + '<span><i class="lg-bad"></i>' + topoEsc(t('topo.legendBad')) + '</span>'
+    + '<span>' + topoEsc(t('topo.legendFlow')) + '</span></div>';
+  const upd = document.getElementById('topoUpdated');
+  if(upd) upd.textContent = t('status.updatedAt') + fmtTime(new Date(topoData.at).toISOString());
+  requestAnimationFrame(drawTopoLinks);
+}
+// Per-node SVG links (the mock drew one arrow per column gap; the real
+// page wires every node). Geometry is measured after layout, so the
+// same code draws the desktop chain and the mobile vertical stack.
+function drawTopoLinks(){
+  const flow = document.getElementById('topoFlow');
+  const svg = document.getElementById('topoLinks');
+  if(!flow || !svg || activePageName() !== 'topology') return;
+  const fr = flow.getBoundingClientRect();
+  if(fr.width < 10) return;
+  svg.setAttribute('viewBox', '0 0 ' + fr.width + ' ' + fr.height);
+  const pos = {};
+  flow.querySelectorAll('[data-topo-id]').forEach(el=>{
+    const r = el.getBoundingClientRect();
+    pos[el.dataset.topoId] = {
+      l: r.left - fr.left, r: r.right - fr.left,
+      t: r.top - fr.top, b: r.bottom - fr.top,
+      cx: r.left - fr.left + r.width / 2, cy: r.top - fr.top + r.height / 2,
+      state: el.dataset.topoState || 'ok',
+    };
+  });
+  const pairs = [];
+  Object.keys(pos).forEach(id=>{
+    if(id.indexOf('cam-') === 0) pairs.push([id, 'frigate']);
+    if(id.indexOf('chan-') === 0 || id === 'homekit' || id === 'switches') pairs.push(['judge', id]);
+  });
+  pairs.push(['frigate', 'mqtt'], ['mqtt', 'judge']);
+  const vertical = window.innerWidth <= 720;
+  let defs = '<defs>'
+    + ['ok', 'warn', 'bad'].map(k=>{
+        const col = k === 'bad' ? 'var(--fn-danger)' : k === 'warn' ? 'var(--fn-warn)' : 'var(--fn-info)';
+        return '<marker id="topo-arr-' + k + '" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">'
+          + '<path d="M0 0L10 5L0 10z" fill="' + col + '"/></marker>';
+      }).join('') + '</defs>';
+  const paths = pairs.filter(p=>pos[p[0]] && pos[p[1]]).map(p=>{
+    const a = pos[p[0]], b = pos[p[1]];
+    const cls = (a.state === 'bad' || b.state === 'bad') ? 'bad'
+      : (a.state === 'warn' || b.state === 'warn' || a.state === 'off' || b.state === 'off') ? 'warn' : 'ok';
+    let d;
+    if(vertical || Math.abs(a.cx - b.cx) < 40){
+      const x1 = a.cx, y1 = a.b, x2 = b.cx, y2 = b.t;
+      const my = Math.max(14, Math.abs(y2 - y1) / 2);
+      d = 'M' + x1 + ' ' + y1 + ' C' + x1 + ' ' + (y1 + my) + ',' + x2 + ' ' + (y2 - my) + ',' + x2 + ' ' + y2;
+    }else{
+      const x1 = a.r, y1 = a.cy, x2 = b.l, y2 = b.cy;
+      const mx = Math.max(18, Math.abs(x2 - x1) / 2);
+      d = 'M' + x1 + ' ' + y1 + ' C' + (x1 + mx) + ' ' + y1 + ',' + (x2 - mx) + ' ' + y2 + ',' + x2 + ' ' + y2;
+    }
+    return '<path class="l-' + cls + '" d="' + d + '" marker-end="url(#topo-arr-' + cls + ')"/>';
+  }).join('');
+  svg.innerHTML = defs + paths;
+}
+let topoResizeTimer = null;
+window.addEventListener('resize', ()=>{
+  if(activePageName() !== 'topology') return;
+  clearTimeout(topoResizeTimer);
+  topoResizeTimer = setTimeout(drawTopoLinks, 120);
+});
+
 // Phase 9 (Direction A): build the sidebar's config section items from
 // the same CFG_SECTIONS table the config page itself uses.
 const CFG_ICONS = {app:'settings', frigate:'link', providers:'bell', routing:'filter', general:'sliders', genai:'sparkles', threat:'alert', quiet:'mute'};
@@ -13263,7 +13866,8 @@ function routeFromHash(){
   if(a==='controls') return controlsRoute(b);
   if(a==='templates' || a==='setup') return {page:a, sec:null, leaf:b};
   if(a==='system') return {page:'system', sec:null, leaf:b};
-  if(['dashboard','history','feedback'].indexOf(a)>=0) return {page:a, sec:null, leaf:null};
+  if(a==='pipeline') return {page:'topology', sec:null, leaf:null};
+  if(['dashboard','topology','history','feedback'].indexOf(a)>=0) return {page:a, sec:null, leaf:null};
   return null;
 }
 // v0.1.6: hash routing drives the deep-link leaf too — the leaf is kept
@@ -13281,6 +13885,7 @@ const NAV_GROUPS = [
 ];
 const NAV_ITEMS = [
   {key:'dashboard', page:'dashboard', icon:'i-activity', labelKey:'page.dashboard', group:'monitor'},
+  {key:'topology', page:'topology', icon:'i-topo', labelKey:'page.topology', group:'monitor'},
   {key:'history', page:'history', icon:'i-clock', labelKey:'sb.history', group:'monitor'},
   {key:'feedback', page:'feedback', icon:'i-check', labelKey:'page.feedback', group:'monitor'},
   {key:'controls', page:'controls', icon:'i-toggle', labelKey:'page.controls', group:'control'},
