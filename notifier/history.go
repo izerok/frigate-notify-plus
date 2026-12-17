@@ -345,8 +345,11 @@ func prependHistory(entry HistoryEntry) string {
 					if entry.ReasonArgs != nil {
 						e.ReasonArgs = entry.ReasonArgs
 					}
-					historyEntries = append(historyEntries[:i], historyEntries[i+1:]...)
-					historyEntries = append([]HistoryEntry{e}, historyEntries...)
+					// Move to front in place: allocating a fresh
+					// retention-sized slice per entry (544 B x retention)
+					// made ledger writes GC-bound under event storms.
+					copy(historyEntries[1:i+1], historyEntries[:i])
+					historyEntries[0] = e
 					appendHistoryLocked(e)
 					recordStats(entry)
 					recordMetrics(entry)
@@ -356,10 +359,16 @@ func prependHistory(entry HistoryEntry) string {
 			}
 		}
 	}
-	historyEntries = append([]HistoryEntry{entry}, historyEntries...)
+	// Prepend in place (see the coalesce path): shift the retained
+	// window right by one instead of allocating a new slice per entry.
 	if len(historyEntries) > historyRetention {
 		historyEntries = historyEntries[:historyRetention]
 	}
+	if len(historyEntries) < historyRetention {
+		historyEntries = append(historyEntries, HistoryEntry{})
+	}
+	copy(historyEntries[1:], historyEntries[:len(historyEntries)-1])
+	historyEntries[0] = entry
 	appendHistoryLocked(entry)
 	recordStats(entry)
 	recordMetrics(entry)
