@@ -40,13 +40,45 @@ func LogFilePath() string {
 }
 
 var (
-	diagURLRe    = regexp.MustCompile(`https?://[^\s"'\\]+`)
-	diagSecretRe = regexp.MustCompile(`(?i)((?:token|password|passwd|secret|api[_-]?key|device[_-]?key|authorization)["']?\s*[:=]\s*["']?)([^\s"',}]+)`)
+	diagURLRe = regexp.MustCompile(`https?://[^\s"'\\]+`)
+	// Bearer/Basic first: the generic rule below would mask only the
+	// scheme word ("Authorization: REDACTED <token>") and leave the
+	// credential itself in the bundle.
+	diagAuthSchemeRe = regexp.MustCompile(`(?i)((?:authorization)["']?\s*[:=]\s*["']?)(?:bearer|basic)\s+[^\s"',}]+`)
+	// Every credential-bearing config key, not just token/password:
+	// a trace-level log line carries the whole config as JSON, so the
+	// bundle redactor must cover the same keys the backup redactor
+	// strips (userkey/topic/chatid/account/webhook/proxy included).
+	diagSecretRe = regexp.MustCompile(`(?i)((?:token|password|passwd|secret|api[_-]?key|device[_-]?key|userkey|topic|chatid|account|webhook|proxy|authorization)["']?\s*[:=]\s*["']?)([^\s"',}]+)`)
+	// List/object-valued credentials in that JSON dump: Apprise urls
+	// embed whole service credentials (often non-http schemes the URL
+	// rule never sees), Signal recipients are phone numbers, and
+	// headers/params values are arbitrary auth material. The whole
+	// value goes; the key name stays for diagnosis.
+	diagSecretListRe = regexp.MustCompile(`(?i)("(?:urls|recipients|headers|params)"\s*:\s*)(\[[^\]]*\])`)
+	// "url"/"server" values in the config dump: the heartbeat ping
+	// URL and webhook server URLs carry the credential in the path,
+	// possibly too short for RedactURL's token-shape heuristic.
+	// Keep scheme+host, drop the rest.
+	diagURLValueRe = regexp.MustCompile(`(?i)("(?:url|server)"\s*:\s*")(https?://[^"]+)(")`)
 )
 
 // redactLogLine masks credential-shaped content in one log line.
 func redactLogLine(line string) string {
+	line = diagURLValueRe.ReplaceAllStringFunc(line, func(m string) string {
+		parts := diagURLValueRe.FindStringSubmatch(m)
+		u := parts[2]
+		if i := strings.Index(u, "://"); i >= 0 {
+			rest := u[i+3:]
+			if slash := strings.IndexAny(rest, "/?#"); slash >= 0 {
+				u = u[:i+3] + rest[:slash] + "/REDACTED"
+			}
+		}
+		return parts[1] + u + parts[3]
+	})
 	line = diagURLRe.ReplaceAllStringFunc(line, util.RedactURL)
+	line = diagAuthSchemeRe.ReplaceAllString(line, "${1}REDACTED")
+	line = diagSecretListRe.ReplaceAllString(line, "${1}[\"REDACTED\"]")
 	line = diagSecretRe.ReplaceAllString(line, "${1}REDACTED")
 	return line
 }

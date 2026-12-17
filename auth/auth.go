@@ -302,13 +302,26 @@ func openPath(path string) bool {
 	return false
 }
 
+// gatedPath reports whether a path needs a session when auth is on:
+// the API, /metrics, and the generated API docs/schema (the schema
+// names every endpoint and field; no reason to publish it to anyone
+// who can reach the port once a password is set).
+func gatedPath(path string) bool {
+	return strings.HasPrefix(path, "/api/v1/") || path == "/metrics" ||
+		path == "/docs" || path == "/openapi.json" || path == "/openapi.yaml" ||
+		strings.HasPrefix(path, "/schemas/")
+}
+
 // Middleware gates /api/v1/* (and /metrics, when enabled) behind the
 // session when auth is enabled.
 // The console HTML itself is served openly; it renders the login
 // screen when the API answers 401.
 func Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if Enabled() && (strings.HasPrefix(r.URL.Path, "/api/v1/") || r.URL.Path == "/metrics") &&
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		if Enabled() && gatedPath(r.URL.Path) &&
 			!openPath(r.URL.Path) && !validToken(TokenFromRequest(r)) {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusUnauthorized)

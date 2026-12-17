@@ -19,6 +19,30 @@ func TestRedactLogLine(t *testing.T) {
 		{`device_key=KEYKEYKEY failed`, "KEYKEYKEY", "REDACTED"},
 		{`password: hunter2hunter`, "hunter2hunter", "REDACTED"},
 		{`plain line about camera front_door`, "", "front_door"},
+		// Trace-level config dump shapes: every credential-bearing key
+		// the backup redactor strips must also be masked in the log
+		// tail, or the "always redacted" bundle leaks them.
+		{`{"userkey":"USERKEYSECRET","topic":"TOPICSECRET","chatid":"CHATIDSECRET"}`,
+			"USERKEYSECRET", "REDACTED"},
+		{`{"topic":"TOPICSECRET"}`, "TOPICSECRET", "REDACTED"},
+		{`{"chatid":"CHATIDSECRET"}`, "CHATIDSECRET", "REDACTED"},
+		{`{"account":"+8613800000000","recipients":["+8613900000000"]}`,
+			"+8613800000000", "REDACTED"},
+		{`{"recipients":["+8613900000000"]}`, "+8613900000000", "REDACTED"},
+		{`{"urls":["tgram://BOTTOKSECRET/123","mailto://user:MAILPASS@smtp.example.com"]}`,
+			"BOTTOKSECRET", "REDACTED"},
+		{`{"urls":["mailto://user:MAILPASS@smtp.example.com"]}`, "MAILPASS", "REDACTED"},
+		{`{"headers":[{"X-Custom-Auth":"HEADERSECRET"}]}`, "HEADERSECRET", "REDACTED"},
+		{`{"params":[{"api_key":"PARAMSECRET"}]}`, "PARAMSECRET", "REDACTED"},
+		// The scheme word must not be the only thing masked.
+		{`{"Authorization":"Bearer BEARERSECRET"}`, "BEARERSECRET", "REDACTED"},
+		{`Authorization: Basic BASICSECRET`, "BASICSECRET", "REDACTED"},
+		{`{"webhook":"https://discord.com/api/webhooks/123/WEBHOOKSECRET"}`,
+			"WEBHOOKSECRET", "REDACTED"},
+		// Short path secrets under url/server keys (heartbeat ping,
+		// webhook profile): too short for the token-shape heuristic.
+		{`{"monitor":{"url":"https://hc-ping.com/PINGSECRET"}}`, "PINGSECRET", "hc-ping.com/REDACTED"},
+		{`{"server":"http://127.0.0.1:9000/hook/SHORTSECRET"}`, "SHORTSECRET", "127.0.0.1:9000/REDACTED"},
 	}
 	for _, c := range cases {
 		out := redactLogLine(c.in)

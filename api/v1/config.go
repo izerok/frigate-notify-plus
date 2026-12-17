@@ -69,9 +69,10 @@ func GetConfig(ctx context.Context, input *struct{}) (*ConfigOutput, error) {
 	resp.Body.Defaults = config.DefaultConfig
 	resp.Body.Version = config.CurrentVersion()
 
+	// No response body in the log: GET /config returns every
+	// credential the console edits (see config.Load).
 	log.Trace().
 		Str("uri", V1_PREFIX+"/config").
-		Interface("response_json", resp.Body).
 		Msg("Sent API response")
 
 	return resp, nil

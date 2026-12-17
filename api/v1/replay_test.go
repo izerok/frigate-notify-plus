@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"testing"
 
 	"github.com/danielgtaylor/huma/v2/humatest"
@@ -141,5 +142,59 @@ func TestPutConfigStillRejectsFormShape(t *testing.T) {
 		"config": formShapeConfig(frigateURL)})
 	if resp.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("form-shape save: got %d, want 422: %s", resp.Code, resp.Body.String())
+	}
+}
+
+// The proposal preview (third preview entry point) replays the ledger
+// through the config as it would read after approval, without applying
+// anything: the running config, the config file and the proposal list
+// are all untouched, and a stale/unknown id is refused 409 exactly as
+// approve would refuse it.
+func TestProposalPreviewDoesNotApply(t *testing.T) {
+	api, _ := setupFeedbackAPI(t)
+	markFalse(t, api, 9)
+	proposals := getProposals(t, api)
+	if len(proposals) != 1 || proposals[0].Patch == nil {
+		t.Fatalf("proposals = %+v, want one patch proposal", proposals)
+	}
+	p := proposals[0]
+	before, err := os.ReadFile(config.ConfigFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	resp := api.Post("/api/v1/feedback/proposals/"+p.ID+"/preview", map[string]any{"days": 7})
+	if resp.Code != http.StatusOK {
+		t.Fatalf("proposal preview: %d %s", resp.Code, resp.Body.String())
+	}
+	var out struct {
+		ID           string `json:"id"`
+		PatchSummary string `json:"patch_summary_zh"`
+		Preview      struct {
+			Sample int `json:"sample"`
+		} `json:"preview"`
+	}
+	if err := json.Unmarshal(resp.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.ID != p.ID || out.PatchSummary == "" || out.Preview.Sample == 0 {
+		t.Errorf("preview output = %+v, want id/summary/sample", out)
+	}
+	// Nothing applied: no rule in the running config, file unchanged,
+	// proposal still listed for a real approve/dismiss decision.
+	if n := len(config.ConfigData.Alerts.Routing.Rules); n != 0 {
+		t.Errorf("routing rules after preview = %d, want 0 (preview must not apply)", n)
+	}
+	after, err := os.ReadFile(config.ConfigFile)
+	if err != nil || string(after) != string(before) {
+		t.Errorf("config file changed by preview: %v", err)
+	}
+	if got := getProposals(t, api); len(got) != 1 {
+		t.Errorf("proposals after preview = %+v, want still 1", got)
+	}
+
+	resp = api.Post("/api/v1/feedback/proposals/fb-nonexistent/preview", map[string]any{"days": 7})
+	if resp.Code != http.StatusConflict {
+		t.Errorf("preview unknown id: %d, want 409 (%s)", resp.Code, resp.Body.String())
 	}
 }

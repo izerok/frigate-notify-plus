@@ -141,3 +141,37 @@ func TestLoginLockout(t *testing.T) {
 		t.Fatalf("other address locked out: %v", err)
 	}
 }
+
+// With a password set, the generated API docs/schema are gated like
+// the API itself, and every response carries the baseline security
+// headers (the console is never meant to be framed or sniffed).
+func TestMiddlewareGatesDocsAndSetsSecurityHeaders(t *testing.T) {
+	setupAuth(t)
+	if _, err := SetPassword("", "correct horse battery"); err != nil {
+		t.Fatal(err)
+	}
+	handler := Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(200)
+	}))
+	for _, path := range []string{"/docs", "/openapi.json", "/openapi.yaml", "/schemas/Config.json"} {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, httptest.NewRequest("GET", path, nil))
+		if rec.Code != 401 {
+			t.Errorf("%s no-session status = %d, want 401", path, rec.Code)
+		}
+	}
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequest("GET", "/", nil))
+	if rec.Code != 200 {
+		t.Fatalf("console HTML status = %d, want 200 (login screen renders client-side)", rec.Code)
+	}
+	for header, want := range map[string]string{
+		"X-Content-Type-Options": "nosniff",
+		"X-Frame-Options":        "DENY",
+		"Referrer-Policy":        "no-referrer",
+	} {
+		if got := rec.Header().Get(header); got != want {
+			t.Errorf("%s = %q, want %q", header, got, want)
+		}
+	}
+}

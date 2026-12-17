@@ -3212,7 +3212,14 @@ details.menu-up>.menu-items,details.menu-up>.prof-menu-items,details.menu-up>.ro
 </div>
 <div id="toast" role="status" aria-live="polite"></div>
 <script>
-const SECRET_HINT = /token|password|secret|passwd|api[_-]?key|device[_-]?key|^monitor\.url$/i;
+// Credential-bearing fields render as password inputs and stay out of
+// card summaries/diffs. Anchored alternatives cover the keys whose
+// names do not say so: Pushover userkey, ntfy topic (a bearer name),
+// Discord/Mattermost webhook URLs, a webhook profile's server URL
+// (secret in the path), Apprise urls and Signal recipients — the same
+// set the backup/diagnostic redactors strip. Anchors keep lookalikes
+// (mqtt topic_prefix) readable.
+const SECRET_HINT = /token|password|secret|passwd|api[_-]?key|device[_-]?key|^monitor\.url$|(?:^|\.)(?:userkey|topic|webhook|urls|recipients)$|\.webhook\.\d+\.server$/i;
 // Proxy settings are addresses, not secrets — but a proxy address may embed
 // user:password credentials, and those must be masked like any other secret.
 const PROXY_HINT = /(^|\.)proxy(\.url)?$/;
@@ -4935,12 +4942,12 @@ function toggleProfCard(ev, key){
   expandedProf = (expandedProf===key) ? null : key;
   document.querySelectorAll('#configBox .profile-card').forEach(c=>c.classList.toggle('expanded', c.dataset.profkey===expandedProf));
 }
-function profSummary(p){
+function profSummary(p, provider, idx){
   const parts = [];
   for(const k of ['server','webhook','topic','chatid','channel','roomid','username','account']){
     const v = p[k];
     if(v===undefined||v===null||v==='') continue;
-    parts.push(fieldLabel(k)+': '+(SECRET_HINT.test(k) ? '•••' : String(v)));
+    parts.push(fieldLabel(k)+': '+(SECRET_HINT.test('alerts.'+provider+'.'+idx+'.'+k) ? '•••' : String(v)));
     if(parts.length>=2) break;
   }
   return parts.join(' · ') || t('prof.noConnInfo');
@@ -9720,7 +9727,7 @@ function providerHtml(al){
         + '<div class="profile-head" onclick="toggleProfCard(event, \''+profKey+'\')">'
         + '<span class="prof-dot '+(((window.__chanBad||{})[profKey])?'bad':(enabled?'on':'off'))+'" title="'+(enabled?t('common.enabled'):t('common.disabled'))+'"></span>'
         + '<b>'+esc(label)+' #'+i+'</b>' + (((window.__chanBad||{})[profKey]) ? '<span class="pill bad">'+esc(t('ui.recentFail'))+'</span>' : '')
-        + '<span class="prof-summary" title="'+esc(profSummary(p))+'">'+esc(profSummary(p))+'</span>'
+        + '<span class="prof-summary" title="'+esc(profSummary(p, key, i))+'">'+esc(profSummary(p, key, i))+'</span>'
         + '<span class="prof-actions">'
         + '<label class="prof-enable" title="'+(enabled?t('prov.enabledTitle'):t('prov.disabledTitle'))+'"><input type="checkbox" data-path="alerts.'+key+'.'+i+'.enabled"'+(enabled?' checked':'')+t('prov.enableAria')+esc(label)+' #'+i+'"></label>'
         + '<button type="button" class="btn btn-sm prof-test-head" onclick="testProfile(\''+key+'\','+i+',this)">'+esc(t('ui.testSend'))+'</button>'
