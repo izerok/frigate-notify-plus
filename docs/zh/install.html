@@ -42,8 +42,8 @@ main img.shot{width:100%;border-radius:12px;border:1px solid #d3dcea;margin:16px
 <pre>docker run -d --name frigate-notify-plus --network host \
   -v /srv/frigate-notify-plus:/data \
   -e TZ=Asia/Shanghai \
-  ghcr.io/izerok/frigate-notify-plus:v0.26.1</pre>
-<p>Docker Hub 镜像内容一致：<code>zerozzcc/frigate-notify-plus:v0.26.1</code>。amd64 与 arm64 都有。</p>
+  ghcr.io/izerok/frigate-notify-plus:v0.27.0</pre>
+<p>Docker Hub 镜像内容一致：<code>zerozzcc/frigate-notify-plus:v0.27.0</code>。amd64 与 arm64 都有。</p>
 <ul>
 <li><code>--network host</code>：控制台监听 8000，HomeKit 桥监听 51826，host 网络最省事。</li>
 <li><code>/data</code> 放全部状态：配置、开关、账本、备份、HomeKit 配对、控制台密码。整目录拷贝（停服务后）才是完整备份；控制台内的备份归档不含 HomeKit 配对、账本与密码。</li>
