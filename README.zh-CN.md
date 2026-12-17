@@ -62,7 +62,7 @@
 
 ## 安装
 
-需要局域网内可达的 Frigate 0.18.x 和 Docker。GenAI 功能需要 Frigate 配好带 `descriptions` 角色的 [GenAI provider](https://docs.frigate.video/configuration/genai/)。GHCR 与 Docker Hub 双镜像，内容一致（amd64 + arm64）：
+需要局域网内可达的 Frigate 0.18.x 和 Docker。GenAI 功能需要 Frigate 配好带 `descriptions` 角色的 [GenAI provider](https://docs.frigate.video/configuration/genai/genai_config/)。GHCR 与 Docker Hub 双镜像，内容一致（amd64 + arm64）：
 
 ```bash
 docker run -d --name frigate-notify-plus --network host \
