@@ -21,7 +21,7 @@ the embedded copy; deleting it restores the factory default. Without a data dire
 
 Custom message templates can be defined by configuring the `template` section of any notification provider.
 
-By default, Frigate-Notify-Plus includes a few templates that it uses for building notification messages: [HTML](https://github.com/izerok/frigate-notify-plus/blob/main/templates/html.template), [Plaintext](https://github.com/izerok/frigate-notify-plus/blob/main/templates/plaintext.template), [Markdown](https://github.com/izerok/frigate-notify-plus/blob/main/templates/markdown.template), and [JSON](https://github.com/izerok/frigate-notify-plus/blob/main/templates/json.template). All of these are the same message contents, but formatted differently for different notification providers. As you define your own custom templates, it may be helpful to reference these.
+By default, Frigate-Notify-Plus includes a few templates that it uses for building notification messages: [HTML](https://github.com/izerok/frigate-notify-plus/blob/main/templates/html.template), [Plaintext](https://github.com/izerok/frigate-notify-plus/blob/main/templates/plaintext.template), [Markdown](https://github.com/izerok/frigate-notify-plus/blob/main/templates/markdown.template). All of these are the same message contents, but formatted differently for different notification providers. As you define your own custom templates, it may be helpful to reference these.
 
 !!! note
     Each notification provider has it's own supported/unsupported formats, so be sure to check before defining a custom template.
@@ -131,7 +131,7 @@ The list below doesn't contain every possible variable, just a few of the most c
 | .Extra.Description         | GenAI-generated object description |
 
 !!! note
-    GenAI variables are only populated when Frigate has [GenAI](https://docs.frigate.video/configuration/genai/) configured and the event has GenAI metadata available. When no GenAI data is present, these variables will be empty strings. Use conditional template logic (e.g. `{{ if ge (len .Extra.GenAITitle) 1 }}...{{ end }}`) to handle this gracefully.
+    GenAI variables are only populated when Frigate has [GenAI](https://docs.frigate.video/configuration/genai/genai_config/) configured and the event has GenAI metadata available. When no GenAI data is present, these variables will be empty strings. Use conditional template logic (e.g. `{{ if ge (len .Extra.GenAITitle) 1 }}...{{ end }}`) to handle this gracefully.
 
 !!! note
     The default Telegram notification appends `.Extra.GenAIObservations` as a bulleted timeline when the GenAI update edits the already-sent message. Custom templates are rendered as-is, so include the variable yourself if you want the timeline.
