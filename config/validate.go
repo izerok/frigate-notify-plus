@@ -432,7 +432,7 @@ func (c *Config) validateFrigateServer(offline bool) []string {
 	max_attempts := c.Frigate.StartupCheck.Attempts
 	interval := c.Frigate.StartupCheck.Interval
 
-	if max_attempts == 0 {
+	if max_attempts < 1 {
 		max_attempts = 5
 	}
 	if interval == 0 {
@@ -495,31 +495,38 @@ func (c *Config) validateFrigateServer(offline bool) []string {
 
 	// Test connectivity to Frigate
 	log.Debug().Msg("Checking connection to Frigate server...")
-	current_attempt := 1
+	// attempts is the number of probes (minimum 1): probe exactly that
+	// many times. The old `< max_attempts` loop probed max-1 times and,
+	// at attempts=1, never probed at all yet reported "max attempts
+	// reached", so a config with startup_check.attempts: 1 could never
+	// start even with Frigate reachable.
+	connected := false
 	var version int
-	for current_attempt < max_attempts {
+	for current_attempt := 1; current_attempt <= max_attempts; current_attempt++ {
 		version, err = util.GetFrigateVersion(c.Frigate.Headers)
-		if err != nil {
-			Internal.Status.Frigate.API = "unreachable"
-			log.Warn().
-				Err(err).
-				Int("attempt", current_attempt).
-				Int("max_tries", max_attempts).
-				Int("interval", interval).
-				Msgf("Cannot reach Frigate server at %v", url)
-			time.Sleep(time.Duration(interval) * time.Second)
-			current_attempt += 1
-		} else {
+		if err == nil {
 			Internal.FrigateVersion = version
+			connected = true
 			break
 		}
+		Internal.Status.Frigate.API = "unreachable"
+		log.Warn().
+			Err(err).
+			Int("attempt", current_attempt).
+			Int("max_tries", max_attempts).
+			Int("interval", interval).
+			Msgf("Cannot reach Frigate server at %v", url)
+		if current_attempt < max_attempts {
+			time.Sleep(time.Duration(interval) * time.Second)
+		}
 	}
-	if current_attempt == max_attempts {
+	if !connected {
 		Internal.Status.Frigate.API = "unreachable"
 		log.Error().
 			Err(err).
 			Msgf("Max attempts reached - Cannot reach Frigate server at %v", url)
 		connectivityErrors = append(connectivityErrors, "Max attempts reached - Cannot reach Frigate server at "+url)
+		return connectivityErrors
 	}
 
 	log.Info().Msgf("Successfully connected to %v", url)
