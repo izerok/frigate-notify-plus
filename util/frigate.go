@@ -41,7 +41,17 @@ func GetFrigateVersion(headers []map[string]string) (int, error) {
 		return 0, err
 	}
 
-	version, _ := strconv.Atoi(strings.Split(string(response), ".")[1])
+	// Frigate answers /api/version with a bare "0.18.4" string. Guard
+	// the split: an unexpected body (proxy error page, auth HTML)
+	// previously panicked on the missing second component.
+	parts := strings.Split(strings.TrimSpace(string(response)), ".")
+	if len(parts) < 2 {
+		return 0, fmt.Errorf("unexpected frigate version response %q", strings.TrimSpace(string(response)))
+	}
+	version, err := strconv.Atoi(parts[1])
+	if err != nil {
+		return 0, fmt.Errorf("unexpected frigate version response %q", strings.TrimSpace(string(response)))
+	}
 	return version, nil
 }
 
