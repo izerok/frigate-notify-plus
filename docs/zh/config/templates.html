@@ -286,7 +286,7 @@
 </div>
 <h2 id="alert-templates">通知模板</h2>
 <p>可以通过配置任何通知渠道的 <code>template</code> 部分来定义自定义消息模板。</p>
-<p>默认情况下，Frigate-Notify-Plus 内置了几个用于构建通知消息的模板：<a href="https://github.com/izerok/frigate-notify-plus/blob/main/templates/html.template">HTML</a>、<a href="https://github.com/izerok/frigate-notify-plus/blob/main/templates/plaintext.template">Plaintext</a>、<a href="https://github.com/izerok/frigate-notify-plus/blob/main/templates/markdown.template">Markdown</a> 和 <a href="https://github.com/izerok/frigate-notify-plus/blob/main/templates/json.template">JSON</a>。这些模板的消息内容相同，只是针对不同通知渠道采用了不同格式。在定义你自己的自定义模板时，参考它们可能会有帮助。</p>
+<p>默认情况下，Frigate-Notify-Plus 内置了几个用于构建通知消息的模板：<a href="https://github.com/izerok/frigate-notify-plus/blob/main/templates/html.template">HTML</a>、<a href="https://github.com/izerok/frigate-notify-plus/blob/main/templates/plaintext.template">Plaintext</a>、<a href="https://github.com/izerok/frigate-notify-plus/blob/main/templates/markdown.template">Markdown</a> 和。这些模板的消息内容相同，只是针对不同通知渠道采用了不同格式。在定义你自己的自定义模板时，参考它们可能会有帮助。</p>
 <div class="admonition note">
 <p class="admonition-title">Note</p>
 <p>每个通知渠道都有自己支持/不支持的格式，因此在定义自定义模板前请务必确认。</p>
@@ -464,7 +464,7 @@
 </table>
 <div class="admonition note">
 <p class="admonition-title">Note</p>
-<p>GenAI 变量只有当 Frigate 配置了 <a href="https://docs.frigate.video/configuration/genai/">GenAI</a> 且事件有可用的 GenAI 元数据时才会被填充。没有 GenAI 数据时，这些变量为空字符串。使用条件模板逻辑（例如 <code>{{ if ge (len .Extra.GenAITitle) 1 }}...{{ end }}</code>）来优雅地处理这种情况。</p>
+<p>GenAI 变量只有当 Frigate 配置了 <a href="https://docs.frigate.video/configuration/genai/genai_config/">GenAI</a> 且事件有可用的 GenAI 元数据时才会被填充。没有 GenAI 数据时，这些变量为空字符串。使用条件模板逻辑（例如 <code>{{ if ge (len .Extra.GenAITitle) 1 }}...{{ end }}</code>）来优雅地处理这种情况。</p>
 </div>
 <div class="admonition note">
 <p class="admonition-title">Note</p>
