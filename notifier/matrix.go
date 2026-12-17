@@ -2,6 +2,7 @@ package notifier
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"time"
 
@@ -71,7 +72,15 @@ func SendMatrix(event models.Event, snapshot io.Reader, provider notifMeta) Deli
 		Identifier: mautrix.UserIdentifier{Type: mautrix.IdentifierTypeUser, User: profile.Username},
 		Password:   profile.Password,
 	}
-	ch.Init(context.Background())
+	if err := ch.Init(context.Background()); err != nil {
+		log.Warn().
+			Str("event_id", event.ID).
+			Str("provider", "Matrix").
+			Err(err).
+			Int("provider_id", provider.index).
+			Msg("Unable to send alert")
+		return deliveryFailureErr(err)
+	}
 	m.Crypto = ch
 
 	// Join room if needed
@@ -90,7 +99,22 @@ func SendMatrix(event models.Event, snapshot io.Reader, provider notifMeta) Deli
 	if event.HasSnapshot {
 		var media *mautrix.RespMediaUpload
 		img, _ := io.ReadAll(snapshot)
-		media, _ = m.UploadMedia(context.Background(), mautrix.ReqUploadMedia{ContentBytes: img, ContentType: "image/jpeg", FileName: "snapshot.jpg"})
+		media, err = m.UploadMedia(context.Background(), mautrix.ReqUploadMedia{ContentBytes: img, ContentType: "image/jpeg", FileName: "snapshot.jpg"})
+		if err != nil || media == nil || media.ContentURI.CUString() == "" {
+			// A failed upload must fail the delivery: previously the
+			// error was dropped and an m.image with no url was sent,
+			// reported as a successful alert.
+			if err == nil {
+				err = fmt.Errorf("matrix media upload returned no content URI")
+			}
+			log.Warn().
+				Str("event_id", event.ID).
+				Str("provider", "Matrix").
+				Err(err).
+				Int("provider_id", provider.index).
+				Msg("Unable to send alert")
+			return deliveryFailureErr(err)
+		}
 		_, err = m.SendMessageEvent(context.Background(), id.RoomID(profile.RoomID), evt.EventMessage, &evt.MessageEventContent{
 			MsgType: evt.MsgImage,
 			Body:    "snapshot.jpg",
@@ -109,8 +133,16 @@ func SendMatrix(event models.Event, snapshot io.Reader, provider notifMeta) Deli
 	}
 
 	// Send event details
+	// The Matrix spec requires a plain-text body alongside the HTML
+	// formatted_body; clients that do not render HTML showed an empty
+	// message when body was left blank.
+	plain := message
+	if profile.Template == "" {
+		plain = renderMessage("plaintext", event, "message", "Matrix")
+	}
 	_, err = m.SendMessageEvent(context.Background(), id.RoomID(profile.RoomID), evt.EventMessage, &evt.MessageEventContent{
 		MsgType:       evt.MsgText,
+		Body:          plain,
 		Format:        "org.matrix.custom.html",
 		FormattedBody: message,
 	})

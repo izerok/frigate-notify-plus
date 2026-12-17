@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net/url"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -34,8 +35,17 @@ func SendDiscordMessage(event models.Event, snapshot io.Reader, provider notifMe
 	// does), a URL routes the delivery through it, and "direct" really
 	// disables proxies; gating on Configured would leave "direct" profiles
 	// on the library client, which still honours HTTP(S)_PROXY.
+	restOpts := []rest.ConfigOpt{rest.WithHTTPClient(proxyx.Client(profile.Proxy, 20*time.Second, false))}
+	// disgo's REST client defaults to discord.com regardless of the
+	// webhook URL's host, which silently ignores Discord-compatible
+	// webhook endpoints (and makes the send path untestable against a
+	// local receiver). Derive the API base from the webhook URL; for a
+	// genuine discord.com webhook this is identical to the default.
+	if u, perr := url.Parse(profile.Webhook); perr == nil && u.Scheme != "" && u.Host != "" {
+		restOpts = append(restOpts, rest.WithURL(u.Scheme+"://"+u.Host+"/api/"))
+	}
 	client, err := webhook.NewWithURL(profile.Webhook,
-		webhook.WithRestClientConfigOpts(rest.WithHTTPClient(proxyx.Client(profile.Proxy, 20*time.Second, false))))
+		webhook.WithRestClientConfigOpts(restOpts...))
 	if err != nil {
 		log.Warn().
 			Str("event_id", event.ID).

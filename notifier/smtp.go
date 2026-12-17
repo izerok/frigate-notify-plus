@@ -114,6 +114,15 @@ func SendSMTP(event models.Event, snapshot io.Reader, provider notifMeta) Delive
 		clientOpts = append(clientOpts, mail.WithDialContextFunc(proxyx.DialContext(profile.Proxy)))
 	}
 	c, err := mail.NewClient(profile.Server, clientOpts...)
+	if err != nil {
+		log.Warn().
+			Str("event_id", event.ID).
+			Str("provider", "SMTP").
+			Err(err).
+			Int("provider_id", provider.index).
+			Msg("Unable to send alert")
+		return deliveryFailureErr(err)
+	}
 	// Add authentication params if needed
 	if profile.User != "" && profile.Password != "" {
 		c.SetUsername(profile.User)
@@ -154,16 +163,6 @@ func SendSMTP(event models.Event, snapshot io.Reader, provider notifMeta) Delive
 	// Disable certificate verification if needed
 	if profile.Insecure {
 		c.SetTLSConfig(&tls.Config{InsecureSkipVerify: true})
-	}
-
-	if err != nil {
-		log.Warn().
-			Str("event_id", event.ID).
-			Str("provider", "SMTP").
-			Err(err).
-			Int("provider_id", provider.index).
-			Msg("Unable to send alert")
-		return deliveryFailureErr(err)
 	}
 
 	log.Trace().
