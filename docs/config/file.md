@@ -318,7 +318,7 @@ All alert providers (Discord, Gotify, etc) also support optional filters & the a
     - **targets** (Optional) - Provider profiles that receive the alerts; if empty, every enabled provider receives them
     - The console card lives under General alerts → Disconnect alerts
 - **genai** (Optional)
-    - Settings for Frigate's [GenAI](https://docs.frigate.video/configuration/genai/) feature support
+    - Settings for Frigate's [GenAI](https://docs.frigate.video/configuration/genai/genai_config/) feature support
     - When Frigate has GenAI configured, it generates AI descriptions for review events including a title, scene summary, threat level, and object descriptions
     - These are automatically included in notifications when available
     - **enabled** (Optional - Default: `true`)
