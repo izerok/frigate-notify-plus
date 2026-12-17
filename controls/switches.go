@@ -876,6 +876,25 @@ func LoadSwitches() {
 			changed = true
 		}
 	}
+	// Legacy pre-split switches: before the instant/scheduled target
+	// kinds existed, users created custom switches named
+	// instant_notify / scheduled_notify bound to "all". A custom
+	// "all" switch gates nothing (only the global row does), so such
+	// a switch silently does nothing after upgrade — OFF no longer
+	// stops anything. Warn loudly instead of migrating silently:
+	// deleting and recreating it with the new kind keeps the slug
+	// (and therefore the MQTT topics) but assigns a fresh aid.
+	for slug, want := range map[string]string{
+		"instant_notify":   TargetInstant,
+		"scheduled_notify": TargetScheduled,
+	} {
+		if row, ok := file.Switches[slug]; ok && row.Type == TypeCustom && row.Target.Kind != want {
+			log.Warn().
+				Str("switch", slug).
+				Str("target_kind", row.Target.Kind).
+				Msgf("Switch %q is bound to %q, which gates nothing; delete and recreate it with target kind %q (same slug keeps its MQTT topics) for it to take effect", slug, row.Target.Kind, want)
+		}
+	}
 	swMu.Lock()
 	switches = file.Switches
 	scenes = file.Scenes

@@ -191,7 +191,9 @@ func SaveConfig(cfg Config, skipBackup bool) error {
 		switch {
 		case err == nil:
 			newFile := fmt.Sprintf("%s-%s.bak", ConfigFile, time.Now().Format("20060102150405"))
-			backupFile, cerr := os.Create(newFile)
+			// 0600: the backup carries the same channel secrets as
+			// config.yml (state backup zips and auth.json are 0600 too).
+			backupFile, cerr := os.OpenFile(newFile, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0600)
 			if cerr != nil {
 				original.Close()
 				log.Error().Err(cerr).Msg("Unable to create config backup")
@@ -215,9 +217,15 @@ func SaveConfig(cfg Config, skipBackup bool) error {
 		}
 	}
 
-	if err := os.WriteFile(ConfigFile, data, 0644); err != nil {
+	// 0600: config.yml carries channel secrets. WriteFile's perm only
+	// applies on creation, so chmod too — an existing 0644 file (the
+	// old default) is tightened on its next console save.
+	if err := os.WriteFile(ConfigFile, data, 0600); err != nil {
 		log.Error().Err(err).Msg("Unable to save config")
 		return fmt.Errorf("unable to save config: %w", err)
+	}
+	if err := os.Chmod(ConfigFile, 0600); err != nil {
+		log.Warn().Err(err).Msg("Unable to tighten config file permissions to 0600")
 	}
 
 	log.Info().Msg("Config file saved")
