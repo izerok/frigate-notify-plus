@@ -8,3 +8,8 @@ rust-version.workspace = true
 [dependencies]
 fnp-core.workspace = true
 serde.workspace = true
+serde_json.workspace = true
+reqwest.workspace = true
+lettre.workspace = true
+tokio.workspace = true
+tracing.workspace = true

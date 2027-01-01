@@ -293,7 +293,11 @@ async fn csrf_origin_mismatch_rejected() {
 }
 
 #[tokio::test]
-async fn reconcile_partial_failure_leaves_no_rows() {
+async fn reconcile_ignores_client_list_and_creates_nothing_without_engine() {
+    // R2: reconcile authority is the server-side Frigate camera
+    // list; a client-supplied list is ignored (aid-burn guard).
+    // With no engine attached the honest answer is 503, and no
+    // switch rows appear.
     let app = app_with(
         "frigate:\n  server: http://f:5000\n",
         &fixture("switches/sample-data.json"),
@@ -307,12 +311,12 @@ async fn reconcile_partial_failure_leaves_no_rows() {
         vec![],
     )
     .await;
-    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
     let (_, body) = call(app, "GET", "/api/v1/controls", None, vec![]).await;
     assert!(
         body["switches"]["switches"]
             .get("camera_good_cam")
             .is_none(),
-        "partial reconcile leaked into memory: {body}"
+        "client list leaked into switches: {body}"
     );
 }

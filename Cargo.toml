@@ -33,6 +33,15 @@ hmac = "0.12"
 base64 = "0.22"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+# Connection stack pinned by CONNECT-TEST (SPEC §4.3): rumqttc exact pin,
+# reqwest rustls-only (no OpenSSL), lettre rustls. `no_proxy()` is set on
+# every client builder in code; the system-proxy feature is not enabled,
+# so env proxies can never be inherited silently.
+reqwest = { version = "0.13.6", default-features = false, features = ["rustls", "json", "multipart", "cookies", "socks", "http2", "query"] }
+rumqttc = { version = "=0.25.1", default-features = false, features = ["use-rustls"] }
+lettre = { version = "0.11", default-features = false, features = ["smtp-transport", "tokio1-rustls-tls", "builder", "hostname", "pool"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+chrono-tz = "0.10"
 fnp-core = { path = "crates/fnp-core" }
 fnp-config = { path = "crates/fnp-config" }
 fnp-store = { path = "crates/fnp-store" }

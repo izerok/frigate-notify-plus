@@ -9,9 +9,11 @@
 //! The `homekit/` directory is never opened by this crate.
 
 pub mod auth;
+pub mod ledger;
 pub mod switches;
 
 pub use auth::{AuthError, AuthStore};
+pub use ledger::{Ledger, LedgerEntry, ScheduleState};
 pub use switches::{InstantState, SwitchError, SwitchesDoc};
 
 use std::path::Path;

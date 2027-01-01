@@ -1,7 +1,11 @@
 //! Assembly: resolve the data directory, load config/switches/auth,
-//! decide `default_mode`, serve the API. R1 starts no MQTT, no channel
-//! senders and no HomeKit — and says so in capabilities instead of
-//! faking connected state.
+//! decide `default_mode`, serve the API and run the R2 engine
+//! (MQTT ingest, judgement, 7 channels, scheduled summaries,
+//! ledger). HomeKit stays Null in M1 and says so.
+
+pub mod engine;
+pub mod shadow;
+pub use engine::Engine;
 
 use std::path::PathBuf;
 
@@ -14,6 +18,7 @@ pub struct RuntimeOptions {
 
 pub struct Loaded {
     pub state: fnp_api::AppState,
+    pub engine: std::sync::Arc<Engine>,
     pub port: u16,
     pub config_path: PathBuf,
     pub legacy_data_detected: bool,
@@ -88,7 +93,7 @@ pub fn load(options: &RuntimeOptions) -> Result<Loaded, String> {
         .map_err(|e| format!("loading {}: {e}", config_path.display()))?;
     let validation = config.validate();
     for e in &validation.errors {
-        tracing::error!(error = %e, "config validation error (serving anyway in R1; fix via patch API)");
+        tracing::error!(error = %e, "config validation error (serving anyway; fix via patch API)");
     }
     for w in &validation.warnings {
         tracing::warn!(warning = %w, "config validation warning");
@@ -150,8 +155,17 @@ pub fn load(options: &RuntimeOptions) -> Result<Loaded, String> {
         default_mode,
         "loaded data directory"
     );
+    let state = fnp_api::AppState::new(config, switches, auth, default_mode);
+    let engine = Engine::new(
+        state.config.clone(),
+        state.switches.clone(),
+        data_dir.clone(),
+        default_mode,
+    )?;
+    let state = state.with_services(engine.clone() as std::sync::Arc<dyn fnp_api::Services>);
     Ok(Loaded {
-        state: fnp_api::AppState::new(config, switches, auth, default_mode),
+        state,
+        engine,
         port,
         config_path,
         legacy_data_detected: legacy,
@@ -162,12 +176,12 @@ pub fn load(options: &RuntimeOptions) -> Result<Loaded, String> {
 
 pub async fn serve(options: RuntimeOptions) -> Result<(), String> {
     let loaded = load(&options)?;
+    // Engine runs regardless of the API toggle: MQTT ingest,
+    // judgement, channels and summaries are the product core.
+    loaded.engine.start();
     if !loaded.api_enabled {
-        // app.api.enabled=false is honoured: no port is bound. R1 has
-        // no other subsystem to run, so stay up (docker must not
-        // restart-loop) and say so until signalled.
         tracing::warn!(
-            "app.api.enabled=false: API not started; no other subsystem runs in R1, waiting for shutdown signal"
+            "app.api.enabled=false: API not started; engine (MQTT/channels/summaries) running"
         );
         shutdown_signal().await;
         return Ok(());
@@ -185,7 +199,7 @@ pub async fn serve(options: RuntimeOptions) -> Result<(), String> {
                 (l, addr)
             }
         };
-    tracing::info!(addr = %addr, version = fnp_core::VERSION, "API listening (R1: no MQTT/channels/HomeKit yet)");
+    tracing::info!(addr = %addr, version = fnp_core::VERSION, "API listening (R2: MQTT/channels/summaries/ledger live, HomeKit Null)");
     axum_serve(listener, fnp_api::router(loaded.state)).await
 }
 

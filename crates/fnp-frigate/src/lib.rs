@@ -1,6 +1,17 @@
-//! Frigate MQTT/API access behind traits (SPEC §4.1). R1 defines the
-//! connection-config view only; MQTT ingest + probing land in M1 R2
-//! under the six connection pitfalls of SPEC §4.3.
+//! Frigate MQTT/API access (SPEC §4.1/§4.3). R2 lands MQTT ingest
+//! behind the adapter (six connection pitfalls), reviews parsing,
+//! the Frigate HTTP API client (never proxied, total timeout,
+//! snapshot late-ready retry) and best-effort probing with the
+//! human form as the main path.
+
+pub mod client;
+pub mod http;
+pub mod mqtt;
+pub mod reviews;
+
+pub use client::{CameraInfo, FrigateClient, FrigateConfig, MqttHint, ProbeResult, probe};
+pub use mqtt::{MqttConfig, MqttEvent, MqttHandle, MqttHealth, MqttState};
+pub use reviews::{MqttMessage, classify_topic, parse_review};
 
 use serde::Serialize;
 
@@ -11,27 +22,45 @@ pub struct ConnectionView {
     pub mqtt_server: String,
     pub mqtt_port: u16,
     pub mqtt_topic_prefix: String,
-    /// R1 never connects; R2 fills real state. Never fake "connected".
     pub connected: bool,
-    pub state: &'static str,
+    pub state: String,
 }
 
 impl ConnectionView {
-    pub fn not_started(
+    pub fn from_health(
         server: String,
         mqtt_enabled: bool,
         mqtt_server: String,
         mqtt_port: u16,
         mqtt_topic_prefix: String,
+        health: Option<&MqttHealth>,
+        now_unix: i64,
     ) -> Self {
+        let (connected, state) = match health {
+            Some(h) => (
+                h.healthy_at(now_unix),
+                serde_json::to_value(&h.state)
+                    .ok()
+                    .and_then(|v| v.as_str().map(str::to_string))
+                    .unwrap_or_else(|| "unknown".into()),
+            ),
+            None => (
+                false,
+                if mqtt_enabled {
+                    "not_started".to_string()
+                } else {
+                    "disabled".to_string()
+                },
+            ),
+        };
         Self {
             server,
             mqtt_enabled,
             mqtt_server,
             mqtt_port,
             mqtt_topic_prefix,
-            connected: false,
-            state: "not_started_r1",
+            connected,
+            state,
         }
     }
 }

@@ -10,9 +10,12 @@ line; `main`/`latest` stay Go until GA).
 - Migration corpora: `fixtures/` (see its README).
 - CI: `.github/workflows/rust-ci.yml` (fmt/clippy/test; size gate is a
   placeholder until R4).
-- Current milestone: M1 R1 skeleton + config. Version `v1.0.0-rs.1`
-  is the M1 prerelease line; R1 alone is not a release and does not
-  promise in-place upgrade of existing installs.
+- Current milestone: M1 R2 judgement + 7 channels (MQTT ingest,
+  minimal judgement, Telegram/Bark/ntfy/Gotify/Discord/Webhook/SMTP,
+  scheduled summaries, ledger, template subset). Version
+  `v1.0.0-rs.1` is the M1 prerelease line; R2 alone is not a release
+  and does not promise in-place upgrade of existing installs.
+  Frontend lands in R3; HomeKit stays Null in M1.
 
 Run locally:
 

@@ -195,7 +195,7 @@ impl ConfigDoc {
             ));
         }
         notes.push(
-            "known debt (R2): config patch / switch changes are not yet recorded in the ledger (MAPPING §4.2.9); changed_paths in the patch response is the interim record"
+            "config patch / switch changes are recorded in the ledger as system entries with source and changed paths (MAPPING §4.2.9)"
                 .to_string(),
         );
         if !unsupported.is_empty() {

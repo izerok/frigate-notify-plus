@@ -46,6 +46,10 @@ pub struct Frigate {
     pub mqtt_username: String,
     pub mqtt_password_set: bool,
     pub mqtt_topic_prefix: String,
+    /// Custom headers (name, value); values are secrets and are
+    /// never serialized in typed views.
+    #[serde(skip)]
+    pub headers: Vec<(String, String)>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -68,6 +72,16 @@ pub struct General {
     pub genai_schedules_enabled: usize,
     pub ask_genai_enabled: Option<bool>,
     pub metrics_enabled: Option<bool>,
+    pub audio_only: String,
+    pub notify_detections: bool,
+    pub max_snap_retry: i64,
+    pub snap_bbox: bool,
+    pub snap_timestamp: bool,
+    pub snap_crop: bool,
+    pub snap_hires: bool,
+    pub delivery_retry_enabled: bool,
+    pub proxy_url: String,
+    pub proxy_no_proxy: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -334,6 +348,21 @@ pub fn typed_from_effective(v: &Value) -> TypedConfig {
                 let t = s(v, &["frigate", "mqtt", "topic_prefix"]);
                 if t.is_empty() { "frigate".into() } else { t }
             },
+            headers: {
+                let mut out = Vec::new();
+                if let Some(arr) = get(v, &["frigate", "headers"]).and_then(|x| x.as_array()) {
+                    for item in arr {
+                        if let Some(map) = item.as_object() {
+                            for (k, val) in map {
+                                if let Some(val) = val.as_str() {
+                                    out.push((k.clone(), val.to_string()));
+                                }
+                            }
+                        }
+                    }
+                }
+                out
+            },
         },
         general: General {
             cooldown: i(v, &["alerts", "general", "cooldown"], 0),
@@ -366,6 +395,23 @@ pub fn typed_from_effective(v: &Value) -> TypedConfig {
             genai_schedules_enabled,
             ask_genai_enabled: opt_b(v, &["alerts", "general", "ask_genai_enabled"]),
             metrics_enabled: opt_b(v, &["alerts", "general", "metrics_enabled"]),
+            audio_only: {
+                let a = s(v, &["alerts", "general", "audio_only"]);
+                if a.is_empty() { "allow".into() } else { a }
+            },
+            notify_detections: b(v, &["alerts", "general", "notify_detections"], false),
+            max_snap_retry: i(v, &["alerts", "general", "max_snap_retry"], 10),
+            snap_bbox: b(v, &["alerts", "general", "snap_bbox"], false),
+            snap_timestamp: b(v, &["alerts", "general", "snap_timestamp"], false),
+            snap_crop: b(v, &["alerts", "general", "snap_crop"], false),
+            snap_hires: b(v, &["alerts", "general", "snap_hires"], false),
+            delivery_retry_enabled: b(
+                v,
+                &["alerts", "general", "delivery_retry", "enabled"],
+                false,
+            ),
+            proxy_url: s(v, &["alerts", "general", "proxy", "url"]),
+            proxy_no_proxy: str_list(get(v, &["alerts", "general", "proxy", "no_proxy"])),
         },
         labels_allow: str_list(get(v, &["alerts", "labels", "allow"])),
         labels_block: str_list(get(v, &["alerts", "labels", "block"])),

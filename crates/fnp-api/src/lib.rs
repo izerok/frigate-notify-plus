@@ -1,11 +1,15 @@
-//! HTTP API (axum). R1 surface: capabilities/default_mode, config
-//! read + field-level patch, auth, migration report, health/version,
-//! and the M1 switch write boundary. The full 77+15 legacy route
-//! surface is restored across M2/M3 (SPEC §3.1); R1 does not fake it.
+//! HTTP API (axum). R1 surface plus R2: connection test/probe,
+//! channel test send, status, simple records, recent changes with
+//! real thumbnail proxy, server-side camera reconcile and scheduled
+//! summary run. The full 77+15 legacy route surface is restored
+//! across M2/M3 (SPEC §3.1); nothing here fakes a result.
+
+pub mod services;
+pub use services::{NoopServices, ServiceError, Services};
 
 use axum::{
     Extension, Json, Router,
-    extract::{ConnectInfo, Path, Request, State},
+    extract::{ConnectInfo, Path, Query, Request, State},
     http::{HeaderMap, StatusCode, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
@@ -42,6 +46,7 @@ pub struct AppState {
     /// detected (SPEC §1.2). The frontend persists its own choice.
     pub default_mode: &'static str,
     pub homekit: Arc<fnp_homekit::NullHomeKit>,
+    pub services: Arc<dyn Services>,
 }
 
 impl AppState {
@@ -57,7 +62,13 @@ impl AppState {
             auth: Arc::new(Mutex::new(auth)),
             default_mode,
             homekit: Arc::new(fnp_homekit::NullHomeKit),
+            services: Arc::new(NoopServices),
         }
+    }
+
+    pub fn with_services(mut self, services: Arc<dyn Services>) -> Self {
+        self.services = services;
+        self
     }
 }
 
@@ -86,6 +97,17 @@ pub fn router(state: AppState) -> Router {
             "/api/v1/controls/cameras/reconcile",
             post(reconcile_cameras),
         )
+        .route("/api/v1/status", get(get_status))
+        .route("/api/v1/connection/test", post(connection_test))
+        .route("/api/v1/connection/probe", post(connection_test))
+        .route("/api/v1/channels/{provider}/test", post(channel_test))
+        .route("/api/v1/records", get(get_records))
+        .route("/api/v1/records/{id}", get(get_record_detail))
+        .route("/api/v1/recent", get(get_recent))
+        .route("/api/v1/recent/{id}/thumbnail", get(get_thumbnail))
+        .route("/api/v1/cameras", get(get_cameras))
+        .route("/api/v1/summaries", get(get_summaries))
+        .route("/api/v1/summaries/{id}/run", post(run_summary))
         .layer(middleware::from_fn_with_state(state.clone(), auth_gate))
         .with_state(state)
 }
@@ -199,7 +221,7 @@ async fn root() -> impl IntoResponse {
         StatusCode::OK,
         [("content-type", "text/plain; charset=utf-8")],
         format!(
-            "frigate-notify-plus {} (Rust rewrite, M1 R1: API only, frontend lands in R3)\n",
+            "frigate-notify-plus {} (Rust rewrite, M1 R2: API only, frontend lands in R3)\n",
             fnp_core::VERSION
         ),
     )
@@ -254,8 +276,11 @@ async fn capabilities(State(state): State<AppState>, headers: HeaderMap) -> impl
             "migration_report": true,
             "switches_m1_boundary": true,
             "frontend": false,
-            "mqtt_ingest": false,
-            "channel_send": false,
+            "mqtt_ingest": true,
+            "channel_send": true,
+            "ledger": true,
+            "scheduled_summaries": true,
+            "template_subset": true,
             "homekit_protocol": false,
         },
     }))
@@ -318,16 +343,30 @@ fn apply_patch(
         config.apply_advanced_patch(req)
     };
     match result {
-        Ok(outcome) => Json(json!({
-            "status": "ok",
-            "version": outcome.new_version,
-            "changed_paths": outcome.changed_paths,
-            "skipped_paths": outcome.skipped_paths,
-            "write_mode": outcome.write_mode,
-            "fallback_reason": outcome.fallback_reason,
-            "warnings": outcome.warnings,
-        }))
-        .into_response(),
+        Ok(outcome) => {
+            let response = Json(json!({
+                "status": "ok",
+                "version": outcome.new_version,
+                "changed_paths": outcome.changed_paths,
+                "skipped_paths": outcome.skipped_paths,
+                "write_mode": outcome.write_mode,
+                "fallback_reason": outcome.fallback_reason,
+                "warnings": outcome.warnings,
+            }))
+            .into_response();
+            // Ledger记账 (MAPPING §4.2.9) + hot-apply, after the
+            // config lock is released.
+            drop(config);
+            if !outcome.changed_paths.is_empty() {
+                state.services.record_system(
+                    if simple { "simple" } else { "advanced" },
+                    &format!("config changed: {}", outcome.changed_paths.join(", ")),
+                    outcome.changed_paths.clone(),
+                );
+                state.services.config_changed();
+            }
+            response
+        }
         Err(e) => {
             let status = StatusCode::from_u16(e.status).unwrap_or(StatusCode::BAD_REQUEST);
             (
@@ -536,8 +575,23 @@ async fn set_instant(State(state): State<AppState>, Json(body): Json<EnabledBody
                 }
                 *switches = work;
             }
-            Json(json!({"status": "ok", "changed": changed, "instant": switches.instant_state()}))
-                .into_response()
+            let response = Json(
+                json!({"status": "ok", "changed": changed, "instant": switches.instant_state()}),
+            )
+            .into_response();
+            drop(switches);
+            if changed {
+                state.services.record_system(
+                    "api",
+                    &format!(
+                        "instant notify {}",
+                        if body.enabled { "enabled" } else { "disabled" }
+                    ),
+                    vec!["controls.instant_notify".to_string()],
+                );
+                state.services.switches_changed();
+            }
+            response
         }
         Err(e) => switch_error_response(&e),
     }
@@ -554,7 +608,19 @@ async fn set_switch(
         Ok(()) => match work.save() {
             Ok(()) => {
                 *switches = work;
-                Json(json!({"status": "ok", "slug": slug, "enabled": body.enabled})).into_response()
+                let response = Json(json!({"status": "ok", "slug": slug, "enabled": body.enabled}))
+                    .into_response();
+                drop(switches);
+                state.services.record_system(
+                    "api",
+                    &format!(
+                        "switch {slug} {}",
+                        if body.enabled { "enabled" } else { "disabled" }
+                    ),
+                    vec![format!("controls.switches.{slug}")],
+                );
+                state.services.switches_changed();
+                response
             }
             Err(e) => switch_error_response(&e),
         },
@@ -562,27 +628,132 @@ async fn set_switch(
     }
 }
 
-#[derive(Deserialize)]
-struct ReconcileBody {
-    camera_ids: Vec<String>,
-}
-
+/// Reconcile uses the server-side Frigate camera list as the only
+/// authority (R1 debt closed in R2). Any client-supplied ids in the
+/// body are ignored, so a forged list cannot burn switch aids.
 async fn reconcile_cameras(
     State(state): State<AppState>,
-    Json(body): Json<ReconcileBody>,
+    body: Option<Json<JsonValue>>,
 ) -> Response {
-    let mut switches = lock(&state.switches);
-    let mut work = switches.clone();
-    match work.reconcile_cameras(&body.camera_ids, &fnp_store::now_rfc3339()) {
-        Ok(created) => {
-            if !created.is_empty() {
-                if let Err(e) = work.save() {
-                    return switch_error_response(&e);
-                }
-                *switches = work;
-            }
-            Json(json!({"status": "ok", "created": created})).into_response()
-        }
-        Err(e) => switch_error_response(&e),
+    let _ = body;
+    match state.services.reconcile_cameras().await {
+        Ok(value) => Json(value).into_response(),
+        Err(e) => service_error_response(e),
+    }
+}
+
+fn service_error_response(e: ServiceError) -> Response {
+    let status = StatusCode::from_u16(e.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+    error_response(status, &e.code, &e.message)
+}
+
+async fn get_status(State(state): State<AppState>) -> Response {
+    match state.services.status().await {
+        Ok(value) => Json(value).into_response(),
+        Err(e) => service_error_response(e),
+    }
+}
+
+async fn connection_test(State(state): State<AppState>, body: Option<Json<JsonValue>>) -> Response {
+    let body = body.map(|Json(v)| v).unwrap_or_else(|| json!({}));
+    match state.services.connection_test(body).await {
+        Ok(value) => Json(value).into_response(),
+        Err(e) => service_error_response(e),
+    }
+}
+
+async fn channel_test(
+    State(state): State<AppState>,
+    Path(provider): Path<String>,
+    body: Option<Json<JsonValue>>,
+) -> Response {
+    let body = body.map(|Json(v)| v).unwrap_or_else(|| json!({}));
+    match state.services.channel_test(provider, body).await {
+        Ok(value) => Json(value).into_response(),
+        Err(e) => service_error_response(e),
+    }
+}
+
+#[derive(Deserialize)]
+struct RecordsQuery {
+    kind: Option<String>,
+    decision: Option<String>,
+    camera: Option<String>,
+    q: Option<String>,
+    limit: Option<usize>,
+    offset: Option<usize>,
+}
+
+async fn get_records(State(state): State<AppState>, Query(query): Query<RecordsQuery>) -> Response {
+    let query = json!({
+        "kind": query.kind,
+        "decision": query.decision,
+        "camera": query.camera,
+        "q": query.q,
+        "limit": query.limit.unwrap_or(50).min(500),
+        "offset": query.offset.unwrap_or(0),
+    });
+    match state.services.records(query).await {
+        Ok(value) => Json(value).into_response(),
+        Err(e) => service_error_response(e),
+    }
+}
+
+async fn get_record_detail(State(state): State<AppState>, Path(id): Path<String>) -> Response {
+    match state.services.record_detail(id).await {
+        Ok(value) => Json(value).into_response(),
+        Err(e) => service_error_response(e),
+    }
+}
+
+#[derive(Deserialize)]
+struct RecentQuery {
+    limit: Option<usize>,
+}
+
+async fn get_recent(State(state): State<AppState>, Query(query): Query<RecentQuery>) -> Response {
+    match state
+        .services
+        .recent(query.limit.unwrap_or(20).min(100))
+        .await
+    {
+        Ok(value) => Json(value).into_response(),
+        Err(e) => service_error_response(e),
+    }
+}
+
+async fn get_thumbnail(State(state): State<AppState>, Path(id): Path<String>) -> Response {
+    match state.services.thumbnail(id).await {
+        Ok((content_type, bytes)) => (
+            StatusCode::OK,
+            [
+                (header::CONTENT_TYPE, content_type),
+                (header::CACHE_CONTROL, "no-store".to_string()),
+            ],
+            bytes,
+        )
+            .into_response(),
+        Err(e) => service_error_response(e),
+    }
+}
+
+async fn get_cameras(State(state): State<AppState>) -> Response {
+    match state.services.cameras().await {
+        Ok(value) => Json(value).into_response(),
+        Err(e) => service_error_response(e),
+    }
+}
+
+async fn get_summaries(State(state): State<AppState>) -> Response {
+    match state.services.summaries().await {
+        Ok(value) => Json(value).into_response(),
+        Err(e) => service_error_response(e),
+    }
+}
+
+async fn run_summary(State(state): State<AppState>, Path(id): Path<String>) -> Response {
+    match state.services.run_summary(id).await {
+        Ok(value) => Json(value).into_response(),
+        Err(e) => service_error_response(e),
     }
 }

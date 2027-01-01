@@ -1,6 +1,10 @@
 //! Pure domain types and decisions. Zero IO, zero tokio (SPEC §4.1).
-//! R1 carries only the pieces the config/store/api layers need; the
-//! judgement funnel lands in M1 R2 / M2.
+//! R2 adds the minimal judgement funnel, summary counting/scheduling
+//! decisions, failure classification and the Go-template subset.
+
+pub mod failure;
+pub mod judge;
+pub mod template;
 
 use serde::{Deserialize, Serialize};
 
@@ -98,6 +102,8 @@ impl TargetKind {
 pub struct SwitchGate {
     pub slug: String,
     pub kind: Option<TargetKind>,
+    /// Target id: camera id, or `provider#index` for channel switches.
+    pub target_id: String,
     pub enabled: bool,
 }
 
@@ -115,6 +121,16 @@ pub fn scheduled_enabled(switches: &[SwitchGate]) -> bool {
     switches
         .iter()
         .filter(|s| s.kind == Some(TargetKind::Scheduled))
+        .all(|s| s.enabled)
+}
+
+/// Channel switch gate for one profile (`provider#index` target):
+/// no such switch means enabled.
+pub fn channel_enabled(switches: &[SwitchGate], provider: &str, index: usize) -> bool {
+    let target = format!("{provider}#{index}");
+    switches
+        .iter()
+        .filter(|s| s.kind == Some(TargetKind::Channel) && s.target_id == target)
         .all(|s| s.enabled)
 }
 
@@ -148,16 +164,19 @@ mod tests {
             SwitchGate {
                 slug: "instant_notify".into(),
                 kind: Some(TargetKind::Instant),
+                target_id: String::new(),
                 enabled: true,
             },
             SwitchGate {
                 slug: "night".into(),
                 kind: Some(TargetKind::Instant),
+                target_id: String::new(),
                 enabled: false,
             },
             SwitchGate {
                 slug: "global".into(),
                 kind: Some(TargetKind::All),
+                target_id: String::new(),
                 enabled: false,
             },
         ];

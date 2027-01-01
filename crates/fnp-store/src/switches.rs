@@ -219,6 +219,12 @@ impl SwitchesDoc {
                             .and_then(|t| t.get("kind"))
                             .and_then(|k| k.as_str())
                             .and_then(fnp_core::TargetKind::parse),
+                        target_id: row
+                            .get("target")
+                            .and_then(|t| t.get("id"))
+                            .and_then(|k| k.as_str())
+                            .unwrap_or_default()
+                            .to_string(),
                         enabled: row
                             .get("enabled")
                             .and_then(|e| e.as_bool())

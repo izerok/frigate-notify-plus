@@ -1,0 +1,575 @@
+//! Ledger: `history.jsonl` minimal landing (SPEC §5.4 R2 item 5).
+//!
+//! Row format stays compatible with Go rows: entries are kept as
+//! JSON objects, unknown fields from old rows are preserved verbatim
+//! on read, and new rows carry `kind` / `decision` / `reason_code` /
+//! `gates` / `deliveries` / `parent_id` (plus `ParentID` mirroring
+//! the Go field name so either reader finds the chain link).
+//!
+//! Counting口径 for scheduled summaries (SPEC §3.2): an `alert`
+//! entry is written once per judged review — sent, partial, failed
+//! or suppressed — timestamped at receipt. Summary counting reads
+//! those entries, so suppressed (blocked) events are included and
+//! the count reconciles with the ledger. GenAI updates, tests,
+//! system and summary entries never count as events.
+
+use serde_json::{Map, Value as Json, json};
+use std::path::PathBuf;
+
+#[derive(Debug, Clone, Default)]
+pub struct LedgerEntry {
+    pub id: String,
+    pub parent_id: Option<String>,
+    /// Unix seconds (receipt / decision time).
+    pub ts: i64,
+    pub kind: String,
+    pub decision: String,
+    pub reason_code: Option<String>,
+    pub camera: String,
+    pub label: String,
+    pub labels: Vec<String>,
+    pub review_id: String,
+    pub event_id: String,
+    pub title: String,
+    pub detail: String,
+    pub source: String,
+    pub gates: Json,
+    pub deliveries: Json,
+    /// Extra fields merged into the row (changed_paths, counts, ...).
+    pub extra: Map<String, Json>,
+}
+
+impl LedgerEntry {
+    pub fn new(kind: &str, decision: &str, ts: i64) -> Self {
+        Self {
+            kind: kind.to_string(),
+            decision: decision.to_string(),
+            ts,
+            gates: json!([]),
+            deliveries: json!([]),
+            ..Default::default()
+        }
+    }
+
+    pub fn to_json(&self) -> Json {
+        let mut row = Map::new();
+        row.insert("id".into(), json!(self.id));
+        if let Some(parent) = &self.parent_id {
+            row.insert("parent_id".into(), json!(parent));
+            // Go field name mirror: old readers look for ParentID.
+            row.insert("ParentID".into(), json!(parent));
+        }
+        row.insert("time".into(), json!(crate::rfc3339_of_unix(self.ts)));
+        row.insert("ts".into(), json!(self.ts));
+        row.insert("kind".into(), json!(self.kind));
+        row.insert("decision".into(), json!(self.decision));
+        if let Some(reason) = &self.reason_code {
+            row.insert("reason_code".into(), json!(reason));
+        }
+        if !self.camera.is_empty() {
+            row.insert("camera".into(), json!(self.camera));
+        }
+        if !self.label.is_empty() {
+            row.insert("label".into(), json!(self.label));
+        }
+        if !self.labels.is_empty() {
+            row.insert("labels".into(), json!(self.labels));
+        }
+        if !self.review_id.is_empty() {
+            row.insert("review_id".into(), json!(self.review_id));
+        }
+        if !self.event_id.is_empty() {
+            row.insert("event_id".into(), json!(self.event_id));
+        }
+        if !self.title.is_empty() {
+            row.insert("title".into(), json!(self.title));
+        }
+        if !self.detail.is_empty() {
+            row.insert("detail".into(), json!(self.detail));
+        }
+        if !self.source.is_empty() {
+            row.insert("source".into(), json!(self.source));
+        }
+        row.insert("gates".into(), self.gates.clone());
+        row.insert("deliveries".into(), self.deliveries.clone());
+        for (k, v) in &self.extra {
+            row.entry(k.clone()).or_insert_with(|| v.clone());
+        }
+        Json::Object(row)
+    }
+}
+
+/// Extract a field from a row tolerating Go/Rust naming variants.
+pub fn row_str<'a>(row: &'a Json, keys: &[&str]) -> &'a str {
+    for key in keys {
+        if let Some(s) = row.get(*key).and_then(|v| v.as_str()) {
+            if !s.is_empty() {
+                return s;
+            }
+        }
+    }
+    ""
+}
+
+pub fn row_ts(row: &Json) -> i64 {
+    if let Some(ts) = row.get("ts").and_then(|v| v.as_i64()) {
+        return ts;
+    }
+    for key in ["time", "timestamp", "created_at", "Time"] {
+        if let Some(s) = row.get(key).and_then(|v| v.as_str()) {
+            if let Some(ts) = parse_rfc3339(s) {
+                return ts;
+            }
+        }
+        if let Some(n) = row.get(key).and_then(|v| v.as_f64()) {
+            return n as i64;
+        }
+    }
+    0
+}
+
+/// Parse RFC3339 (`2027-01-01T08:00:00Z`, with offset/fraction) to
+/// unix seconds without a date library.
+pub fn parse_rfc3339(s: &str) -> Option<i64> {
+    let (date, time) = s.split_once('T').or_else(|| s.split_once(' '))?;
+    let mut d = date.split('-');
+    let year: i64 = d.next()?.parse().ok()?;
+    let month: i64 = d.next()?.parse().ok()?;
+    let day: i64 = d.next()?.parse().ok()?;
+    let (time, offset_secs) = if let Some(t) = time.strip_suffix('Z') {
+        (t, 0i64)
+    } else if let Some(idx) = time.rfind(['+', '-']) {
+        if idx == 0 {
+            (time, 0)
+        } else {
+            let (t, off) = time.split_at(idx);
+            let sign = if off.starts_with('-') { -1 } else { 1 };
+            let mut parts = off[1..].split(':');
+            let oh: i64 = parts.next()?.parse().ok()?;
+            let om: i64 = parts.next().unwrap_or("0").parse().ok()?;
+            (t, sign * (oh * 3600 + om * 60))
+        }
+    } else {
+        (time, 0)
+    };
+    let time = time.split('.').next()?;
+    let mut t = time.split(':');
+    let hour: i64 = t.next()?.parse().ok()?;
+    let minute: i64 = t.next()?.parse().ok()?;
+    let second: i64 = t.next().unwrap_or("0").parse().ok()?;
+    // Days from civil (Howard Hinnant).
+    let y = if month <= 2 { year - 1 } else { year };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let mp = (month + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + day - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146097 + doe - 719468;
+    Some(days * 86400 + hour * 3600 + minute * 60 + second - offset_secs)
+}
+
+pub struct Ledger {
+    path: Option<PathBuf>,
+    entries: Vec<Json>,
+    retention: usize,
+    counter: u64,
+    /// Lines that did not parse at load (kept count, never fatal).
+    pub skipped_lines: usize,
+}
+
+impl Ledger {
+    pub fn in_memory(retention: usize) -> Self {
+        Self {
+            path: None,
+            entries: Vec::new(),
+            retention: retention.clamp(100, 5000),
+            counter: 0,
+            skipped_lines: 0,
+        }
+    }
+
+    /// Load `history.jsonl` (missing file = empty). Old Go rows are
+    /// read generically; unparseable lines are counted, not fatal,
+    /// and the file is not rewritten at load.
+    pub fn load_file(path: PathBuf, retention: usize) -> Result<Self, std::io::Error> {
+        let mut ledger = Self::in_memory(retention);
+        ledger.path = Some(path.clone());
+        match std::fs::read_to_string(&path) {
+            Ok(text) => {
+                for line in text.lines() {
+                    let line = line.trim();
+                    if line.is_empty() {
+                        continue;
+                    }
+                    match serde_json::from_str::<Json>(line) {
+                        Ok(row) if row.is_object() => ledger.entries.push(row),
+                        _ => ledger.skipped_lines += 1,
+                    }
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
+        }
+        if ledger.entries.len() > ledger.retention {
+            let excess = ledger.entries.len() - ledger.retention;
+            ledger.entries.drain(..excess);
+        }
+        Ok(ledger)
+    }
+
+    pub fn set_retention(&mut self, retention: usize) {
+        self.retention = retention.clamp(100, 5000);
+    }
+
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+    pub fn entries(&self) -> &[Json] {
+        &self.entries
+    }
+
+    fn next_id(&mut self, ts: i64) -> String {
+        self.counter += 1;
+        let rand = crate::hex(&crate::random_bytes(4));
+        format!("{ts}-{}-{rand}", self.counter)
+    }
+
+    /// Append one entry; assigns an id when empty. Returns the id.
+    /// File append is best-effort durable: write + sync, 0644 like
+    /// the Go ledger. Compaction rewrites when past retention+slack.
+    pub fn append(&mut self, mut entry: LedgerEntry) -> std::io::Result<String> {
+        if entry.id.is_empty() {
+            entry.id = self.next_id(entry.ts);
+        }
+        let id = entry.id.clone();
+        let row = entry.to_json();
+        if let Some(path) = &self.path {
+            use std::io::Write;
+            use std::os::unix::fs::PermissionsExt;
+            if let Some(dir) = path.parent() {
+                std::fs::create_dir_all(dir)?;
+            }
+            let mut file = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(path)?;
+            let _ = file.set_permissions(std::fs::Permissions::from_mode(0o644));
+            writeln!(file, "{}", serde_json::to_string(&row).unwrap_or_default())?;
+            file.sync_all()?;
+        }
+        self.entries.push(row);
+        // Compaction: retention + slack, like Go.
+        if self.entries.len() > self.retention + 100 {
+            let excess = self.entries.len() - self.retention;
+            self.entries.drain(..excess);
+            self.rewrite_file()?;
+        }
+        Ok(id)
+    }
+
+    fn rewrite_file(&self) -> std::io::Result<()> {
+        let Some(path) = &self.path else {
+            return Ok(());
+        };
+        let mut text = String::new();
+        for row in &self.entries {
+            text.push_str(&serde_json::to_string(row).unwrap_or_default());
+            text.push('\n');
+        }
+        // Ledger is 0644 in Go; atomic_write_0600 would tighten it.
+        // Write via tmp+rename manually to keep the mode.
+        use std::io::Write;
+        use std::os::unix::fs::PermissionsExt;
+        let dir = path.parent().unwrap_or_else(|| std::path::Path::new("."));
+        let tmp = dir.join(format!(".history.jsonl.tmp-{}", std::process::id()));
+        {
+            let mut f = std::fs::File::create(&tmp)?;
+            f.set_permissions(std::fs::Permissions::from_mode(0o644))?;
+            f.write_all(text.as_bytes())?;
+            f.sync_all()?;
+        }
+        std::fs::rename(&tmp, path)?;
+        Ok(())
+    }
+
+    pub fn get(&self, id: &str) -> Option<&Json> {
+        self.entries
+            .iter()
+            .rev()
+            .find(|row| row_str(row, &["id", "ID"]) == id)
+    }
+
+    /// Newest-first filtered list. `query` matches camera/label/
+    /// title/detail/reason/review id substring (case-insensitive).
+    pub fn list(
+        &self,
+        kind: Option<&str>,
+        decision: Option<&str>,
+        camera: Option<&str>,
+        query: Option<&str>,
+        limit: usize,
+        offset: usize,
+    ) -> (Vec<Json>, usize) {
+        let query = query.map(|q| q.to_lowercase());
+        let filtered: Vec<&Json> = self
+            .entries
+            .iter()
+            .rev()
+            .filter(|row| {
+                if let Some(k) = kind {
+                    if row_str(row, &["kind", "Kind"]) != k {
+                        return false;
+                    }
+                }
+                if let Some(d) = decision {
+                    if row_str(row, &["decision", "Decision"]) != d {
+                        return false;
+                    }
+                }
+                if let Some(c) = camera {
+                    if row_str(row, &["camera", "Camera"]) != c {
+                        return false;
+                    }
+                }
+                if let Some(q) = &query {
+                    let haystack = format!(
+                        "{} {} {} {} {} {}",
+                        row_str(row, &["camera", "Camera"]),
+                        row_str(row, &["label", "Label"]),
+                        row_str(row, &["title", "Title"]),
+                        row_str(row, &["detail", "Detail"]),
+                        row_str(row, &["reason_code", "ReasonCode"]),
+                        row_str(row, &["review_id", "ReviewID"]),
+                    )
+                    .to_lowercase();
+                    if !haystack.contains(q.as_str()) {
+                        return false;
+                    }
+                }
+                true
+            })
+            .collect();
+        let total = filtered.len();
+        let page = filtered
+            .into_iter()
+            .skip(offset)
+            .take(limit.clamp(1, 500))
+            .cloned()
+            .collect();
+        (page, total)
+    }
+
+    /// Recent changes for the simple home page: alert/genai entries,
+    /// newest first.
+    pub fn recent_changes(&self, limit: usize) -> Vec<Json> {
+        self.entries
+            .iter()
+            .rev()
+            .filter(|row| {
+                matches!(
+                    row_str(row, &["kind", "Kind"]),
+                    "alert" | "genai_update" | "summary"
+                )
+            })
+            .take(limit.clamp(1, 100))
+            .cloned()
+            .collect()
+    }
+
+    /// Raw events for summary counting: `alert` entries in window,
+    /// including suppressed ones (SPEC §3.2口径).
+    pub fn count_events(
+        &self,
+        window_start: i64,
+        window_end: i64,
+    ) -> Vec<fnp_core::judge::CountEvent> {
+        self.entries
+            .iter()
+            .filter(|row| row_str(row, &["kind", "Kind"]) == "alert")
+            .filter_map(|row| {
+                let ts = row_ts(row);
+                if ts < window_start || ts > window_end {
+                    return None;
+                }
+                let labels: Vec<String> = row
+                    .get("labels")
+                    .and_then(|v| v.as_array())
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(|v| v.as_str().map(str::to_string))
+                            .collect()
+                    })
+                    .filter(|l: &Vec<String>| !l.is_empty())
+                    .unwrap_or_else(|| {
+                        let label = row_str(row, &["label", "Label"]);
+                        if label.is_empty() {
+                            vec![]
+                        } else {
+                            vec![label.to_string()]
+                        }
+                    });
+                Some(fnp_core::judge::CountEvent {
+                    camera: row_str(row, &["camera", "Camera"]).to_string(),
+                    labels,
+                    ts,
+                })
+            })
+            .collect()
+    }
+
+    /// Whether this review already produced an alert entry with a
+    /// sending decision (dedupe + GenAI update parenting).
+    pub fn review_alert(&self, review_id: &str) -> Option<&Json> {
+        if review_id.is_empty() {
+            return None;
+        }
+        self.entries.iter().rev().find(|row| {
+            row_str(row, &["kind", "Kind"]) == "alert"
+                && row_str(row, &["review_id", "ReviewID"]) == review_id
+        })
+    }
+}
+
+/// Persisted scheduled-summary state: fired slots + last summary
+/// push time per task. New file (`scheduled_state.json`, 0600);
+/// Go kept last-fired in memory only, persisting it is the SPEC
+/// §3.2 improvement so restarts do not re-fire.
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct ScheduleState {
+    /// task id -> fired slot keys (`<date_days>@<HH:MM>`, capped).
+    #[serde(default)]
+    pub fired_slots: std::collections::BTreeMap<String, Vec<String>>,
+    /// task id -> unix seconds of last successful summary push.
+    #[serde(default)]
+    pub last_summary_at: std::collections::BTreeMap<String, i64>,
+    #[serde(skip)]
+    path: Option<PathBuf>,
+}
+
+impl ScheduleState {
+    pub fn load_file(path: PathBuf) -> Self {
+        let mut state: ScheduleState = std::fs::read_to_string(&path)
+            .ok()
+            .and_then(|text| serde_json::from_str(&text).ok())
+            .unwrap_or_default();
+        state.path = Some(path);
+        state
+    }
+
+    pub fn save(&self) -> std::io::Result<()> {
+        let Some(path) = &self.path else {
+            return Ok(());
+        };
+        let text = serde_json::to_string_pretty(self).unwrap_or_default();
+        crate::atomic_write_0600(path, text.as_bytes())
+    }
+
+    pub fn fired(&self, task_id: &str) -> &[String] {
+        self.fired_slots
+            .get(task_id)
+            .map(Vec::as_slice)
+            .unwrap_or(&[])
+    }
+
+    pub fn mark_fired(&mut self, task_id: &str, slot: &str) {
+        let slots = self.fired_slots.entry(task_id.to_string()).or_default();
+        if !slots.iter().any(|s| s == slot) {
+            slots.push(slot.to_string());
+        }
+        // Keep the last 64 slots per task; older dates never re-fire.
+        if slots.len() > 64 {
+            let excess = slots.len() - 64;
+            slots.drain(..excess);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_path(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("fnp-ledger-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir.join("history.jsonl")
+    }
+
+    #[test]
+    fn append_read_old_rows_and_parent_chain() {
+        let path = temp_path("compat");
+        // Old Go-shaped row with ParentID and unknown fields.
+        std::fs::write(
+            &path,
+            "{\"id\":\"old1\",\"ParentID\":\"p0\",\"time\":\"2027-01-01T00:00:00Z\",\"kind\":\"alert\",\"decision\":\"suppressed\",\"reason_code\":\"quiet_global\",\"camera\":\"front\",\"label\":\"person\",\"unknown_field\":{\"x\":1}}\nnot json\n",
+        )
+        .unwrap();
+        let mut ledger = Ledger::load_file(path.clone(), 2000).unwrap();
+        assert_eq!(ledger.len(), 1);
+        assert_eq!(ledger.skipped_lines, 1);
+        let old = ledger.get("old1").unwrap().clone();
+        assert_eq!(old["unknown_field"]["x"], 1);
+        assert_eq!(row_ts(&old), 1798761600);
+
+        let mut entry = LedgerEntry::new("alert", "sent", 1798765200);
+        entry.parent_id = Some("old1".into());
+        entry.camera = "front".into();
+        entry.labels = vec!["person".into()];
+        entry.review_id = "r9".into();
+        let id = ledger.append(entry).unwrap();
+        let row = ledger.get(&id).unwrap();
+        assert_eq!(row["parent_id"], "old1");
+        assert_eq!(row["ParentID"], "old1");
+        assert_eq!(row["gates"], json!([]));
+
+        // Reload: both rows survive, counting includes suppressed.
+        let ledger = Ledger::load_file(path, 2000).unwrap();
+        assert_eq!(ledger.len(), 2);
+        let events = ledger.count_events(1798761600, 1798765200);
+        assert_eq!(events.len(), 2);
+        assert!(ledger.review_alert("r9").is_some());
+    }
+
+    #[test]
+    fn list_filters_and_recent() {
+        let mut ledger = Ledger::in_memory(2000);
+        for (kind, decision, camera) in [
+            ("alert", "sent", "front"),
+            ("alert", "suppressed", "back"),
+            ("test", "sent", ""),
+            ("system", "sent", ""),
+        ] {
+            let mut e = LedgerEntry::new(kind, decision, 1000);
+            e.camera = camera.into();
+            ledger.append(e).unwrap();
+        }
+        let (page, total) = ledger.list(Some("alert"), None, None, None, 10, 0);
+        assert_eq!(total, 2);
+        assert_eq!(page.len(), 2);
+        let (page, _) = ledger.list(None, Some("suppressed"), None, None, 10, 0);
+        assert_eq!(page[0]["camera"], "back");
+        assert_eq!(ledger.recent_changes(10).len(), 2);
+    }
+
+    #[test]
+    fn rfc3339_parse_offsets() {
+        assert_eq!(parse_rfc3339("2027-01-01T00:00:00Z"), Some(1798761600));
+        assert_eq!(parse_rfc3339("2027-01-01T08:00:00+08:00"), Some(1798761600));
+        assert_eq!(parse_rfc3339("2027-01-01T00:00:00.123Z"), Some(1798761600));
+    }
+
+    #[test]
+    fn schedule_state_persists_slots() {
+        let path = temp_path("sched").with_file_name("scheduled_state.json");
+        let mut state = ScheduleState::load_file(path.clone());
+        state.mark_fired("simple-digest", "20000@08:00");
+        state.last_summary_at.insert("simple-digest".into(), 123);
+        state.save().unwrap();
+        let loaded = ScheduleState::load_file(path);
+        assert_eq!(loaded.fired("simple-digest"), ["20000@08:00"]);
+        assert_eq!(loaded.last_summary_at["simple-digest"], 123);
+    }
+}

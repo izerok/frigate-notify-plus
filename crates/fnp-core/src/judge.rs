@@ -1,0 +1,924 @@
+//! Minimal M1 judgement: pure functions, zero IO (SPEC §4.1/§5.4 R2).
+//!
+//! Scope is the simple-mode funnel only: detection-level, audio-only,
+//! camera exclusion, media presence, `nosnap`, label allow/block,
+//! global `min_score`, and the global/camera/instant switch gates
+//! (SPEC §1.3). Advanced gates (quiet/mute/cooldown/visit/incident/
+//! routing/hourly-cap/genai-hold) land in M2; until then an event
+//! those gates would have suppressed is sent, and the internal shadow
+//! harness records that as a classified M1-scope difference — never a
+//! silent one (SPEC §7).
+//!
+//! Reason codes are the 41 existing Go codes (AUDIT-GO §1.5) plus the
+//! SPEC-registered addition `template_render_failed`. Gate outcomes
+//! are recorded for every gate evaluated, in evaluation order, so the
+//! ledger can answer "为什么没推" with the intercepting source.
+
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+/// The 41 existing suppression reason codes (AUDIT-GO §1.5), verbatim.
+pub const REASON_CODES: [&str; 41] = [
+    "detection_only",
+    "audio_only",
+    "camera_excluded",
+    "no_media",
+    "notify_once",
+    "already_notified_zone",
+    "nosnap",
+    "quiet_global",
+    "zone_blocked",
+    "zone_unzoned",
+    "label_blocked",
+    "label_not_allowed",
+    "sublabel_blocked",
+    "min_score",
+    "license_plate",
+    "no_eligible_provider",
+    "provider_filter",
+    "routing_no_target",
+    "channel_switch_off",
+    "global_switch_off",
+    "camera_switch_off",
+    "instant_switch_off",
+    "scheduled_switch_off",
+    "muted_global",
+    "muted_camera",
+    "cooldown",
+    "visit_merged",
+    "incident_merged",
+    "hourly_cap",
+    "threat_below",
+    "threat_above",
+    "trigger_no_rule",
+    "trigger_duplicate",
+    "trigger_event_missing",
+    "provider_failed",
+    "manual_cancelled",
+    "acked_suppressed",
+    "signal_cooldown",
+    "fallback_duplicate",
+    "fallback_missing",
+    "backfill_overflow",
+];
+
+/// Registered addition (SPEC §3.1): template render failure is
+/// ledger-visible; the message still goes out with fallback text.
+pub const REASON_TEMPLATE_RENDER_FAILED: &str = "template_render_failed";
+
+pub fn is_known_reason(code: &str) -> bool {
+    REASON_CODES.contains(&code) || code == REASON_TEMPLATE_RENDER_FAILED
+}
+
+/// Ledger entry kinds (AUDIT-GO §1.5): 13 kinds, verbatim.
+pub const LEDGER_KINDS: [&str; 13] = [
+    "alert",
+    "genai_update",
+    "escalation",
+    "held",
+    "trigger",
+    "system",
+    "summary",
+    "test",
+    "action",
+    "signal",
+    "reremind",
+    "silence_recap",
+    "redelivery",
+];
+
+/// Ledger decisions (AUDIT-GO §1.5): five states, verbatim.
+pub const LEDGER_DECISIONS: [&str; 5] = ["sent", "partial", "failed", "suppressed", "held"];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum GateOutcomeKind {
+    Pass,
+    Drop,
+    Skip,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GateOutcome {
+    pub gate: String,
+    pub outcome: GateOutcomeKind,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub detail: String,
+}
+
+impl GateOutcome {
+    pub fn pass(gate: &str) -> Self {
+        Self {
+            gate: gate.into(),
+            outcome: GateOutcomeKind::Pass,
+            detail: String::new(),
+        }
+    }
+    pub fn drop(gate: &str, detail: impl Into<String>) -> Self {
+        Self {
+            gate: gate.into(),
+            outcome: GateOutcomeKind::Drop,
+            detail: detail.into(),
+        }
+    }
+    pub fn skip(gate: &str, detail: impl Into<String>) -> Self {
+        Self {
+            gate: gate.into(),
+            outcome: GateOutcomeKind::Skip,
+            detail: detail.into(),
+        }
+    }
+}
+
+/// One detected object inside a review.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Detection {
+    /// Frigate event id (snapshot/clip address), may be empty when the
+    /// review payload only carries labels.
+    pub id: String,
+    pub label: String,
+    #[serde(default)]
+    pub sub_label: String,
+    #[serde(default)]
+    pub score: Option<f64>,
+    #[serde(default)]
+    pub zones: Vec<String>,
+    #[serde(default)]
+    pub has_snapshot: bool,
+    #[serde(default)]
+    pub has_clip: bool,
+}
+
+/// A review as the judgement funnel sees it (parsed in fnp-frigate).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ReviewEvent {
+    pub review_id: String,
+    pub camera: String,
+    /// `alert` or `detection` (Frigate review severity).
+    pub severity: String,
+    /// MQTT message type: `new` / `update` / `end` / `genai`.
+    pub message_type: String,
+    pub detections: Vec<Detection>,
+    #[serde(default)]
+    pub zones: Vec<String>,
+    #[serde(default)]
+    pub audio: Vec<String>,
+    /// Unix seconds.
+    pub start_time: f64,
+    #[serde(default)]
+    pub end_time: Option<f64>,
+    #[serde(default)]
+    pub thumb_path: String,
+    /// GenAI metadata when present (title/summary/threat/...).
+    #[serde(default)]
+    pub genai: Option<GenAiMeta>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct GenAiMeta {
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub summary: String,
+    #[serde(default)]
+    pub threat_level: String,
+    #[serde(default)]
+    pub confidence: String,
+    #[serde(default)]
+    pub concerns: String,
+    #[serde(default)]
+    pub observations: Vec<String>,
+}
+
+impl ReviewEvent {
+    pub fn labels(&self) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        for d in &self.detections {
+            if !d.label.is_empty() && !out.contains(&d.label) {
+                out.push(d.label.clone());
+            }
+        }
+        out
+    }
+    pub fn has_snapshot(&self) -> bool {
+        self.detections.iter().any(|d| d.has_snapshot) || !self.thumb_path.is_empty()
+    }
+    pub fn has_clip(&self) -> bool {
+        self.detections.iter().any(|d| d.has_clip)
+    }
+    /// Representative detection for snapshot fetch / template context:
+    /// first with a snapshot, else first with an id, else first.
+    pub fn representative(&self) -> Option<&Detection> {
+        self.detections
+            .iter()
+            .find(|d| d.has_snapshot && !d.id.is_empty())
+            .or_else(|| self.detections.iter().find(|d| !d.id.is_empty()))
+            .or_else(|| self.detections.first())
+    }
+    pub fn is_audio_only(&self) -> bool {
+        !self.audio.is_empty() && self.detections.iter().all(|d| d.label.is_empty())
+    }
+}
+
+/// Config snapshot the minimal funnel reads. Built by the runtime
+/// from the effective config + switches; the funnel itself is pure.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct JudgeConfig {
+    pub cameras_exclude: Vec<String>,
+    pub labels_allow: Vec<String>,
+    pub labels_block: Vec<String>,
+    pub labels_min_score: f64,
+    /// `alerts.general.nosnap == "drop"`.
+    pub nosnap_drop: bool,
+    /// `alerts.general.audio_only == "drop"`.
+    pub audio_only_drop: bool,
+    /// `alerts.general.notify_detections`.
+    pub notify_detections: bool,
+    pub global_enabled: bool,
+    /// AND over instant-kind switches (SPEC §1.3).
+    pub instant_enabled: bool,
+    /// `camera_<id>` switch state; `None` = no switch row = on.
+    pub camera_switch_enabled: Option<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Decision {
+    pub send: bool,
+    /// Existing reason code when suppressed; `None` when sending.
+    pub reason_code: Option<String>,
+    pub gates: Vec<GateOutcome>,
+    /// Human detail for the ledger / simple records (no secrets).
+    pub detail: String,
+}
+
+fn suppressed(reason: &str, gates: Vec<GateOutcome>, detail: String) -> Decision {
+    Decision {
+        send: false,
+        reason_code: Some(reason.to_string()),
+        gates,
+        detail,
+    }
+}
+
+/// The minimal instant funnel. Gate order follows the Go event-layer
+/// filter order for the gates M1 implements (AUDIT-GO §1.3), with the
+/// switch gate last like the Go send funnel.
+///
+/// Label/score semantics follow Go reviews handling: if *any*
+/// detection in the review is filtered, the whole review is dropped
+/// (`reviewFiltered` break, AUDIT-GO §1.2). This is deliberate parity,
+/// recorded in the shadow corpus.
+pub fn judge_instant(event: &ReviewEvent, cfg: &JudgeConfig) -> Decision {
+    let mut gates: Vec<GateOutcome> = Vec::new();
+
+    // Detection-level reviews are not alerts unless opted in.
+    if event.severity == "detection" && !cfg.notify_detections {
+        gates.push(GateOutcome::drop(
+            "detection_level",
+            "severity=detection, notify_detections=false",
+        ));
+        return suppressed("detection_only", gates, "detection-level review".into());
+    }
+    gates.push(GateOutcome::pass("detection_level"));
+
+    if event.is_audio_only() && cfg.audio_only_drop {
+        gates.push(GateOutcome::drop("audio_only", "audio_only=drop"));
+        return suppressed("audio_only", gates, "audio-only review".into());
+    }
+    gates.push(GateOutcome::pass("audio_only"));
+
+    if cfg.cameras_exclude.iter().any(|c| c == &event.camera) {
+        gates.push(GateOutcome::drop(
+            "camera_excluded",
+            format!("camera {} in frigate.cameras.exclude", event.camera),
+        ));
+        return suppressed(
+            "camera_excluded",
+            gates,
+            format!("camera {} excluded in advanced settings", event.camera),
+        );
+    }
+    gates.push(GateOutcome::pass("camera_excluded"));
+
+    if !event.has_clip() && !event.has_snapshot() {
+        gates.push(GateOutcome::drop("media", "no clip and no snapshot"));
+        return suppressed("no_media", gates, "no clip and no snapshot".into());
+    }
+    gates.push(GateOutcome::pass("media"));
+
+    if cfg.nosnap_drop && !event.has_snapshot() {
+        gates.push(GateOutcome::drop("nosnap", "nosnap=drop, no snapshot"));
+        return suppressed("nosnap", gates, "no snapshot (nosnap=drop)".into());
+    }
+    gates.push(GateOutcome::pass("nosnap"));
+
+    // Label allow/block, any-detection-filtered drops the review.
+    for d in &event.detections {
+        if d.label.is_empty() {
+            continue;
+        }
+        if cfg.labels_block.iter().any(|l| l == &d.label) {
+            gates.push(GateOutcome::drop(
+                "label_filter",
+                format!("label {} in block list", d.label),
+            ));
+            return suppressed("label_blocked", gates, format!("label {} blocked", d.label));
+        }
+        if !cfg.labels_allow.is_empty() && !cfg.labels_allow.iter().any(|l| l == &d.label) {
+            gates.push(GateOutcome::drop(
+                "label_filter",
+                format!("label {} not in allow list", d.label),
+            ));
+            return suppressed(
+                "label_not_allowed",
+                gates,
+                format!("label {} not in the notify-objects list", d.label),
+            );
+        }
+    }
+    gates.push(GateOutcome::pass("label_filter"));
+
+    if cfg.labels_min_score > 0.0 {
+        for d in &event.detections {
+            if let Some(score) = d.score {
+                if score < cfg.labels_min_score {
+                    gates.push(GateOutcome::drop(
+                        "min_score",
+                        format!(
+                            "label {} score {score:.2} < min_score {:.2}",
+                            d.label, cfg.labels_min_score
+                        ),
+                    ));
+                    return suppressed(
+                        "min_score",
+                        gates,
+                        format!("score {score:.2} below minimum"),
+                    );
+                }
+            }
+        }
+    }
+    gates.push(GateOutcome::pass("min_score"));
+
+    // Switch gates (SPEC §1.3): global, then camera, then instant AND.
+    if !cfg.global_enabled {
+        gates.push(GateOutcome::drop("switches", "global switch off"));
+        return suppressed("global_switch_off", gates, "global switch is off".into());
+    }
+    if cfg.camera_switch_enabled == Some(false) {
+        gates.push(GateOutcome::drop(
+            "switches",
+            format!("camera_{} switch off", event.camera),
+        ));
+        return suppressed(
+            "camera_switch_off",
+            gates,
+            format!("camera {} switch is off", event.camera),
+        );
+    }
+    if !cfg.instant_enabled {
+        gates.push(GateOutcome::drop("switches", "instant gate off"));
+        return suppressed(
+            "instant_switch_off",
+            gates,
+            "change notifications are switched off".into(),
+        );
+    }
+    gates.push(GateOutcome::pass("switches"));
+
+    Decision {
+        send: true,
+        reason_code: None,
+        gates,
+        detail: String::new(),
+    }
+}
+
+/// Scheduled-summary gate: global + scheduled AND (SPEC §1.3).
+/// Returns `Some(reason_code)` when suppressed.
+pub fn judge_scheduled(global_enabled: bool, scheduled_enabled: bool) -> Option<&'static str> {
+    if !global_enabled {
+        Some("global_switch_off")
+    } else if !scheduled_enabled {
+        Some("scheduled_switch_off")
+    } else {
+        None
+    }
+}
+
+/// One raw event for summary counting. Counting口径 (SPEC §3.2,
+/// approved semantic change vs Go stats digest): raw events before
+/// judgement, *including* ones advanced rules suppressed, since the
+/// last summary push (first time: past 24h), grouped camera × object.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CountEvent {
+    pub camera: String,
+    pub labels: Vec<String>,
+    /// Unix seconds (receipt time).
+    pub ts: i64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SummaryCounts {
+    /// Number of raw events in the window.
+    pub total_events: usize,
+    /// (camera, label) -> event count. An event with two labels
+    /// counts once in `total_events` and once per label cell.
+    pub by_camera_label: BTreeMap<(String, String), usize>,
+    pub window_start: i64,
+    pub window_end: i64,
+}
+
+pub fn summarize(events: &[CountEvent], window_start: i64, window_end: i64) -> SummaryCounts {
+    let mut counts = SummaryCounts {
+        total_events: 0,
+        by_camera_label: BTreeMap::new(),
+        window_start,
+        window_end,
+    };
+    for e in events {
+        if e.ts < window_start || e.ts > window_end {
+            continue;
+        }
+        counts.total_events += 1;
+        if e.labels.is_empty() {
+            *counts
+                .by_camera_label
+                .entry((e.camera.clone(), String::new()))
+                .or_default() += 1;
+        }
+        for label in &e.labels {
+            *counts
+                .by_camera_label
+                .entry((e.camera.clone(), label.clone()))
+                .or_default() += 1;
+        }
+    }
+    counts
+}
+
+/// Local wall-clock snapshot for schedule decisions (runtime fills
+/// from the system timezone; core stays pure).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LocalNow {
+    /// Days since unix epoch in local time (date identity).
+    pub date_days: i64,
+    /// 1 = Monday .. 7 = Sunday (MAPPING §2.6).
+    pub weekday: i64,
+    pub minute_of_day: i64,
+    pub unix: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SummaryTask {
+    pub id: String,
+    pub enabled: bool,
+    /// "HH:MM" list.
+    pub times: Vec<String>,
+    /// daily | weekday | weekend | custom
+    pub repeat_type: String,
+    pub weekdays: Vec<i64>,
+    pub content_counts: bool,
+    pub content_snapshots: bool,
+    pub content_heartbeat: bool,
+    /// (provider, index); empty = all enabled profiles.
+    pub targets: Vec<(String, i64)>,
+    pub simple_managed: bool,
+}
+
+pub fn parse_hhmm(s: &str) -> Option<i64> {
+    let (h, m) = s.split_once(':')?;
+    let h: i64 = h.parse().ok()?;
+    let m: i64 = m.parse().ok()?;
+    if (0..24).contains(&h) && (0..60).contains(&m) {
+        Some(h * 60 + m)
+    } else {
+        None
+    }
+}
+
+pub fn repeat_matches(task: &SummaryTask, weekday: i64) -> bool {
+    match task.repeat_type.as_str() {
+        "weekday" => (1..=5).contains(&weekday),
+        "weekend" => weekday == 6 || weekday == 7,
+        "custom" => task.weekdays.contains(&weekday),
+        _ => true, // daily and unknown values behave as daily
+    }
+}
+
+/// Slot identity for one scheduled firing: `<date_days>@<HH:MM>`.
+/// Persisted last-fired slots make restarts not re-fire (improvement
+/// over Go in-memory last-fired, SPEC §3.2).
+pub fn slot_key(date_days: i64, time: &str) -> String {
+    format!("{date_days}@{time}")
+}
+
+/// Tasks due at `now`: enabled, repeat matches today, a configured
+/// time is at or before now, and that slot has not fired. Catch-up
+/// within the same local day fires once (process was down at 08:00,
+/// starts 09:00 -> fires); yesterday's missed slots never fire.
+pub fn due_slots(task: &SummaryTask, now: &LocalNow, fired_slots: &[String]) -> Vec<String> {
+    if !task.enabled || !repeat_matches(task, now.weekday) {
+        return Vec::new();
+    }
+    let mut due = Vec::new();
+    for time in &task.times {
+        let Some(minute) = parse_hhmm(time) else {
+            continue;
+        };
+        if minute <= now.minute_of_day {
+            let key = slot_key(now.date_days, time);
+            if !fired_slots.contains(&key) {
+                due.push(key);
+            }
+        }
+    }
+    due
+}
+
+/// Whether a scheduled summary actually sends: heartbeat tasks send
+/// even with zero events (legacy digest behaviour, MAPPING §2.6);
+/// otherwise zero events means no push.
+pub fn summary_should_send(total_events: usize, heartbeat: bool) -> bool {
+    total_events > 0 || heartbeat
+}
+
+/// Intercepting-source classification for simple records
+/// (SPEC §1.1: global quiet / per-profile quiet / mute are three
+/// distinct sources and must not collapse into "filtered").
+pub fn reason_source(reason_code: &str, detail: &str) -> &'static str {
+    match reason_code {
+        "quiet_global" => "global_quiet",
+        "muted_global" | "muted_camera" => "mute",
+        "provider_filter" if detail.contains("quiet") => "per_profile_quiet",
+        "global_switch_off"
+        | "camera_switch_off"
+        | "instant_switch_off"
+        | "scheduled_switch_off"
+        | "channel_switch_off" => "switch",
+        "camera_excluded" => "advanced_exclude",
+        "label_blocked" | "label_not_allowed" | "sublabel_blocked" | "zone_blocked"
+        | "zone_unzoned" | "min_score" | "license_plate" | "provider_filter"
+        | "routing_no_target" | "threat_below" | "threat_above" => "advanced_rule",
+        "cooldown" | "visit_merged" | "incident_merged" | "hourly_cap" => "advanced_merge",
+        "provider_failed" | "no_eligible_provider" | "fallback_missing" | "fallback_duplicate" => {
+            "channel"
+        }
+        "template_render_failed" => "template",
+        _ => "filter",
+    }
+}
+
+/// Plain-language reason text (zh, en) for simple records. Advanced
+/// concept words are avoided except where SPEC §1.4 allows the
+/// "高级规则仍在生效" family of sentences.
+pub fn reason_text(reason_code: &str) -> (&'static str, &'static str) {
+    match reason_code {
+        "detection_only" => (
+            "只是检测到动静，没有达到提醒级别",
+            "Detection only, below alert level",
+        ),
+        "audio_only" => ("只有声音，没有画面变动", "Audio only, no visual change"),
+        "camera_excluded" => (
+            "这台摄像头在高级模式被排除",
+            "Camera excluded in advanced settings",
+        ),
+        "no_media" => ("没有截图也没有片段", "No snapshot or clip available"),
+        "notify_once" => ("同一事件只提醒一次", "Already notified for this event"),
+        "already_notified_zone" => ("这个区域已经提醒过", "Already notified for this zone"),
+        "nosnap" => (
+            "没有截图，按高级设置不推送",
+            "No snapshot, set not to push in advanced settings",
+        ),
+        "quiet_global" => (
+            "被高级规则静默：全局安静时段",
+            "Silenced by an advanced rule: global quiet hours",
+        ),
+        "zone_blocked" => ("被高级规则过滤：区域", "Filtered by an advanced rule: zone"),
+        "zone_unzoned" => (
+            "被高级规则过滤：不在任何区域",
+            "Filtered by an advanced rule: not in any zone",
+        ),
+        "label_blocked" => (
+            "这个对象在高级模式被屏蔽",
+            "This object type is blocked in advanced settings",
+        ),
+        "label_not_allowed" => (
+            "不在你选择的通知对象里",
+            "Not in your selected notify objects",
+        ),
+        "sublabel_blocked" => (
+            "被高级规则过滤：子标签",
+            "Filtered by an advanced rule: sublabel",
+        ),
+        "min_score" => ("识别把握太低", "Recognition confidence too low"),
+        "license_plate" => (
+            "被高级规则过滤：车牌",
+            "Filtered by an advanced rule: license plate",
+        ),
+        "no_eligible_provider" => ("没有可用的通知渠道", "No notification channel available"),
+        "provider_filter" => (
+            "被渠道的高级设置过滤",
+            "Filtered by the channel's advanced settings",
+        ),
+        "routing_no_target" => (
+            "高级规则没有给它安排渠道",
+            "Advanced rules gave it no channel",
+        ),
+        "channel_switch_off" => (
+            "这个渠道的开关在高级模式关闭",
+            "Channel switch is off in advanced settings",
+        ),
+        "global_switch_off" => (
+            "总开关已在高级模式关闭",
+            "The master switch is off in advanced settings",
+        ),
+        "camera_switch_off" => ("这台摄像头的开关关着", "This camera's switch is off"),
+        "instant_switch_off" => ("变动通知开关关着", "Change notifications are switched off"),
+        "scheduled_switch_off" => (
+            "定时总开关已在高级模式关闭",
+            "The scheduled master switch is off in advanced settings",
+        ),
+        "muted_global" => (
+            "被高级规则静默：全局静默",
+            "Silenced by an advanced rule: global mute",
+        ),
+        "muted_camera" => (
+            "被高级规则静默：这台摄像头静默中",
+            "Silenced by an advanced rule: camera muted",
+        ),
+        "cooldown" => (
+            "刚推过不久，按高级设置间隔",
+            "Pushed recently; advanced spacing rule",
+        ),
+        "visit_merged" => ("与上一条变动一起汇总了", "Grouped with the previous change"),
+        "incident_merged" => (
+            "与其它摄像头的同一变动一起汇总了",
+            "Grouped with the same change on another camera",
+        ),
+        "hourly_cap" => (
+            "这一小时推得太多了，按高级设置上限",
+            "Hourly limit in advanced settings reached",
+        ),
+        "threat_below" => (
+            "威胁等级低于高级规则门槛",
+            "Threat level below the advanced rule threshold",
+        ),
+        "threat_above" => (
+            "威胁等级高于高级规则门槛",
+            "Threat level above the advanced rule threshold",
+        ),
+        "trigger_no_rule" => (
+            "语义触发没有匹配的高级规则",
+            "Semantic trigger matched no advanced rule",
+        ),
+        "trigger_duplicate" => ("语义触发重复", "Duplicate semantic trigger"),
+        "trigger_event_missing" => ("语义触发找不到对应事件", "Semantic trigger event not found"),
+        "provider_failed" => ("渠道发送失败", "Channel delivery failed"),
+        "manual_cancelled" => ("被手动取消", "Cancelled manually"),
+        "acked_suppressed" => ("已经确认过，不再提醒", "Already acknowledged"),
+        "signal_cooldown" => ("信号规则间隔中", "Signal rule cooling down"),
+        "fallback_duplicate" => ("备用渠道已经发过", "Fallback channel already sent"),
+        "fallback_missing" => ("备用渠道不存在", "Fallback channel missing"),
+        "backfill_overflow" => (
+            "断开期间变动太多，只汇总了一条",
+            "Too many changes while disconnected; summarised",
+        ),
+        "template_render_failed" => (
+            "消息模板渲染失败，已用默认文案发送",
+            "Message template failed; sent with fallback text",
+        ),
+        _ => ("没有推送", "Not pushed"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn event(camera: &str, labels: &[&str]) -> ReviewEvent {
+        ReviewEvent {
+            review_id: "r1".into(),
+            camera: camera.into(),
+            severity: "alert".into(),
+            message_type: "new".into(),
+            detections: labels
+                .iter()
+                .enumerate()
+                .map(|(i, l)| Detection {
+                    id: format!("e{i}"),
+                    label: l.to_string(),
+                    score: Some(0.9),
+                    has_snapshot: true,
+                    has_clip: true,
+                    ..Default::default()
+                })
+                .collect(),
+            start_time: 1_735_689_600.0,
+            ..Default::default()
+        }
+    }
+
+    fn cfg() -> JudgeConfig {
+        JudgeConfig {
+            labels_allow: vec!["person".into(), "car".into()],
+            global_enabled: true,
+            instant_enabled: true,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn reason_table_is_41_plus_template() {
+        assert_eq!(REASON_CODES.len(), 41);
+        assert!(is_known_reason("template_render_failed"));
+        assert!(!is_known_reason("made_up_code"));
+        for code in REASON_CODES {
+            let (zh, en) = reason_text(code);
+            assert!(!zh.is_empty() && !en.is_empty(), "{code}");
+        }
+    }
+
+    #[test]
+    fn sends_person_and_records_all_gates() {
+        let d = judge_instant(&event("front", &["person"]), &cfg());
+        assert!(d.send, "{d:?}");
+        assert_eq!(d.gates.len(), 8);
+        assert!(d.gates.iter().all(|g| g.outcome == GateOutcomeKind::Pass));
+    }
+
+    #[test]
+    fn label_not_allowed_and_any_detection_drops_review() {
+        // Go parity: one filtered detection drops the whole review.
+        let d = judge_instant(&event("front", &["person", "dog"]), &cfg());
+        assert!(!d.send);
+        assert_eq!(d.reason_code.as_deref(), Some("label_not_allowed"));
+        let mut c = cfg();
+        c.labels_block = vec!["person".into()];
+        let d = judge_instant(&event("front", &["person"]), &c);
+        assert_eq!(d.reason_code.as_deref(), Some("label_blocked"));
+        // Empty allow = all labels allowed (Go semantics).
+        let mut c = cfg();
+        c.labels_allow.clear();
+        assert!(judge_instant(&event("front", &["dog"]), &c).send);
+    }
+
+    #[test]
+    fn exclude_switches_and_detection_gates() {
+        let mut c = cfg();
+        c.cameras_exclude = vec!["front".into()];
+        assert_eq!(
+            judge_instant(&event("front", &["person"]), &c)
+                .reason_code
+                .as_deref(),
+            Some("camera_excluded")
+        );
+        let mut c = cfg();
+        c.instant_enabled = false;
+        assert_eq!(
+            judge_instant(&event("front", &["person"]), &c)
+                .reason_code
+                .as_deref(),
+            Some("instant_switch_off")
+        );
+        let mut c = cfg();
+        c.camera_switch_enabled = Some(false);
+        assert_eq!(
+            judge_instant(&event("front", &["person"]), &c)
+                .reason_code
+                .as_deref(),
+            Some("camera_switch_off")
+        );
+        let mut c = cfg();
+        c.global_enabled = false;
+        c.instant_enabled = false;
+        // Global is named first: simple UI must say 总开关, not 变动开关.
+        assert_eq!(
+            judge_instant(&event("front", &["person"]), &c)
+                .reason_code
+                .as_deref(),
+            Some("global_switch_off")
+        );
+        let mut e = event("front", &["person"]);
+        e.severity = "detection".into();
+        assert_eq!(
+            judge_instant(&e, &cfg()).reason_code.as_deref(),
+            Some("detection_only")
+        );
+        let mut c = cfg();
+        c.notify_detections = true;
+        assert!(judge_instant(&e, &c).send);
+    }
+
+    #[test]
+    fn media_nosnap_audio_min_score() {
+        let mut e = event("front", &["person"]);
+        e.detections[0].has_snapshot = false;
+        e.detections[0].has_clip = false;
+        assert_eq!(
+            judge_instant(&e, &cfg()).reason_code.as_deref(),
+            Some("no_media")
+        );
+        e.detections[0].has_clip = true;
+        let mut c = cfg();
+        c.nosnap_drop = true;
+        assert_eq!(judge_instant(&e, &c).reason_code.as_deref(), Some("nosnap"));
+        let mut e = event("front", &[]);
+        e.audio = vec!["speech".into()];
+        e.detections.push(Detection {
+            has_snapshot: true,
+            ..Default::default()
+        });
+        let mut c = cfg();
+        c.audio_only_drop = true;
+        assert_eq!(
+            judge_instant(&e, &c).reason_code.as_deref(),
+            Some("audio_only")
+        );
+        let mut c = cfg();
+        c.labels_min_score = 0.95;
+        assert_eq!(
+            judge_instant(&event("front", &["person"]), &c)
+                .reason_code
+                .as_deref(),
+            Some("min_score")
+        );
+    }
+
+    #[test]
+    fn summary_counts_include_blocked_and_group() {
+        let events = vec![
+            CountEvent {
+                camera: "front".into(),
+                labels: vec!["person".into()],
+                ts: 100,
+            },
+            CountEvent {
+                camera: "front".into(),
+                labels: vec!["person".into(), "car".into()],
+                ts: 200,
+            },
+            CountEvent {
+                camera: "back".into(),
+                labels: vec!["cat".into()],
+                ts: 300,
+            },
+            CountEvent {
+                camera: "back".into(),
+                labels: vec!["cat".into()],
+                ts: 50, // outside window
+            },
+        ];
+        let counts = summarize(&events, 100, 300);
+        assert_eq!(counts.total_events, 3);
+        assert_eq!(
+            counts.by_camera_label[&("front".into(), "person".into())],
+            2
+        );
+        assert_eq!(counts.by_camera_label[&("front".into(), "car".into())], 1);
+        assert!(summary_should_send(0, true));
+        assert!(!summary_should_send(0, false));
+    }
+
+    #[test]
+    fn due_slots_repeat_catchup_and_no_refire() {
+        let task = SummaryTask {
+            id: "simple-digest".into(),
+            enabled: true,
+            times: vec!["08:00".into(), "20:00".into()],
+            repeat_type: "weekday".into(),
+            weekdays: vec![],
+            content_counts: true,
+            content_snapshots: false,
+            content_heartbeat: true,
+            targets: vec![],
+            simple_managed: true,
+        };
+        let monday_9 = LocalNow {
+            date_days: 20000,
+            weekday: 1,
+            minute_of_day: 9 * 60,
+            unix: 0,
+        };
+        assert_eq!(due_slots(&task, &monday_9, &[]), vec!["20000@08:00"]);
+        assert!(due_slots(&task, &monday_9, &["20000@08:00".into()]).is_empty());
+        let saturday = LocalNow {
+            weekday: 6,
+            ..monday_9
+        };
+        assert!(due_slots(&task, &saturday, &[]).is_empty());
+        let mut off = task.clone();
+        off.enabled = false;
+        assert!(due_slots(&off, &monday_9, &[]).is_empty());
+    }
+
+    #[test]
+    fn quiet_mute_sources_are_distinct() {
+        assert_eq!(reason_source("quiet_global", ""), "global_quiet");
+        assert_eq!(reason_source("muted_camera", "夜间静默"), "mute");
+        assert_eq!(
+            reason_source("provider_filter", "quiet hours 23:00-07:00"),
+            "per_profile_quiet"
+        );
+    }
+}
