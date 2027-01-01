@@ -4,13 +4,13 @@ use std::path::PathBuf;
 
 fn print_help() {
     println!(
-        "frigate-notify-plus {} (Rust rewrite M1 R1)\n\n\
+        "frigate-notify-plus {} (Rust rewrite)\n\n\
          Usage: frigate-notify-plus [--data-dir DIR] [--config FILE] [--port PORT]\n\n\
          Data dir: --data-dir / FN_DATA_DIR (default: current directory).\n\
          Config:   --config / FN_CONFIGFILE (default: <data-dir>/config.yml).\n\
          Port:     --port / FN_APP__API__PORT / app.api.port (default 8000).\n\
          switches.json and auth.json live next to the config file;\n\
-         homekit/ is not touched by this version.",
+         homekit/ is only read/written by explicit sealed export/import.",
         fnp_runtime_version()
     );
 }

@@ -1,17 +1,31 @@
-//! Channel senders (SPEC §4.1/§5.2): the 7 M1 channels
-//! (Telegram/Bark/ntfy/Gotify/Discord/SMTP/Webhook) with test send,
+//! Channel senders (SPEC §4.1/§5.2): all 12 channels since M3
+//! (Telegram/Bark/ntfy/Gotify/Discord/SMTP/Webhook from M1, plus
+//! Pushover/Apprise/Mattermost/Matrix/Signal) with test send,
 //! snapshot attachment, six-class failure classification and
-//! in-request retry on 429/503/504. The other five providers keep
-//! their config verbatim and report `unsupported_m1` — never a
-//! faked send (SPEC §2.1).
+//! in-request retry on 429/503/504 (Pushover excluded: Go sends
+//! exactly once, a retry duplicates emergency alerts). Matrix is
+//! CS-API direct; encrypted rooms fail explicitly, never a faked
+//! send (SPEC §3.3 cut face).
 //!
-//! Protocol shapes follow AUDIT-GO §3.0. Template rendering uses the
-//! fnp-core Go-template subset; a render failure sends fallback text
-//! and flags `template_failed` for the ledger
+//! Protocol shapes follow AUDIT-GO §3.0 / the Go senders. Template
+//! rendering uses the fnp-core Go-template subset; a render failure
+//! sends fallback text and flags `template_failed` for the ledger
 //! (`template_render_failed`, SPEC §3.2).
+//!
+//! Notification action buttons: [`actions`] is the unified action
+//! model + signed-token mint/verify, [`telegram_buttons`] the
+//! Telegram inline keyboard render/parse/handle core. The runtime
+//! owns the actions secret file, polling and applying actions.
 
+pub mod actions;
+pub mod apprise;
 pub mod http;
+pub mod matrix;
+pub mod mattermost;
+pub mod pushover;
+pub mod signal;
 pub mod smtp;
+pub mod telegram_buttons;
 
 use fnp_core::failure::{Failure, classify_body_code, classify_http_status};
 use fnp_core::template::{Value as TemplateValue, builtin_template, render_with_env};
@@ -23,7 +37,11 @@ use std::time::{Duration, Instant};
 #[derive(Debug, Clone, Serialize)]
 pub struct ChannelInfo {
     pub provider: &'static str,
+    /// Historical M1 set membership (kept for existing UI/API
+    /// consumers); since M3 every provider sends, see `supported`.
     pub m1_supported: bool,
+    /// True when this build can send to the provider (M3: 12/12).
+    pub supported: bool,
 }
 
 pub fn catalogue() -> Vec<ChannelInfo> {
@@ -32,6 +50,7 @@ pub fn catalogue() -> Vec<ChannelInfo> {
         .map(|p| ChannelInfo {
             provider: p,
             m1_supported: fnp_core::is_m1_supported(p),
+            supported: fnp_core::is_supported(p),
         })
         .collect()
 }
@@ -67,6 +86,19 @@ impl Profile {
             .get(field)
             .and_then(|v| v.as_i64())
             .unwrap_or(default)
+    }
+    /// String list field (`urls`, `tags`, `recipients`,
+    /// `action_buttons`, …). A lone string is accepted as a
+    /// one-element list (hand-edited configs do this).
+    pub fn get_string_list(&self, field: &str) -> Vec<String> {
+        match self.fields.get(field) {
+            Some(Json::Array(items)) => items
+                .iter()
+                .filter_map(|v| v.as_str().map(str::to_string))
+                .collect(),
+            Some(Json::String(s)) if !s.is_empty() => vec![s.clone()],
+            _ => Vec::new(),
+        }
     }
     /// Per-profile filters (advanced): cameras/labels allow lists
     /// and quiet hours. Empty allow list = all.
@@ -197,6 +229,15 @@ pub struct Message {
     pub edit_message_id: Option<String>,
     /// Webhook default-body extras (zones/score/genai/...).
     pub webhook_extra: Map<String, Json>,
+    /// Pushover priority from the threat mapping
+    /// (`alerts.general.threat_priority.pushover_*`, resolved by the
+    /// runtime). A non-zero profile `priority` wins over this
+    /// (Go `pushoverPriority`); `None` means no mapping applied.
+    pub pushover_priority: Option<i64>,
+    /// Telegram inline-keyboard state at send/edit time (current
+    /// mute/ack/feedback), supplied by the runtime. Only used when
+    /// the profile has `buttons_enabled`.
+    pub button_state: telegram_buttons::TelegramButtonState,
 }
 
 pub type EnvLookup = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
@@ -214,6 +255,21 @@ pub struct SendOptions {
     /// Telegram Bot API base override (tests / self-hosted Bot API
     /// server). Empty = https://api.telegram.org.
     pub telegram_api_base: String,
+    /// Pushover API base override (tests). Empty =
+    /// https://api.pushover.net/1 (Go hard-codes this endpoint).
+    pub pushover_api_base: String,
+    /// Actions signing secret bytes (>= 32), loaded/created by the
+    /// runtime from the `actions_secret` file. When present,
+    /// Telegram inline buttons are minted in the signed fn2 form;
+    /// when absent they fall back to the unsigned Go fn1 form.
+    /// Never log, export or back this up (SPEC §6.4).
+    pub actions_secret: Option<Vec<u8>>,
+    /// Phone-reachable console base URL
+    /// (`alerts.actions.callback_base_url`, no trailing slash).
+    /// Empty = ntfy/Gotify action buttons are not rendered (the
+    /// phone executes the callback itself, so it must be able to
+    /// reach this address). Telegram buttons do not need it.
+    pub callback_base_url: String,
     pub env: EnvLookup,
 }
 
@@ -227,6 +283,9 @@ impl Default for SendOptions {
             global_proxy: String::new(),
             global_no_proxy: Vec::new(),
             telegram_api_base: String::new(),
+            pushover_api_base: String::new(),
+            actions_secret: None,
+            callback_base_url: String::new(),
             env: Arc::new(|k| std::env::var(k).ok()),
         }
     }
@@ -238,6 +297,10 @@ pub enum DeliveryStatus {
     Sent,
     Failed,
     Skipped,
+    /// M1-era status for the five then-undelivered channels. Since
+    /// M3 all 12 providers send and this is never produced; the
+    /// variant stays so existing runtime/API matches keep compiling
+    /// until they drop it.
     UnsupportedM1,
 }
 
@@ -283,17 +346,18 @@ impl DeliveryOutcome {
 
 /// Default template format per provider (Go renderMessage choice).
 fn default_format(provider: &str) -> &'static str {
+    // Go renderMessage choice per sender.
     match provider {
-        "discord" | "gotify" => "markdown",
-        "smtp" | "telegram" => "html",
+        "discord" | "gotify" | "apprise_api" | "mattermost" => "markdown",
+        "smtp" | "telegram" | "matrix" | "pushover" => "html",
         _ => "plaintext",
     }
 }
 
-struct Rendered {
-    title: String,
-    body: String,
-    template_failed: bool,
+pub(crate) struct Rendered {
+    pub(crate) title: String,
+    pub(crate) body: String,
+    pub(crate) template_failed: bool,
 }
 
 /// Render title/body for one profile. Custom template/title win;
@@ -383,7 +447,7 @@ fn fallback_body(message: &Message) -> String {
 
 /// Render a header/param template value; failure sends the raw
 /// value (Go renderHTTPKV policy) and flags the ledger.
-fn render_kv(
+pub(crate) fn render_kv(
     raw: &str,
     message: &Message,
     opts: &SendOptions,
@@ -405,7 +469,7 @@ fn render_kv(
     }
 }
 
-fn kv_pairs(profile: &Profile, field: &str) -> Vec<(String, String)> {
+pub(crate) fn kv_pairs(profile: &Profile, field: &str) -> Vec<(String, String)> {
     let mut out = Vec::new();
     if let Some(arr) = profile.fields.get(field).and_then(|v| v.as_array()) {
         for item in arr {
@@ -435,11 +499,14 @@ fn profile_proxy<'a>(profile: &'a Profile, opts: &'a SendOptions) -> Option<&'a 
     }
 }
 
-fn client_for(profile: &Profile, opts: &SendOptions) -> Result<reqwest::Client, Failure> {
-    // Bark ignoressl is hard-coded false in Go (no such field);
-    // telegram/discord have no ignoressl field either.
+pub(crate) fn client_for(
+    profile: &Profile,
+    opts: &SendOptions,
+) -> Result<reqwest::Client, Failure> {
+    // Bark/Pushover ignoressl is hard-coded false in Go (no such
+    // field); telegram/discord have no ignoressl field either.
     let ignoressl = match profile.provider.as_str() {
-        "bark" | "telegram" | "discord" => false,
+        "bark" | "telegram" | "discord" | "pushover" => false,
         _ => profile.get_bool("ignoressl", false),
     };
     http::build_client(
@@ -450,7 +517,7 @@ fn client_for(profile: &Profile, opts: &SendOptions) -> Result<reqwest::Client, 
     )
 }
 
-fn truncate_chars(s: &str, max: usize) -> String {
+pub(crate) fn truncate_chars(s: &str, max: usize) -> String {
     if s.chars().count() <= max {
         s.to_string()
     } else {
@@ -461,9 +528,14 @@ fn truncate_chars(s: &str, max: usize) -> String {
 /// Send one message to one profile, with in-request retry.
 pub async fn send(profile: &Profile, message: &Message, opts: &SendOptions) -> DeliveryOutcome {
     let started = Instant::now();
-    if !fnp_core::is_m1_supported(&profile.provider) {
-        let mut out = DeliveryOutcome::base(profile, DeliveryStatus::UnsupportedM1);
-        out.detail = "后续版本提供（M1 未交付此渠道，未发送）".into();
+    if !fnp_core::is_supported(&profile.provider) {
+        // Unknown provider key: explicit config failure, never a
+        // faked send. (All 12 known providers send since M3.)
+        let mut out = DeliveryOutcome::base(profile, DeliveryStatus::Failed);
+        out.failure = Some(Failure::config(format!(
+            "unknown channel provider {:?} (not one of the 12)",
+            profile.provider
+        )));
         out.latency_ms = started.elapsed().as_millis() as u64;
         return out;
     }
@@ -483,8 +555,14 @@ pub async fn send(profile: &Profile, message: &Message, opts: &SendOptions) -> D
             Ok(message_id) => break Ok(message_id),
             Err(failure) => {
                 // Auth/config/provider failures stop immediately;
-                // only 429/503/504 retry in-request.
-                if attempt < max_attempts && failure.in_request_retryable() {
+                // only 429/503/504 retry in-request. Pushover never
+                // retries in-request (Go HTTPPostProxiedOnce: the API
+                // may have accepted the message even when the
+                // response is lost, worst for emergency priority).
+                if attempt < max_attempts
+                    && failure.in_request_retryable()
+                    && profile.provider != "pushover"
+                {
                     // Retry-After: 0 must not spin zero-interval
                     // retries (R2 P1-12): floor is the exponential
                     // backoff, plus jitter so many profiles/events
@@ -567,8 +645,15 @@ async fn send_once(
         "discord" => send_discord(profile, message, rendered, opts).await,
         "webhook" => send_webhook(profile, message, rendered, opts, template_failed).await,
         "smtp" => smtp::send_smtp(profile, message, rendered, opts).await,
+        "pushover" => pushover::send_pushover(profile, message, rendered, opts).await,
+        "apprise_api" => apprise::send_apprise(profile, message, rendered, opts).await,
+        "mattermost" => {
+            mattermost::send_mattermost(profile, message, rendered, opts, template_failed).await
+        }
+        "matrix" => matrix::send_matrix(profile, message, rendered, opts).await,
+        "signal" => signal::send_signal(profile, message, rendered, opts).await,
         other => Err(Failure::config(format!(
-            "channel {other} is not delivered in M1"
+            "unknown channel provider {other:?}"
         ))),
     }
 }
@@ -578,10 +663,30 @@ async fn send_once(
 /// `expect_*` below. Non-JSON bodies are preserved as text so a
 /// shape check can fail explicitly instead of swallowing decode
 /// errors into `Null` (pitfall 5).
-async fn check_response(resp: reqwest::Response) -> Result<(u16, Json), Failure> {
+/// Raw response read for channels whose error body carries the
+/// classification detail (Pushover `errors[]`, Matrix `errcode`).
+/// Returns `(status, body_text, retry_after_secs)` unclassified.
+pub(crate) async fn read_response_raw(resp: reqwest::Response) -> (u16, String, Option<u64>) {
     let status = resp.status().as_u16();
     let retry_after = http::retry_after_secs(resp.headers());
     let text = resp.text().await.unwrap_or_default();
+    (status, text, retry_after)
+}
+
+/// Text for channels with no title field (Mattermost/Signal/Matrix):
+/// alert bodies already carry the event detail (Go sends the
+/// rendered message only); test/summary messages prepend the title
+/// so it is not lost.
+pub(crate) fn plain_text(message: &Message, rendered: &Rendered) -> String {
+    if message.template_context.is_some() || rendered.title.is_empty() {
+        rendered.body.clone()
+    } else {
+        format!("{}\n{}", rendered.title, rendered.body)
+    }
+}
+
+pub(crate) async fn check_response(resp: reqwest::Response) -> Result<(u16, Json), Failure> {
+    let (status, text, retry_after) = read_response_raw(resp).await;
     if (200..300).contains(&status) {
         let body: Json = serde_json::from_str(&text).unwrap_or(Json::Null);
         Ok((status, body))
@@ -599,7 +704,7 @@ async fn check_response(resp: reqwest::Response) -> Result<(u16, Json), Failure>
     }
 }
 
-fn bad_shape(provider: &str, detail: &str) -> Failure {
+pub(crate) fn bad_shape(provider: &str, detail: &str) -> Failure {
     let mut f = Failure::provider(format!(
         "{provider} response did not confirm delivery: {detail}"
     ));
@@ -653,13 +758,13 @@ pub fn encode_path_segment(segment: &str) -> String {
     out
 }
 
-fn escape_html(text: &str) -> String {
+pub(crate) fn escape_html(text: &str) -> String {
     text.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
 }
 
-fn snapshot_bytes<'a>(profile: &Profile, message: &'a Message) -> Option<&'a [u8]> {
+pub(crate) fn snapshot_bytes<'a>(profile: &Profile, message: &'a Message) -> Option<&'a [u8]> {
     if message.attach_snapshot {
         let _ = profile;
         message.snapshot.as_deref()
@@ -691,6 +796,18 @@ async fn send_telegram(
     };
     let client = client_for(profile, opts)?;
     let thread_id = profile.get_i64("message_thread_id", 0);
+    // Inline action keyboard (buttons_enabled profiles). Computed
+    // from current state on every send/edit: edits must re-send
+    // reply_markup or Telegram silently deletes the keyboard.
+    let keyboard = telegram_buttons::inline_keyboard(
+        profile.get_bool("buttons_enabled", false),
+        &profile.get_string_list("action_buttons"),
+        message.is_test,
+        &message.camera,
+        &message.review_id,
+        &message.button_state,
+        opts.actions_secret.as_deref(),
+    );
     // GenAI update edits the original message in place (caption for
     // photo messages, text otherwise); a failed edit falls through
     // to a fresh send so the update is never lost.
@@ -700,12 +817,15 @@ async fn send_telegram(
         .and_then(|id| id.parse::<i64>().ok())
     {
         let caption = truncate_chars(&rendered.body, 1024);
-        let payload = json!({
+        let mut payload = json!({
             "chat_id": chat_id,
             "message_id": edit_id,
             "caption": caption,
             "parse_mode": "HTML",
         });
+        if let Some(kb) = &keyboard {
+            payload["reply_markup"] = kb.clone();
+        }
         let resp = client
             .post(format!(
                 "{}/bot{token}/editMessageCaption",
@@ -720,7 +840,7 @@ async fn send_telegram(
                 return Ok(id.or(Some(edit_id.to_string())));
             }
         }
-        let payload = json!({
+        let mut payload = json!({
             "chat_id": chat_id,
             "message_id": edit_id,
             "text": truncate_chars(
@@ -729,6 +849,9 @@ async fn send_telegram(
             ),
             "parse_mode": "HTML",
         });
+        if let Some(kb) = &keyboard {
+            payload["reply_markup"] = kb.clone();
+        }
         let resp = client
             .post(format!(
                 "{}/bot{token}/editMessageText",
@@ -763,6 +886,9 @@ async fn send_telegram(
         if message.silent {
             form = form.text("disable_notification", "true");
         }
+        if let Some(kb) = &keyboard {
+            form = form.text("reply_markup", kb.to_string());
+        }
         let resp = client
             .post(format!(
                 "{}/bot{token}/sendPhoto",
@@ -789,6 +915,9 @@ async fn send_telegram(
     if message.silent {
         payload["disable_notification"] = json!(true);
     }
+    if let Some(kb) = &keyboard {
+        payload["reply_markup"] = kb.clone();
+    }
     let url = format!("{}/bot{token}/sendMessage", base.trim_end_matches('/'));
     let resp = client
         .post(&url)
@@ -802,13 +931,16 @@ async fn send_telegram(
             // HTML parse_mode rejected (unescaped <>& in GenAI /
             // custom template text): retry once as plain text
             // rather than losing the alert (R2 P2).
-            let plain = json!({
+            let mut plain = json!({
                 "chat_id": chat_id,
                 "text": truncate_chars(
                     &format!("{}\n{}", rendered.title, rendered.body),
                     4096,
                 ),
             });
+            if let Some(kb) = &keyboard {
+                plain["reply_markup"] = kb.clone();
+            }
             let resp = client
                 .post(&url)
                 .json(&plain)
@@ -888,13 +1020,74 @@ async fn send_bark(
 }
 
 fn sequence_id(review_id: &str) -> String {
-    review_id
-        .chars()
-        .filter(|c| c.is_alphanumeric() || *c == '-' || *c == '_')
-        .collect()
+    actions::review_sequence_id(review_id)
 }
 
-fn header_value(value: &str) -> Result<reqwest::header::HeaderValue, Failure> {
+/// Render the ntfy/Gotify action-button set for one message, or
+/// an empty vec when buttons are off/unrenderable (buttons must
+/// never break the alert). Go parity: profile `actions_enabled`,
+/// a configured callback base URL, a camera, not a test send;
+/// ack/feedback kinds need a review id; feedback kinds drop
+/// while the feedback loop is disabled.
+fn action_button_tokens(
+    profile: &Profile,
+    message: &Message,
+    opts: &SendOptions,
+    via: &str,
+) -> Vec<(actions::ActionKind, String)> {
+    if !profile.get_bool("actions_enabled", false)
+        || opts.callback_base_url.trim().is_empty()
+        || message.camera.is_empty()
+        || message.is_test
+    {
+        return Vec::new();
+    }
+    let Some(secret) = opts.actions_secret.as_deref().filter(|s| s.len() >= 32) else {
+        return Vec::new();
+    };
+    let kinds = actions::action_buttons_for(
+        &profile.get_string_list("action_buttons"),
+        &actions::DEFAULT_ACTION_BUTTONS,
+        3,
+        message.button_state.feedback_enabled,
+    );
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    let mut out = Vec::new();
+    for kind in kinds {
+        if matches!(
+            kind,
+            actions::ActionKind::Ack
+                | actions::ActionKind::Useful
+                | actions::ActionKind::FalseAlarm
+        ) && message.review_id.is_empty()
+        {
+            continue;
+        }
+        let action = actions::Action {
+            kind,
+            camera: message.camera.clone(),
+            review_id: message.review_id.clone(),
+            via: via.to_string(),
+        };
+        match actions::sign_action_token(secret, &action, now) {
+            Ok(token) => out.push((kind, token)),
+            Err(_) => return Vec::new(),
+        }
+    }
+    out
+}
+
+fn callback_url(opts: &SendOptions) -> String {
+    format!(
+        "{}/api/v1/actions/callback",
+        opts.callback_base_url.trim().trim_end_matches('/')
+    )
+}
+
+pub(crate) fn header_value(value: &str) -> Result<reqwest::header::HeaderValue, Failure> {
     if value.contains(['\r', '\n']) {
         return Err(Failure::config(
             "header value contains a newline (rendered template produced multi-line header)",
@@ -942,16 +1135,60 @@ async fn send_ntfy(
             "X-Priority",
             header_value(&message.priority.unwrap_or(3).to_string())?,
         );
-    if !message.link_url.is_empty() {
-        req = req.header("X-Click", header_value(&message.link_url)?);
-    }
     if !message.review_id.is_empty() {
         req = req.header(
             "X-Sequence-ID",
             header_value(&sequence_id(&message.review_id))?,
         );
     }
-    for (name, value) in kv_pairs(profile, "headers") {
+    // Action buttons (Go nfty.go): up to 3 http actions the phone
+    // executes against the console callback. A user-supplied
+    // X-Actions header always wins and disables the built-ins;
+    // without buttons the classic view action stays, with buttons
+    // the link demotes to X-Click (tap the notification body).
+    let user_headers = kv_pairs(profile, "headers");
+    let user_has_actions = user_headers
+        .iter()
+        .any(|(name, _)| name.eq_ignore_ascii_case("X-Actions"));
+    let buttons = if user_has_actions {
+        Vec::new()
+    } else {
+        action_button_tokens(profile, message, opts, "ntfy")
+    };
+    if !buttons.is_empty() {
+        let rendered = buttons
+            .iter()
+            .map(|(kind, token)| {
+                format!(
+                    "http, {}, {}, method=POST, headers.X-FN-Action-Token={}, clear={}",
+                    kind.label(),
+                    callback_url(opts),
+                    token,
+                    if *kind == actions::ActionKind::Ack {
+                        "true"
+                    } else {
+                        "false"
+                    }
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("; ");
+        req = req.header("X-Actions", header_value(&rendered)?);
+        if !message.link_url.is_empty() {
+            req = req.header("X-Click", header_value(&message.link_url)?);
+        }
+    } else if !user_has_actions && !message.link_url.is_empty() {
+        req = req.header(
+            "X-Actions",
+            header_value(&format!(
+                "view, Review Event, {}, clear=true",
+                message.link_url
+            ))?,
+        );
+    } else if !message.link_url.is_empty() {
+        req = req.header("X-Click", header_value(&message.link_url)?);
+    }
+    for (name, value) in user_headers {
         let value = render_kv(&value, message, opts, template_failed);
         req = req.header(name.as_str(), header_value(&value)?);
     }
@@ -989,11 +1226,35 @@ async fn send_gotify(
     let mut extras = json!({
         "client::display": {"contentType": "text/markdown"},
     });
+    let mut notification = json!({});
     if message.attach_snapshot {
         if let Some(url) = &message.snapshot_url {
             body_text = format!("{body_text}\n\n![snapshot]({url})");
-            extras["client::notification"] = json!({"bigImageUrl": url});
+            notification["bigImageUrl"] = json!(url);
         }
+    }
+    if !message.link_url.is_empty() {
+        notification["click"] = json!({"url": message.link_url});
+    }
+    if notification.as_object().is_some_and(|o| !o.is_empty()) {
+        extras["client::notification"] = notification;
+    }
+    // Action buttons (Gotify server >= 3.2 client::action; only
+    // the web UI renders them, the Android app ignores the extra).
+    // The browser executes the POST with no cookies, so the token
+    // travels in the X-FN-Action-Token header.
+    let buttons = action_button_tokens(profile, message, opts, "gotify");
+    if !buttons.is_empty() {
+        extras["client::action"] = json!({
+            "buttons": buttons.iter().map(|(kind, token)| json!({
+                "label": kind.label(),
+                "http": {
+                    "method": "POST",
+                    "url": callback_url(opts),
+                    "headers": {"X-FN-Action-Token": token},
+                },
+            })).collect::<Vec<_>>(),
+        });
     }
     let client = client_for(profile, opts)?;
     let resp = client
@@ -1010,6 +1271,105 @@ async fn send_gotify(
         .map_err(|e| http::classify_reqwest_error(&e))?;
     let (_, body) = check_response(resp).await?;
     expect_id("Gotify", &body)
+}
+
+/// Reflect an acknowledgement onto the Bark copy of a review
+/// (Go `syncBarkAck`): update in place to an acknowledged passive
+/// state, or delete with `ack_action=delete`. Best effort —
+/// returns whether the sync request succeeded; callers only log.
+pub async fn sync_bark_ack(profile: &Profile, review_id: &str, opts: &SendOptions) -> bool {
+    if review_id.is_empty() || !profile.enabled || !profile.get_bool("update_in_place", true) {
+        return false;
+    }
+    let device_key = profile.get_str("device_key");
+    if device_key.is_empty() {
+        return false;
+    }
+    let server = {
+        let s = profile.get_str("server");
+        if s.is_empty() {
+            "https://api.day.app".to_string()
+        } else {
+            s
+        }
+    };
+    let id = sequence_id(review_id);
+    let payload = if profile.get_str("ack_action") == "delete" {
+        json!({
+            "title": "已确认",
+            "body": "该提醒已在其他渠道确认",
+            "id": id,
+            "delete": 1,
+            "level": "passive",
+        })
+    } else {
+        let mut payload = json!({
+            "title": "✓ 已确认",
+            "body": "该提醒已在其他渠道确认",
+            "id": id,
+            "level": "passive",
+        });
+        let group = profile.get_str("group");
+        if !group.is_empty() {
+            payload["group"] = json!(group);
+        }
+        payload
+    };
+    let Ok(client) = client_for(profile, opts) else {
+        return false;
+    };
+    let resp = client
+        .post(format!(
+            "{}/{}",
+            server.trim_end_matches('/'),
+            encode_path_segment(&device_key)
+        ))
+        .json(&payload)
+        .send()
+        .await;
+    match resp {
+        Ok(resp) => check_response(resp)
+            .await
+            .map(|(_, body)| expect_bark(&body).is_ok())
+            .unwrap_or(false),
+        Err(_) => false,
+    }
+}
+
+/// Clear the ntfy copy of an acknowledged review via sequence id
+/// (Go `syncNtfyAck`: PUT /<topic>/<sequence_id>/clear). Only
+/// action-button profiles are cleared. Best effort.
+pub async fn sync_ntfy_ack(profile: &Profile, review_id: &str, opts: &SendOptions) -> bool {
+    if review_id.is_empty() || !profile.enabled || !profile.get_bool("actions_enabled", false) {
+        return false;
+    }
+    let server = profile.get_str("server");
+    let topic = profile.get_str("topic");
+    if server.is_empty() || topic.is_empty() {
+        return false;
+    }
+    let Ok(client) = client_for(profile, opts) else {
+        return false;
+    };
+    let mut req = client.put(format!(
+        "{}/{}/{}/clear",
+        server.trim_end_matches('/'),
+        encode_path_segment(&topic),
+        sequence_id(review_id)
+    ));
+    // Forward auth-style headers only; X-Actions/X-Title belong to
+    // publishing, not to the clear call.
+    for (name, value) in kv_pairs(profile, "headers") {
+        if name.eq_ignore_ascii_case("Authorization") {
+            if let Ok(value) = header_value(&value) {
+                req = req.header(name.as_str(), value);
+            }
+        }
+    }
+    match req.send().await {
+        Ok(resp) => resp.status().is_success(),
+        Err(_) => false,
+    }
 }
 
 async fn send_discord(
@@ -1178,14 +1538,32 @@ mod tests {
     use super::*;
 
     #[test]
-    fn catalogue_and_unsupported() {
+    fn catalogue_is_twelve_of_twelve() {
+        // M3 channel mock-count gate, catalogue half: 12 providers,
+        // all sendable (the send half lives in tests/mock_channels.rs).
         let cat = catalogue();
         assert_eq!(cat.len(), 12);
+        assert_eq!(cat.iter().filter(|c| c.supported).count(), 12);
         assert_eq!(cat.iter().filter(|c| c.m1_supported).count(), 7);
     }
 
     #[tokio::test]
-    async fn unsupported_provider_never_fakes_send() {
+    async fn unknown_provider_never_fakes_send() {
+        let profile = Profile {
+            provider: "carrier_pigeon".into(),
+            index: 0,
+            enabled: true,
+            fields: Map::new(),
+        };
+        let out = send_test(&profile, "zh", &SendOptions::default()).await;
+        assert_eq!(out.status, DeliveryStatus::Failed);
+        assert_eq!(out.failure.unwrap().code, "config");
+    }
+
+    #[tokio::test]
+    async fn unconfigured_matrix_fails_explicitly() {
+        // The five M3 channels attempt a real send; missing config
+        // is an explicit failure, not "unsupported".
         let profile = Profile {
             provider: "matrix".into(),
             index: 0,
@@ -1193,8 +1571,8 @@ mod tests {
             fields: Map::new(),
         };
         let out = send_test(&profile, "zh", &SendOptions::default()).await;
-        assert_eq!(out.status, DeliveryStatus::UnsupportedM1);
-        assert!(out.detail.contains("未发送"));
+        assert_eq!(out.status, DeliveryStatus::Failed);
+        assert!(out.failure.unwrap().message.contains("Matrix"));
     }
 
     #[test]

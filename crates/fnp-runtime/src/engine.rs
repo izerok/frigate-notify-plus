@@ -18,7 +18,7 @@ use std::time::Duration;
 
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|e| e.into_inner())
 }
 
@@ -35,7 +35,10 @@ fn eff_str(effective: &JsonValue, path: &[&str]) -> String {
 
 /// (global, instant, camera_switch) from switch gates. Global is
 /// AND over `all`-kind switches; camera None = no row = on.
-fn switch_state(gates: &[fnp_core::SwitchGate], camera: &str) -> (bool, bool, Option<bool>) {
+pub(crate) fn switch_state(
+    gates: &[fnp_core::SwitchGate],
+    camera: &str,
+) -> (bool, bool, Option<bool>) {
     let global = gates
         .iter()
         .filter(|g| g.kind == Some(fnp_core::TargetKind::All))
@@ -286,9 +289,9 @@ struct ChannelHealth {
     auth_profile_fingerprint: String,
 }
 
-struct MqttSlot {
+pub(crate) struct MqttSlot {
     handle: Option<MqttHandle>,
-    health: Arc<Mutex<MqttHealth>>,
+    pub(crate) health: Arc<Mutex<MqttHealth>>,
     fingerprint: String,
 }
 
@@ -297,16 +300,15 @@ pub struct Engine {
     pub switches: Arc<Mutex<fnp_store::SwitchesDoc>>,
     pub ledger: Arc<Mutex<Ledger>>,
     schedule: Arc<Mutex<ScheduleState>>,
-    mute: Arc<Mutex<fnp_store::MuteStore>>,
-    feedback: Arc<Mutex<fnp_store::FeedbackStore>>,
-    judge_state: Arc<Mutex<JudgeStateStore>>,
+    pub(crate) mute: Arc<Mutex<fnp_store::MuteStore>>,
+    pub(crate) feedback: Arc<Mutex<fnp_store::FeedbackStore>>,
+    pub(crate) judge_state: Arc<Mutex<JudgeStateStore>>,
     /// camera -> (motion on, since unix)
     motion: Mutex<std::collections::BTreeMap<String, (bool, i64)>>,
-    #[allow(dead_code)] // kept for diagnostics; not exposed in status
-    data_dir: PathBuf,
-    started_at: i64,
+    pub(crate) data_dir: PathBuf,
+    pub(crate) started_at: i64,
     default_mode: &'static str,
-    mqtt: Mutex<MqttSlot>,
+    pub(crate) mqtt: Mutex<MqttSlot>,
     channel_health: Mutex<HashMap<String, ChannelHealth>>,
     cameras_cache: Mutex<Option<(i64, Vec<fnp_frigate::CameraInfo>)>>,
     signal_counts: Mutex<HashMap<String, u64>>,
@@ -320,7 +322,23 @@ pub struct Engine {
     /// Test hooks (mock ports / fast snapshot retry).
     pub telegram_api_base: Mutex<Option<String>>,
     pub snapshot_retry_interval: Mutex<Duration>,
-    self_ref: Mutex<Option<Weak<Engine>>>,
+    pub(crate) self_ref: Mutex<Option<Weak<Engine>>>,
+    // ---- M3-B delivery infrastructure (delivery.rs) ----
+    pub(crate) delivery_queue: Arc<Mutex<fnp_store::DeliveryQueue>>,
+    pub(crate) delivery_wake: Arc<tokio::sync::Notify>,
+    pub(crate) backfill: Arc<Mutex<fnp_store::BackfillStore>>,
+    pub(crate) backfill_runtime: Mutex<crate::delivery::BackfillRuntime>,
+    pub(crate) disconnect: Arc<Mutex<fnp_store::DisconnectStore>>,
+    pub(crate) sentinel: Mutex<Vec<JsonValue>>,
+    pub(crate) monitor: Mutex<crate::delivery::MonitorRuntime>,
+    // ---- M3 integration: action buttons (actions.rs) ----
+    pub(crate) actions_secret: Mutex<Option<Vec<u8>>>,
+    pub(crate) action_nonces: Mutex<HashMap<String, i64>>,
+    pub(crate) telegram_pollers: Mutex<HashMap<String, crate::actions::PollerEntry>>,
+    pub(crate) telegram_seen: Mutex<HashSet<String>>,
+    /// Test hooks (mock Bot API): long-poll + conflict backoff.
+    pub telegram_poll_timeout: Mutex<Duration>,
+    pub telegram_conflict_backoff: Mutex<Duration>,
 }
 
 impl Engine {
@@ -350,6 +368,36 @@ impl Engine {
         if let Some(error) = &judge_state.load_error {
             tracing::warn!(error = %error, "judgement state reset");
         }
+        // M3-B delivery infrastructure state. Loading never sends:
+        // queued redeliveries resume only while delivery_retry is
+        // on; backfill/disconnect state files are only written
+        // while their toggles are on.
+        let delivery_queue =
+            fnp_store::DeliveryQueue::load_file(data_dir.join("delivery_queue.json"));
+        if !delivery_queue.is_empty() {
+            tracing::info!(
+                pending = delivery_queue.len(),
+                "loaded pending redeliveries from delivery queue"
+            );
+        }
+        if delivery_queue.dropped_on_load > 0 {
+            tracing::warn!(
+                dropped = delivery_queue.dropped_on_load,
+                "delivery queue entries could not be imported and were dropped (migration count)"
+            );
+        }
+        if let Some(error) = &delivery_queue.last_error {
+            tracing::warn!(error = %error, "delivery queue load problem");
+        }
+        let backfill = fnp_store::BackfillStore::load_file(data_dir.join("mqtt_backfill.json"));
+        let disconnect =
+            fnp_store::DisconnectStore::load_file(data_dir.join("disconnect_state.json"));
+        if !disconnect.states.is_empty() {
+            tracing::info!(
+                sources = disconnect.states.len(),
+                "restored disconnect outage state"
+            );
+        }
         Ok(Arc::new(Self {
             config,
             switches,
@@ -376,22 +424,36 @@ impl Engine {
             telegram_api_base: Mutex::new(None),
             snapshot_retry_interval: Mutex::new(Duration::from_secs(2)),
             self_ref: Mutex::new(None),
+            delivery_queue: Arc::new(Mutex::new(delivery_queue)),
+            delivery_wake: Arc::new(tokio::sync::Notify::new()),
+            backfill: Arc::new(Mutex::new(backfill)),
+            backfill_runtime: Mutex::new(crate::delivery::BackfillRuntime::default()),
+            disconnect: Arc::new(Mutex::new(disconnect)),
+            sentinel: Mutex::new(Vec::new()),
+            monitor: Mutex::new(crate::delivery::MonitorRuntime::default()),
+            actions_secret: Mutex::new(None),
+            action_nonces: Mutex::new(HashMap::new()),
+            telegram_pollers: Mutex::new(HashMap::new()),
+            telegram_seen: Mutex::new(HashSet::new()),
+            telegram_poll_timeout: Mutex::new(Duration::from_secs(50)),
+            telegram_conflict_backoff: Mutex::new(Duration::from_secs(300)),
         }))
+        .inspect(|engine| engine.import_ack_json())
     }
 
     fn snapshot_interval(&self) -> Duration {
         *lock(&self.snapshot_retry_interval)
     }
 
-    fn typed(&self) -> fnp_config::TypedConfig {
+    pub(crate) fn typed(&self) -> fnp_config::TypedConfig {
         lock(&self.config).typed()
     }
 
-    fn effective(&self) -> JsonValue {
+    pub(crate) fn effective(&self) -> JsonValue {
         lock(&self.config).effective.clone()
     }
 
-    fn frigate_config(&self) -> fnp_frigate::FrigateConfig {
+    pub(crate) fn frigate_config(&self) -> fnp_frigate::FrigateConfig {
         let typed = self.typed();
         let effective = self.effective();
         fnp_frigate::FrigateConfig {
@@ -442,22 +504,33 @@ impl Engine {
         out
     }
 
-    fn publish_mqtt(&self, topic: String, payload: Vec<u8>, retain: bool) {
+    fn publish_mqtt(&self, topic: String, payload: Vec<u8>, retain: bool) -> bool {
         let slot = lock(&self.mqtt);
         if let Some(handle) = &slot.handle {
-            let _ = handle.commands.try_send(mqtt::MqttCommand::Publish {
-                topic,
-                payload,
-                qos: mqtt::qos_at_least_once(),
-                retain,
-            });
+            return handle
+                .commands
+                .try_send(mqtt::MqttCommand::Publish {
+                    topic,
+                    payload,
+                    qos: mqtt::qos_at_least_once(),
+                    retain,
+                })
+                .is_ok();
         }
+        false
     }
 
-    /// Start background work: MQTT adapter + event loop + scheduler.
+    /// Start background work: MQTT adapter, event loop, scheduler
+    /// and the M3-B delivery workers (redelivery queue 5s,
+    /// disconnect sentinel 30s, external heartbeat 1s).
+    ///
+    /// Each worker re-reads
+    /// live config, so console toggles take effect without restart
+    /// and default-off features stay idle.
     pub fn start(self: &Arc<Self>) {
         *lock(&self.self_ref) = Some(Arc::downgrade(self));
         self.restart_mqtt_if_needed(true);
+        self.reconcile_telegram_pollers();
         let engine = self.clone();
         tokio::spawn(async move {
             let mut ticker = tokio::time::interval(Duration::from_secs(15));
@@ -465,6 +538,34 @@ impl Engine {
                 ticker.tick().await;
                 engine.restart_mqtt_if_needed(false);
                 engine.scheduler_tick(now_unix()).await;
+            }
+        });
+        let engine = self.clone();
+        tokio::spawn(async move {
+            loop {
+                engine.process_delivery_queue(now_unix());
+                tokio::select! {
+                    _ = tokio::time::sleep(Duration::from_secs(5)) => {}
+                    _ = engine.delivery_wake.notified() => {}
+                }
+            }
+        });
+        let engine = self.clone();
+        tokio::spawn(async move {
+            loop {
+                engine.disconnect_tick(now_unix()).await;
+                tokio::time::sleep(Duration::from_secs(
+                    fnp_core::delivery::DISCONNECT_TICK_SECS as u64,
+                ))
+                .await;
+            }
+        });
+        let engine = self.clone();
+        tokio::spawn(async move {
+            let mut ticker = tokio::time::interval(Duration::from_secs(1));
+            loop {
+                ticker.tick().await;
+                engine.monitor_tick(now_unix()).await;
             }
         });
     }
@@ -519,9 +620,17 @@ impl Engine {
         match event {
             MqttEvent::Connected { reconnects } => {
                 tracing::info!(reconnects, "MQTT connected, subscriptions restored");
+                // Backfill the outage gap (opt-in; first connect
+                // covers process startup). Spawned so a slow
+                // Frigate fetch never blocks the MQTT event loop.
+                let engine = self.clone();
+                tokio::spawn(async move {
+                    engine.maybe_backfill().await;
+                });
             }
             MqttEvent::Disconnected { failure } => {
                 tracing::warn!(code = %failure.code, message = %failure.message, "MQTT disconnected");
+                self.note_mqtt_down();
             }
             MqttEvent::AuthFailed { failure } => {
                 tracing::error!(
@@ -537,6 +646,7 @@ impl Engine {
                     .unwrap_or_else(|| "frigate".to_string());
                 match fnp_frigate::reviews::classify_topic(&prefix, &topic, &payload) {
                     Ok(fnp_frigate::reviews::MqttMessage::Review(event)) => {
+                        self.note_review_seen(event.start_time);
                         let engine = self.clone();
                         tokio::spawn(async move {
                             // Bounded concurrency; excess reviews
@@ -1138,7 +1248,7 @@ impl Engine {
     }
 
     /// Profile snapshots for the funnel (filters/fallback/hold).
-    fn profile_cfgs(&self) -> Vec<fnp_core::advanced::ProfileCfg> {
+    pub(crate) fn profile_cfgs(&self) -> Vec<fnp_core::advanced::ProfileCfg> {
         self.profile_cfgs_from(&self.effective())
     }
 
@@ -1310,11 +1420,11 @@ impl Engine {
         }
     }
 
-    fn profiles(&self) -> Vec<Profile> {
+    pub(crate) fn profiles(&self) -> Vec<Profile> {
         fnp_channels::profiles_from_effective(&self.effective())
     }
 
-    fn send_options(&self) -> fnp_channels::SendOptions {
+    pub(crate) fn send_options(&self) -> fnp_channels::SendOptions {
         let typed = self.typed();
         fnp_channels::SendOptions {
             timeout: Duration::from_secs(10),
@@ -1322,11 +1432,13 @@ impl Engine {
             global_proxy: typed.general.proxy_url.clone(),
             global_no_proxy: typed.general.proxy_no_proxy.clone(),
             telegram_api_base: lock(&self.telegram_api_base).clone().unwrap_or_default(),
+            actions_secret: self.actions_secret(),
+            callback_base_url: typed.general.actions_callback_base_url.clone(),
             ..fnp_channels::SendOptions::default()
         }
     }
 
-    fn record(&self, entry: LedgerEntry) -> Option<String> {
+    pub(crate) fn record(&self, entry: LedgerEntry) -> Option<String> {
         match lock(&self.ledger).append(entry) {
             Ok(id) => Some(id),
             Err(e) => {
@@ -1336,7 +1448,7 @@ impl Engine {
         }
     }
 
-    fn note_channel_health(&self, outcome: &DeliveryOutcome) {
+    pub(crate) fn note_channel_health(&self, outcome: &DeliveryOutcome) {
         let mut map = lock(&self.channel_health);
         let entry = map
             .entry(format!("{}#{}", outcome.provider, outcome.index))
@@ -1439,7 +1551,13 @@ impl DispatchOutcome {
 impl Engine {
     /// Change notification full chain: dedupe -> judge -> snapshot
     /// (late-ready retry) -> eligible channels -> ledger.
-    pub async fn handle_review(&self, mut event: ReviewEvent) {
+    pub async fn handle_review(&self, event: ReviewEvent) {
+        self.handle_review_from(event, false).await;
+    }
+
+    /// Same chain for a review recovered by MQTT backfill: the
+    /// ledger row and template context say it was not live.
+    pub(crate) async fn handle_review_from(&self, mut event: ReviewEvent, backfill: bool) {
         let now = now_unix();
         // Malformed direct calls (parse layer normally rejects):
         // config-class discard, system row, never counted.
@@ -1619,6 +1737,10 @@ impl Engine {
         entry
             .extra
             .insert("matched_rules".into(), json!(decision.matched_rules));
+        if backfill {
+            entry.extra.insert("backfill".into(), json!(true));
+            entry.source = "backfill".to_string();
+        }
         entry.extra.insert(
             "routing".into(),
             json!({
@@ -1693,11 +1815,15 @@ impl Engine {
         } else {
             (None, None, None)
         };
-        let message = self.build_alert_message(&event, snapshot, snapshot_url);
+        let message = self.build_alert_message_from(&event, snapshot, snapshot_url, backfill);
         let outcome = self
-            .dispatch_targets(&message, &event, Some(&decision.targets))
+            .deliver_and_queue(
+                &message,
+                &event,
+                Some(&decision.targets),
+                &crate::delivery::QueueCtx::alert(&placeholder_id, backfill),
+            )
             .await;
-        let outcome = self.apply_fallback(&message, &event, outcome).await;
         entry.deliveries = json!(outcome.deliveries);
         entry.decision = outcome.decision().to_string();
         entry.reason_code = outcome.reason_code();
@@ -1814,7 +1940,7 @@ impl Engine {
         }
     }
 
-    async fn fetch_snapshot(
+    pub(crate) async fn fetch_snapshot(
         &self,
         event: &ReviewEvent,
     ) -> (Option<Vec<u8>>, Option<String>, Option<String>) {
@@ -1864,11 +1990,21 @@ impl Engine {
         }
     }
 
-    fn build_alert_message(
+    pub(crate) fn build_alert_message(
         &self,
         event: &ReviewEvent,
         snapshot: Option<Vec<u8>>,
         snapshot_url: Option<String>,
+    ) -> ChannelMessage {
+        self.build_alert_message_from(event, snapshot, snapshot_url, false)
+    }
+
+    pub(crate) fn build_alert_message_from(
+        &self,
+        event: &ReviewEvent,
+        snapshot: Option<Vec<u8>>,
+        snapshot_url: Option<String>,
+        backfill: bool,
     ) -> ChannelMessage {
         let typed = self.typed();
         let labels = event.labels();
@@ -1914,6 +2050,7 @@ impl Engine {
                 &typed,
                 *lock(&self.frigate_major_version),
                 false,
+                backfill,
             )),
             general_title: typed.general.title.clone(),
             language: typed.general.language.clone(),
@@ -1936,17 +2073,46 @@ impl Engine {
             .as_object()
             .cloned()
             .unwrap_or_default(),
+            ..ChannelMessage::default()
         }
     }
 
     /// Send to the routed target profiles (None = every enabled),
     /// applying channel switch, per-profile filters (camera/zone/
     /// label/sublabel/min-score/quiet) and threat priority mapping.
-    async fn dispatch_targets(
+    pub(crate) async fn dispatch_targets(
         &self,
         message: &ChannelMessage,
         event: &ReviewEvent,
         targets: Option<&[String]>,
+    ) -> DispatchOutcome {
+        self.dispatch_targets_inner(message, event, targets, false)
+            .await
+    }
+
+    /// System-alert delivery face (disconnect/recovery): the only
+    /// gates are the global switch (checked by the caller), the
+    /// profile being enabled, and the configured target selection.
+    /// Channel switch, per-profile camera/label/zone/sublabel/
+    /// min-score/quiet filters and the auth circuit breaker do NOT
+    /// gate it — a disconnect alert must not be silently swallowed
+    /// by ordinary alert filtering (its event has no labels/zones).
+    pub(crate) async fn dispatch_system_targets(
+        &self,
+        message: &ChannelMessage,
+        event: &ReviewEvent,
+        targets: Option<&[String]>,
+    ) -> DispatchOutcome {
+        self.dispatch_targets_inner(message, event, targets, true)
+            .await
+    }
+
+    async fn dispatch_targets_inner(
+        &self,
+        message: &ChannelMessage,
+        event: &ReviewEvent,
+        targets: Option<&[String]>,
+        system_bypass: bool,
     ) -> DispatchOutcome {
         let minute = local_now(now_unix()).minute_of_day;
         let typed = self.typed();
@@ -1965,20 +2131,22 @@ impl Engine {
         let mut join_set = tokio::task::JoinSet::new();
         for (idx, profile) in profiles.iter().enumerate() {
             slots.push(None);
-            if let Some(cfg) = cfgs
-                .iter()
-                .find(|c| c.provider == profile.provider && c.index == profile.index)
-            {
-                if let Some((code, detail)) = cfg.exclusion(event, minute) {
-                    let full = format!("{code}: {detail}");
-                    skipped.push((code.into(), full.clone()));
-                    slots[idx] = Some(DeliveryOutcome::skipped(profile, full));
-                    continue;
+            if !system_bypass {
+                if let Some(cfg) = cfgs
+                    .iter()
+                    .find(|c| c.provider == profile.provider && c.index == profile.index)
+                {
+                    if let Some((code, detail)) = cfg.exclusion(event, minute) {
+                        let full = format!("{code}: {detail}");
+                        skipped.push((code.into(), full.clone()));
+                        slots[idx] = Some(DeliveryOutcome::skipped(profile, full));
+                        continue;
+                    }
                 }
             }
             let fingerprint =
                 secret_fingerprint(&serde_json::to_string(&profile.fields).unwrap_or_default());
-            let circuit_open = {
+            let circuit_open = !system_bypass && {
                 let map = lock(&self.channel_health);
                 map.get(&profile.key()).is_some_and(|h| {
                     h.auth_failed_at > 0
@@ -2004,6 +2172,15 @@ impl Engine {
             }
             if profile.provider == "telegram" {
                 message.silent = typed.advanced.threat_priority.telegram_silent(threat);
+            }
+            // Action-button state at send/edit time + Pushover
+            // threat priority (profile priority wins in sender).
+            message.button_state = self.button_state(&message.camera, &message.review_id);
+            if profile.provider == "pushover" {
+                message.pushover_priority = typed
+                    .advanced
+                    .threat_priority
+                    .priority_for("pushover", threat);
             }
             let opts = opts.clone();
             join_set.spawn(async move {
@@ -2062,113 +2239,6 @@ impl Engine {
                 }
             }
             outcome.deliveries.push(delivery.to_json());
-        }
-        outcome
-    }
-
-    /// Fallback改道: only when every eligible target failed, one hop
-    /// to each failed profile's standby; standby may be a disabled
-    /// profile but a channel switch still blocks it. No cycles, no
-    /// duplicate standby sends.
-    async fn apply_fallback(
-        &self,
-        message: &ChannelMessage,
-        _event: &ReviewEvent,
-        mut outcome: DispatchOutcome,
-    ) -> DispatchOutcome {
-        if outcome.any_sent || !outcome.any_failed {
-            return outcome;
-        }
-        let cfgs = self.profile_cfgs();
-        let attempted: Vec<String> = outcome
-            .deliveries
-            .iter()
-            .filter_map(|d| {
-                Some(format!(
-                    "{}#{}",
-                    d.get("provider")?.as_str()?,
-                    d.get("index")?.as_u64()?
-                ))
-            })
-            .collect();
-        let mut standby_keys: Vec<String> = Vec::new();
-        let mut fallback_from: Vec<(String, String)> = Vec::new();
-        for delivery in &outcome.deliveries {
-            if delivery.get("status").and_then(|v| v.as_str()) != Some("failed") {
-                continue;
-            }
-            let key = format!(
-                "{}#{}",
-                delivery
-                    .get("provider")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or(""),
-                delivery.get("index").and_then(|v| v.as_u64()).unwrap_or(0)
-            );
-            if let Some(cfg) = cfgs.iter().find(|c| c.key() == key) {
-                if let Some((provider, index)) = &cfg.fallback {
-                    let standby = format!("{provider}#{index}");
-                    if standby != key
-                        && !attempted.contains(&standby)
-                        && !standby_keys.contains(&standby)
-                    {
-                        standby_keys.push(standby.clone());
-                        fallback_from.push((standby, key));
-                    }
-                }
-            }
-        }
-        if standby_keys.is_empty() {
-            return outcome;
-        }
-        // Standby profiles may be disabled in config; dispatch to
-        // them explicitly by temporarily treating them as targets.
-        let gates = lock(&self.switches).gates();
-        let opts = self.send_options();
-        for standby in &standby_keys {
-            let Some(profile) = self.profiles().into_iter().find(|p| &p.key() == standby) else {
-                outcome.skipped.push((
-                    "fallback_missing".into(),
-                    format!("fallback_missing: standby {standby} does not exist"),
-                ));
-                continue;
-            };
-            if !fnp_core::channel_enabled(&gates, &profile.provider, profile.index) {
-                outcome.skipped.push((
-                    "channel_switch_off".into(),
-                    format!("channel_switch_off: standby {standby} switch is off"),
-                ));
-                outcome.deliveries.push(
-                    DeliveryOutcome::skipped(&profile, "channel_switch_off: standby switch is off")
-                        .to_json(),
-                );
-                continue;
-            }
-            let delivery = fnp_channels::send(&profile, message, &opts).await;
-            self.note_channel_health(&delivery);
-            match delivery.status {
-                DeliveryStatus::Sent => {
-                    outcome.any_sent = true;
-                    outcome.any_eligible = true;
-                }
-                DeliveryStatus::Failed => {
-                    outcome.any_failed = true;
-                    outcome.any_eligible = true;
-                }
-                DeliveryStatus::UnsupportedM1 => outcome.any_eligible = true,
-                DeliveryStatus::Skipped => {}
-            }
-            if delivery.template_failed {
-                outcome.template_failed = true;
-            }
-            let mut row = delivery.to_json();
-            if let Some(obj) = row.as_object_mut() {
-                obj.insert("fallback".into(), json!(true));
-                if let Some((_, from)) = fallback_from.iter().find(|(s, _)| s == standby) {
-                    obj.insert("fallback_from".into(), json!(from));
-                }
-            }
-            outcome.deliveries.push(row);
         }
         outcome
     }
@@ -2274,7 +2344,26 @@ impl Engine {
             .unwrap_or_default(),
             ..ChannelMessage::default()
         };
-        let outcome = self.dispatch_targets(&message, &event, None).await;
+        // Unified summary silence gate (Go summarySilenceGate):
+        // a silence turned on after the first ring holds the
+        // merged summary back. silence_recap is gated in
+        // tick_silence_recap before its bucket is taken, so its
+        // counts are never lost to a drop here.
+        let gate_cameras: Vec<String> = if flush.cameras.is_empty() {
+            vec![flush.camera.clone()]
+        } else {
+            flush.cameras.clone()
+        };
+        let silence_drop = if kind == "summary" {
+            self.summary_silence_reason(&gate_cameras, now_unix())
+        } else {
+            None
+        };
+        let outcome = if silence_drop.is_none() {
+            Some(self.dispatch_targets(&message, &event, None).await)
+        } else {
+            None
+        };
         let mut entry = LedgerEntry {
             ts: now_unix(),
             kind: kind.to_string(),
@@ -2285,12 +2374,28 @@ impl Engine {
             parent_id: parent_id.map(str::to_string),
             title,
             source: "merge".to_string(),
-            deliveries: json!(outcome.deliveries),
+            deliveries: json!(
+                outcome
+                    .as_ref()
+                    .map(|o| o.deliveries.clone())
+                    .unwrap_or_default()
+            ),
             ..LedgerEntry::default()
         };
-        entry.decision = outcome.decision().to_string();
-        entry.reason_code = outcome.reason_code();
-        entry.detail = outcome.detail();
+        match (&outcome, silence_drop) {
+            (Some(outcome), _) => {
+                entry.decision = outcome.decision().to_string();
+                entry.reason_code = outcome.reason_code();
+                entry.detail = outcome.detail();
+            }
+            (None, Some(reason)) => {
+                entry.decision = "suppressed".to_string();
+                entry.reason_code = Some(reason.to_string());
+                entry.detail = format!("summary held by silence gate: {reason}");
+                entry.extra.insert("drop_reason".into(), json!(reason));
+            }
+            (None, None) => unreachable!(),
+        }
         entry.extra.insert("flush_kind".into(), json!(flush.kind));
         entry.extra.insert("count".into(), json!(flush.count));
         entry.extra.insert("cameras".into(), json!(flush.cameras));
@@ -2501,6 +2606,7 @@ impl Engine {
                 &typed,
                 *lock(&self.frigate_major_version),
                 true,
+                false,
             )),
             general_title: typed.general.title.clone(),
             language: typed.general.language.clone(),
@@ -2529,6 +2635,7 @@ impl Engine {
                 .as_object()
                 .cloned()
                 .unwrap_or_default(),
+            ..ChannelMessage::default()
         };
         let outcome = self
             .dispatch_targets(&message, event, Some(&genai_targets))
@@ -2743,12 +2850,19 @@ impl Engine {
     }
 
     /// Silence recap: once mute and quiet have both cleared.
-    async fn tick_silence_recap(&self, now: i64) {
+    pub(crate) async fn tick_silence_recap(&self, now: i64) {
         let typed = self.typed();
         if !typed.advanced.silence_recap_enabled {
             return;
         }
         if lock(&self.mute).any_active(now) {
+            return;
+        }
+        // Global switch off also holds the recap (bucket kept,
+        // retried when silence ends — counts never lost).
+        let gates = lock(&self.switches).gates();
+        let (global, _, _) = switch_state(&gates, "");
+        if !global {
             return;
         }
         let minute = local_now(now).minute_of_day;
@@ -3184,6 +3298,7 @@ fn template_context(
     typed: &fnp_config::TypedConfig,
     frigate_major_version: Option<i64>,
     is_genai_update: bool,
+    backfill: bool,
 ) -> fnp_core::template::Value {
     use fnp_core::template::Value as V;
     let labels = event.labels();
@@ -3265,7 +3380,7 @@ fn template_context(
         ("Description".into(), V::s(&genai.summary)),
         ("ReviewID".into(), V::s(&event.review_id)),
         ("IsGenAIUpdate".into(), V::Bool(is_genai_update)),
-        ("Backfill".into(), V::Bool(false)),
+        ("Backfill".into(), V::Bool(backfill)),
         ("TriggerName".into(), V::s("")),
         ("TriggerScore".into(), V::Float(0.0)),
         ("ReremindCount".into(), V::Int(0)),
@@ -3592,6 +3707,15 @@ fn advanced_details(
     out
 }
 
+fn queue_service_error(e: crate::delivery::QueueApiError) -> ServiceError {
+    use crate::delivery::QueueApiError;
+    match e {
+        QueueApiError::NotFound => ServiceError::new(404, "queue_entry_not_found", e.to_string()),
+        QueueApiError::InFlight => ServiceError::new(409, "queue_entry_in_flight", e.to_string()),
+        QueueApiError::RetryOff => ServiceError::new(409, "delivery_retry_off", e.to_string()),
+    }
+}
+
 impl Services for Engine {
     fn status(&self) -> fnp_api::services::ServiceFuture<'_> {
         Box::pin(async move {
@@ -3612,14 +3736,15 @@ impl Services for Engine {
                 .map(|profile| {
                     let health = lock(&self.channel_health);
                     let h = health.get(&profile.key());
-                    let supported = fnp_core::is_m1_supported(&profile.provider);
+                    let supported = fnp_core::is_supported(&profile.provider);
                     json!({
                         "provider": profile.provider,
                         "index": profile.index,
                         "enabled": profile.enabled,
                         "supported": supported,
-                        // UI contract name (App/Advanced read this).
-                        "supported_m1": supported,
+                        // Historical M1 set membership (kept for
+                        // existing consumers; `supported` is truth).
+                        "supported_m1": fnp_core::is_m1_supported(&profile.provider),
                         "channel_switch_enabled": fnp_core::channel_enabled(
                             &gates, &profile.provider, profile.index
                         ),
@@ -3701,6 +3826,15 @@ impl Services for Engine {
                 "signal_counts": lock(&self.signal_counts).clone(),
                 "feedback_count": lock(&self.feedback).len(),
                 "ledger_entries": ledger.len(),
+                // M3-B delivery infrastructure (default-off
+                // features report their honest off state).
+                "delivery_queue": lock(&self.delivery_queue)
+                    .snapshot_json(self.delivery_retry_config().enabled),
+                "mqtt_backfill": self.backfill_status_json(),
+                "monitor": self.monitor_status_json(),
+                "sentinel": lock(&self.sentinel).clone(),
+                "disconnect_alerts_enabled": self.disconnect_config().enabled,
+                "telegram_buttons": self.telegram_button_statuses(),
             }))
         })
     }
@@ -4080,6 +4214,7 @@ impl Services for Engine {
             .and_then(|weak| weak.upgrade())
         {
             engine.restart_mqtt_if_needed(false);
+            engine.reconcile_telegram_pollers();
         }
         let retention = self.typed().general.ledger_retention as usize;
         lock(&self.ledger).set_retention(retention);
@@ -4408,15 +4543,7 @@ impl Services for Engine {
                         mute.set_camera(&camera, now + 3600, "silence");
                     }
                     "silence_morning" => {
-                        // Until next local 07:00.
-                        let local = local_now(now);
-                        let target_minute = 7 * 60;
-                        let delta = if local.minute_of_day < target_minute {
-                            (target_minute - local.minute_of_day) * 60
-                        } else {
-                            (1440 - local.minute_of_day + target_minute) * 60
-                        };
-                        let until = now + delta;
+                        let until = crate::actions::silence_morning_until(now);
                         if camera.is_empty() {
                             mute.set_global(until, "silence_morning");
                         } else {
@@ -4914,6 +5041,7 @@ impl Services for Engine {
                 fields.insert("acked_at".into(), json!(now));
                 let _ = lock(&self.ledger).update_fields(&ledger_id, &fields);
             }
+            self.sync_ack_copies(&review_id).await;
             Ok(json!({
                 "ok": true,
                 "review_id": review_id,
@@ -4934,6 +5062,118 @@ impl Services for Engine {
             self.publish_mqtt(format!("{prefix}/profile/set"), payload.into_bytes(), false);
         }
         self.switches_changed();
+    }
+
+    // ---- M3 integration hooks ----
+
+    fn frigate_profile_set(&self, name: String) -> fnp_api::services::ServiceFuture<'_> {
+        Box::pin(async move {
+            let connected = {
+                let slot = lock(&self.mqtt);
+                slot.handle.is_some() && lock(&slot.health).state == mqtt::MqttState::Connected
+            };
+            if !connected {
+                // API layer falls back to a one-shot connection.
+                return Err(ServiceError::new(
+                    503,
+                    "profile_publish_not_wired",
+                    "runtime MQTT connection is not connected",
+                ));
+            }
+            let prefix = self.typed().frigate.mqtt_topic_prefix.clone();
+            let payload = if name.is_empty() {
+                "none".to_string()
+            } else {
+                name.clone()
+            };
+            if self.publish_mqtt(format!("{prefix}/profile/set"), payload.into_bytes(), false) {
+                Ok(json!({"status": "ok", "name": name, "via": "runtime_mqtt"}))
+            } else {
+                Err(ServiceError::new(
+                    503,
+                    "profile_publish_not_wired",
+                    "runtime MQTT publish queue unavailable",
+                ))
+            }
+        })
+    }
+
+    fn classification_states(&self) -> fnp_api::services::ServiceFuture<'_> {
+        Box::pin(async move {
+            let states = lock(&self.judge_state)
+                .state
+                .classification_state
+                .iter()
+                .map(|(key, state)| {
+                    let (camera, model) = key
+                        .split_once('/')
+                        .map(|(c, m)| (c.to_string(), m.to_string()))
+                        .unwrap_or_else(|| (key.clone(), String::new()));
+                    json!({"camera": camera, "model": model, "state": state})
+                })
+                .collect::<Vec<_>>();
+            Ok(json!(states))
+        })
+    }
+
+    fn state_restored(&self) {
+        // Backup restore / sealed import landed on disk: reload
+        // the timed-mute layer from where the restore wrote it.
+        // stats/templates have no in-memory engine copy (templates
+        // render from config profile strings). HomeKit is still
+        // the Null bridge in this line — there is no pairing
+        // session to resync, and saying so beats faking one.
+        match fnp_store::MuteStore::load_file(self.data_dir.join("mute.json")) {
+            Ok(mute) => {
+                *lock(&self.mute) = mute;
+                tracing::info!("state restored: mute layer reloaded");
+            }
+            Err(e) => {
+                tracing::error!(error = %e, "state restored but mute reload failed; restart to apply");
+            }
+        }
+        tracing::info!(
+            "state restored: HomeKit resync unavailable (protocol not delivered in this line)"
+        );
+        if let Some(engine) = lock(&self.self_ref)
+            .as_ref()
+            .and_then(|weak| weak.upgrade())
+        {
+            engine.reconcile_telegram_pollers();
+        }
+    }
+
+    fn delivery_queue(&self) -> fnp_api::services::ServiceFuture<'_> {
+        Box::pin(async move { Ok(self.delivery_queue_snapshot()) })
+    }
+
+    fn delivery_queue_retry(&self, id: String) -> fnp_api::services::ServiceFuture<'_> {
+        Box::pin(async move { self.delivery_queue_retry(&id).map_err(queue_service_error) })
+    }
+
+    fn delivery_queue_cancel(&self, id: String) -> fnp_api::services::ServiceFuture<'_> {
+        Box::pin(async move { self.delivery_queue_cancel(&id).map_err(queue_service_error) })
+    }
+
+    fn monitor_test(&self) -> fnp_api::services::ServiceFuture<'_> {
+        Box::pin(async move {
+            self.monitor_test_ping()
+                .await
+                .map_err(|message| ServiceError::new(400, "monitor_not_configured", message))
+        })
+    }
+
+    fn action_callback(&self, token: String) -> fnp_api::services::ServiceFuture<'_> {
+        Box::pin(async move {
+            match self.apply_signed_action_token(&token).await {
+                Ok(state) => Ok(serde_json::to_value(state).unwrap_or_else(|_| json!({}))),
+                Err(message) => Err(ServiceError::new(401, "invalid_action_token", message)),
+            }
+        })
+    }
+
+    fn actions_status(&self) -> fnp_api::services::ServiceFuture<'_> {
+        Box::pin(async move { Ok(self.actions_status_json()) })
     }
 
     fn switch_deleted(&self, kind: &str, slug: &str) {
@@ -4981,7 +5221,7 @@ mod template_context_tests {
             start_time: 1000.0,
             ..Default::default()
         };
-        let ctx = template_context(&event, &typed, Some(14), true);
+        let ctx = template_context(&event, &typed, Some(14), true, false);
         assert_eq!(
             field_names(&ctx),
             [

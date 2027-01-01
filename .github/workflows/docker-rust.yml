@@ -2,13 +2,15 @@ name: docker-rust
 
 # Rust prerelease pipeline (SPEC §4.5 / §5.4 R4): native amd64+arm64
 # musl static binaries, scratch multi-arch images on GHCR + Docker
-# Hub, and (on a v*-rs.* tag) a GitHub prerelease with tar assets.
+# Hub, and (on a v*-rs.* or v*-rc.* tag) a GitHub prerelease with
+# tar assets. Image/release tags use the git tag verbatim (e.g.
+# v1.0.0-rc.1); `rust-edge` always follows the branch/tag head.
 # This workflow NEVER pushes `latest`; latest stays Go until GA.
 
 on:
   push:
     branches: [rewrite/rust]
-    tags: ["v*-rs.*"]
+    tags: ["v*-rs.*", "v*-rc.*"]
     # No paths filter: a tag push must always run this pipeline.
   workflow_dispatch:
 

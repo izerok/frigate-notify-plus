@@ -6,7 +6,8 @@
   // with milestone labels. No fake controls, no fake data: where an
   // API does not exist yet the page says so instead of showing 0.
   import Icon from './Icon.svelte';
-  import { api, ApiError, CHANNEL_NAMES } from './api';
+  import { api, ApiError, CHANNEL_NAMES, CHANNEL_ADV_FIELDS,
+    CHANNEL_IGNORESSL, COMMON, MORE, download } from './api';
   import { dict, fmt, type Lang, type AdvKey, type SimpleKey } from './i18n';
   import { advPageOf, advGroupOf, advPath } from './advanced';
 
@@ -50,9 +51,11 @@
     [...new Set(s.split(/[\n,]/).map((x) => x.trim()).filter(Boolean))];
   const chanName = (p: string) => (p === 'smtp' ? ts('smtpName') : (CHANNEL_NAMES[p] ?? p));
   const profileKey = (p: any) => `${p.provider}#${p.index}`;
-  function fmtTime(tsv: number) {
+  function fmtTime(tsv: number | string) {
     if (!tsv) return ta('dash');
-    const d = new Date(tsv * 1000);
+    // Epoch seconds (queue/ledger) or RFC3339 (backup/update).
+    const d = typeof tsv === 'string' ? new Date(tsv) : new Date(tsv * 1000);
+    if (Number.isNaN(d.getTime())) return ta('dash');
     const hm = d.toLocaleTimeString(lang === 'zh' ? 'zh-CN' : 'en-US',
       { hour: '2-digit', minute: '2-digit', hour12: false });
     if (d.toDateString() === new Date().toDateString()) return hm;
@@ -135,7 +138,9 @@
     const tplDirty = page === 'rules' && tplProfile
       && tplText !== (typeof tplProfile.fields?.template === 'string'
         ? tplProfile.fields.template : '');
-    onDirty(editable && (JSON.stringify(draft) !== draftSnap || !!tplDirty));
+    onDirty((editable && (JSON.stringify(draft) !== draftSnap || !!tplDirty))
+      || (page === 'channels' && !!chanForm
+        && JSON.stringify(chanForm) !== chanFormSnap));
   });
   $effect(() => {
     const p = page;
@@ -144,8 +149,12 @@
         if (p === 'rules') await saveRules();
         else if (p === 'silence') await saveSilence();
         else if (p === 'grouping') await saveGrouping();
+        else if (p === 'channels') await saveChanForm();
       },
-      discard: () => { initDraft(); draftSnap = JSON.stringify(draft); tplLoadedFor = ''; },
+      discard: () => {
+        initDraft(); draftSnap = JSON.stringify(draft); tplLoadedFor = '';
+        chanForm = null; chanEditKey = '';
+      },
     });
   });
 
@@ -471,11 +480,541 @@
   }
   function fieldRows(p: any): [string, string][] {
     return Object.entries<any>(p.fields ?? {})
-      .filter(([k]) => k !== 'template')
+      .filter(([k]) => !['template', 'filters', 'fallback', 'title'].includes(k))
       .map(([k, v]) => [k,
-        v && typeof v === 'object' ? (v.set ? ta('secretSet') : ta('secretUnset'))
+        v && typeof v === 'object' && !Array.isArray(v)
+          ? (v.set ? ta('secretSet') : ta('secretUnset'))
+        : Array.isArray(v) ? (v.length ? v.join(ts('listJoin')) : ta('dash'))
+        : typeof v === 'boolean' ? (v ? ta('switchOn') : ta('switchOff'))
         : v === '' || v === null || v === undefined ? ta('dash') : String(v)]);
   }
+
+  // ---------- M3-E shared helpers ----------
+  const ALL_PROVIDERS = [...COMMON, ...MORE];
+  // Supported = can actually send in this build. Source order:
+  // /channels contract metadata, capabilities catalogue, profile
+  // flag. Unknown stays unsupported (never fake-green).
+  let chanMeta = $state<any>(null);
+  const supportedOf = (provider: string): boolean => {
+    const fromMeta = (chanMeta?.channels ?? []).find((c: any) => c.provider === provider);
+    if (fromMeta && typeof fromMeta.supported === 'boolean') return fromMeta.supported;
+    const fromCaps = (caps?.channels ?? []).find((c: any) => c.provider === provider);
+    if (fromCaps && typeof fromCaps.supported === 'boolean') return fromCaps.supported;
+    const p = profiles.find((x) => x.provider === provider);
+    if (p && typeof p.supported === 'boolean') return p.supported;
+    // Metadata unavailable: unknown stays unsupported.
+    return false;
+  };
+  const is404 = (e: unknown) => e instanceof ApiError && e.status === 404;
+  function fmtBytes(n: number) {
+    if (!n && n !== 0) return ta('dash');
+    if (n < 1024) return `${n} B`;
+    if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+    return `${(n / 1024 / 1024).toFixed(1)} MB`;
+  }
+  const pct = (v: any) => v === null || v === undefined ? ta('dash')
+    : `${Math.round(Number(v) * 100)}%`;
+
+  // ---------- update check + banner (M3 contract) ----------
+  let update = $state<any>(null);
+  let updateError = $state('');
+  let updateBusy = $state(false);
+  let updateDismissed = $state('');
+  try { updateDismissed = localStorage.getItem('fnp_update_dismissed_v1') ?? ''; } catch { /* private mode */ }
+  async function loadUpdate() {
+    updateBusy = true;
+    try {
+      update = await api.updateCheck();
+      updateError = update?.error ? String(update.error) : '';
+    } catch (e) { update = null; updateError = errCode(e); }
+    finally { updateBusy = false; }
+  }
+  let updateFor = '';
+  $effect(() => {
+    if (!updateFor) { updateFor = 'once'; void loadUpdate(); }
+  });
+  const showUpdateBanner = $derived(!!update?.update_available
+    && updateDismissed !== String(update?.latest ?? ''));
+  function dismissUpdate() {
+    updateDismissed = String(update?.latest ?? '');
+    try { localStorage.setItem('fnp_update_dismissed_v1', updateDismissed); } catch { /* ignore */ }
+  }
+
+  // ---------- retry queue (M3 contract) ----------
+  let queue = $state<any>(null);
+  let queueError = $state('');
+  let queueBusyId = $state('');
+  async function loadQueue() {
+    try { queue = await api.retryQueue(); queueError = ''; }
+    catch (e) { queue = null; queueError = errCode(e); }
+  }
+  let queueFor = '';
+  $effect(() => {
+    const want = ['overview', 'reroute', 'link'].includes(page);
+    if (want && queueFor !== page) { queueFor = page; void loadQueue(); }
+    if (!want) queueFor = '';
+  });
+  const queueEntries = $derived<any[]>(queue?.entries ?? []);
+  let confirmBox = $state<{ text: string; run: () => Promise<void> } | null>(null);
+  async function queueRetry(id: string) {
+    queueBusyId = id;
+    try {
+      await api.retryQueueRetry(id);
+      toast(ta('queueRetried'));
+      await loadQueue(); await reload();
+    } catch (e) { toast(ta('actionFailed', { code: errCode(e) }), false); }
+    finally { queueBusyId = ''; }
+  }
+  function queueCancel(entry: any) {
+    confirmBox = { text: ta('queueCancelConfirm'), run: async () => {
+      queueBusyId = entry.id;
+      try {
+        await api.retryQueueCancel(entry.id);
+        toast(ta('queueCancelled'));
+        await loadQueue();
+      } catch (e) { toast(ta('actionFailed', { code: errCode(e) }), false); }
+      finally { queueBusyId = ''; }
+    } };
+  }
+
+  // ---------- noise report + full export (records page) ----------
+  let noiseDays = $state(14);
+  let noise = $state<any>(null);
+  let noiseError = $state('');
+  async function loadNoise() {
+    noiseError = '';
+    try { noise = await api.feedbackNoise(noiseDays); }
+    catch (e) { noise = null; noiseError = errCode(e); }
+  }
+  let noiseFor = '';
+  $effect(() => {
+    if (page === 'records' && noiseFor !== 'records') { noiseFor = 'records'; void loadNoise(); }
+    if (page !== 'records') noiseFor = '';
+  });
+  let exportFormat = $state('jsonl');
+  let exportBusy = $state(false);
+  async function exportAll() {
+    exportBusy = true;
+    const qs = new URLSearchParams({ format: exportFormat });
+    if (fDecision) qs.set('decision', fDecision);
+    if (fKind.trim()) qs.set('kind', fKind.trim());
+    if (fCamera.trim()) qs.set('camera', fCamera.trim());
+    if (fQ.trim()) qs.set('q', fQ.trim());
+    try {
+      const name = await download(`/api/v1/history/export?${qs.toString()}`);
+      toast(ta('exportOk', { name }));
+    } catch (e) { toast(ta('exportFailed', { code: errCode(e) }), false); }
+    finally { exportBusy = false; }
+  }
+
+  // ---------- scenes editor (silence page) ----------
+  let sceneRows = $state<any[] | null>(null);
+  let sceneError = $state('');
+  async function loadScenes() {
+    sceneError = '';
+    try {
+      const r = await api.scenes();
+      sceneRows = (r.scenes ?? []).map((x: any) => ({
+        slug: x.slug, name: x.scene?.name || x.slug, aid: x.scene?.aid,
+        actions: x.scene?.actions ?? [], frigate_profile: x.scene?.frigate_profile ?? '',
+        homekit_hidden: !!x.scene?.homekit_hidden, state: !!x.state,
+      }));
+    } catch (e) {
+      // Fall back to the controls snapshot already on the page;
+      // reflected state is recomputed from member switches.
+      sceneError = errCode(e);
+      sceneRows = scenes.map(([slug, r]) => ({
+        slug, name: r.name || slug, aid: r.aid, actions: r.actions ?? [],
+        frigate_profile: r.frigate_profile ?? '', homekit_hidden: !!r.homekit_hidden,
+        state: (r.actions ?? []).length > 0 && (r.actions ?? []).every((a: any) =>
+          switchRows.find((s) => s.slug === a.slug)?.enabled === (a.enabled !== false)),
+      }));
+    }
+  }
+  let sceneFor = '';
+  $effect(() => {
+    if (page === 'silence' && sceneFor !== 'silence') { sceneFor = 'silence'; void loadScenes(); }
+    if (page !== 'silence') sceneFor = '';
+  });
+  let sceneEdit = $state<any>(null);
+  function openSceneEdit(row: any | null) {
+    const members: Record<string, string> = {};
+    for (const a of row?.actions ?? []) members[a.slug] = a.enabled === false ? 'off' : 'on';
+    sceneEdit = {
+      isNew: !row, slug: row?.slug ?? '', name: row?.name ?? '',
+      frigate_profile: row?.frigate_profile ?? '',
+      homekit_hidden: !!row?.homekit_hidden, members,
+    };
+  }
+  async function saveScene() {
+    const s = sceneEdit;
+    if (!s) return;
+    if (s.isNew && !/^[a-z0-9_]{1,64}$/.test(s.slug.trim())) {
+      toast(ta('sceneSlugBad'), false); return;
+    }
+    const actions = Object.entries(s.members)
+      .filter(([, v]) => v !== 'none')
+      .map(([slug, v]) => ({ slug, enabled: v === 'on' }));
+    try {
+      await api.saveScene(s.isNew ? null : s.slug, {
+        slug: s.slug.trim(), name: s.name.trim() || s.slug.trim(),
+        actions, frigate_profile: s.frigate_profile.trim() || null,
+        homekit_hidden: s.homekit_hidden,
+      });
+      sceneEdit = null;
+      toast(ta('sceneSaved'));
+      await loadScenes(); await reload();
+    } catch (e) { toast(ta('actionFailed', { code: errCode(e) }), false); }
+  }
+  function deleteScene(row: any) {
+    confirmBox = { text: ta('sceneDeleteConfirm', { name: row.name }), run: async () => {
+      try {
+        await api.deleteScene(row.slug);
+        toast(ta('sceneDeleted'));
+        await loadScenes(); await reload();
+      } catch (e) { toast(ta('actionFailed', { code: errCode(e) }), false); }
+    } };
+  }
+  async function activateScene(row: any) {
+    try {
+      await api.activateScene(row.slug, true);
+      toast(ta('sceneActivated'));
+      await loadScenes(); await reload();
+    } catch (e) { toast(ta('actionFailed', { code: errCode(e) }), false); }
+  }
+
+  // ---------- per-switch schedule editor ----------
+  let schedEdit = $state<any>(null);
+  async function openSchedule(row: any) {
+    schedEdit = { slug: row.slug, name: row.name, entries: null, error: '' };
+    try {
+      const r = await api.switchSchedule(row.slug);
+      schedEdit = { ...schedEdit, entries: (r.schedule ?? []).map((e: any) => ({
+        days: [...(e.days ?? [])], time: e.time ?? '08:00',
+        enabled: e.enabled !== false, active: e.active !== false,
+      })) };
+    } catch (e) {
+      schedEdit = { ...schedEdit, entries: [], error: errCode(e) };
+    }
+  }
+  async function saveSchedule() {
+    const s = schedEdit;
+    if (!s) return;
+    for (const e of s.entries ?? []) {
+      if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(e.time)) {
+        toast(ta('schedTimeBad'), false); return;
+      }
+    }
+    try {
+      await api.saveSwitchSchedule(s.slug, s.entries);
+      schedEdit = null;
+      toast(ta('schedSaved'));
+      await reload();
+    } catch (e) { toast(ta('actionFailed', { code: errCode(e) }), false); }
+  }
+  const scheduleCountOf = (slug: string) => {
+    const row = controls?.switches?.switches?.[slug];
+    return Array.isArray(row?.schedule) ? row.schedule.length : 0;
+  };
+
+  // ---------- channel full-field editor ----------
+  let chanEditKey = $state('');
+  let chanForm = $state<any>(null);
+  let chanFormSnap = '';
+  async function loadChanMeta() {
+    try { chanMeta = await api.channelsMeta(); }
+    catch { chanMeta = null; /* caps/config fallback in supportedOf */ }
+  }
+  let chanMetaFor = '';
+  $effect(() => {
+    const want = ['channels', 'overview', 'link'].includes(page);
+    if (want && chanMetaFor !== 'done') { chanMetaFor = 'done'; void loadChanMeta(); }
+  });
+  function openChanEdit(p: any) {
+    const f: Record<string, any> = {};
+    for (const fd of CHANNEL_ADV_FIELDS[p.provider] ?? []) {
+      const v = p.fields?.[fd.key];
+      if (v && typeof v === 'object') f[fd.key] = '';
+      else if (Array.isArray(v)) f[fd.key] = v.join('\n');
+      else if (v !== undefined && v !== null && v !== '') f[fd.key] = v;
+      else f[fd.key] = fd.defaultValue ?? (fd.type === 'checkbox' ? false : '');
+    }
+    const filt = p.fields?.filters ?? {};
+    chanForm = {
+      provider: p.provider, index: p.index, fields: f,
+      title: typeof p.fields?.title === 'string' ? p.fields.title : (p.title ?? ''),
+      send_after_genai: !!p.send_after_genai,
+      ignoressl: !!p.fields?.ignoressl,
+      proxy: '',
+      filtCameras: listText(filt.cameras), filtLabels: listText(filt.labels),
+      filtZones: listText(filt.zones), filtSublabels: listText(filt.sublabels),
+      filtMinScore: filt.min_score ?? 0,
+      filtQuiet: typeof filt.quiet === 'string' ? filt.quiet
+        : filt.quiet?.start ? `${filt.quiet.start}-${filt.quiet.end ?? ''}` : '',
+      fbProvider: p.fallback?.provider ?? '', fbIndex: p.fallback?.index ?? 0,
+    };
+    chanEditKey = profileKey(p);
+    chanFormSnap = JSON.stringify(chanForm);
+  }
+  const chanDirty = $derived(page === 'channels' && !!chanForm
+    && JSON.stringify(chanForm) !== chanFormSnap);
+  function chanChanges(): Record<string, unknown> {
+    const p = profiles.find((x) => profileKey(x) === chanEditKey);
+    if (!p || !chanForm) return {};
+    const base = `alerts.${p.provider}[${p.index}]`;
+    const ch: Record<string, unknown> = {};
+    for (const fd of CHANNEL_ADV_FIELDS[p.provider] ?? []) {
+      const v = chanForm.fields[fd.key];
+      const old = p.fields?.[fd.key];
+      const masked = !!(old && typeof old === 'object');
+      if (fd.type === 'password' || fd.masked || masked) {
+        if (v !== '' && v !== undefined && v !== null) {
+          ch[`${base}.${fd.key}`] = fd.key === 'recipients' || fd.key === 'urls'
+            ? parseList(String(v)) : v;
+        }
+        continue;
+      }
+      if (fd.type === 'number') {
+        if (v !== '' && v !== null && Number(v) !== Number(old ?? NaN)) {
+          ch[`${base}.${fd.key}`] = Number(v);
+        }
+        continue;
+      }
+      if (fd.type === 'checkbox') {
+        if (!!v !== !!old) ch[`${base}.${fd.key}`] = !!v;
+        continue;
+      }
+      const oldVal = Array.isArray(old) ? old.join('\n') : (old ?? '');
+      if (String(v ?? '') !== String(oldVal)) ch[`${base}.${fd.key}`] = v;
+    }
+    if (chanForm.title !== (typeof p.fields?.title === 'string' ? p.fields.title : (p.title ?? ''))) {
+      ch[`${base}.title`] = chanForm.title;
+    }
+    if (chanForm.send_after_genai !== !!p.send_after_genai) {
+      ch[`${base}.send_after_genai`] = chanForm.send_after_genai;
+    }
+    if (CHANNEL_IGNORESSL.includes(p.provider)
+      && chanForm.ignoressl !== !!p.fields?.ignoressl) {
+      ch[`${base}.ignoressl`] = chanForm.ignoressl;
+    }
+    if (chanForm.proxy) ch[`${base}.proxy`] = chanForm.proxy;
+    const filt = p.fields?.filters ?? {};
+    const putFilt = (key: string, text: string, old: any) => {
+      const next = parseList(text);
+      if (JSON.stringify(next) !== JSON.stringify(asList(old))) {
+        ch[`${base}.filters.${key}`] = next;
+      }
+    };
+    putFilt('cameras', chanForm.filtCameras, filt.cameras);
+    putFilt('labels', chanForm.filtLabels, filt.labels);
+    putFilt('zones', chanForm.filtZones, filt.zones);
+    putFilt('sublabels', chanForm.filtSublabels, filt.sublabels);
+    if (Number(chanForm.filtMinScore) !== Number(filt.min_score ?? 0)) {
+      ch[`${base}.filters.min_score`] = Number(chanForm.filtMinScore);
+    }
+    const oldQuiet = typeof filt.quiet === 'string' ? filt.quiet
+      : filt.quiet?.start ? `${filt.quiet.start}-${filt.quiet.end ?? ''}` : '';
+    if (chanForm.filtQuiet !== oldQuiet) ch[`${base}.filters.quiet`] = chanForm.filtQuiet;
+    const oldFb = p.fallback?.provider ?? '';
+    if (chanForm.fbProvider !== oldFb
+      || (chanForm.fbProvider && Number(chanForm.fbIndex) !== Number(p.fallback?.index ?? 0))) {
+      if (chanForm.fbProvider) {
+        ch[`${base}.fallback.provider`] = chanForm.fbProvider;
+        ch[`${base}.fallback.index`] = Number(chanForm.fbIndex);
+      } else {
+        ch[`${base}.fallback`] = null;
+      }
+    }
+    for (const k of Object.keys(ch)) if (envFor(k)) delete ch[k];
+    return ch;
+  }
+  async function saveChanForm() {
+    await save(chanChanges());
+    chanFormSnap = JSON.stringify(chanForm);
+  }
+  async function addProfile(provider: string) {
+    try {
+      await api.createChannelProfile(provider);
+      toast(ta('saved'));
+      await reload(); await loadChanMeta();
+    } catch (e) {
+      toast(is404(e) ? ta('notReadyNote', { code: errCode(e) })
+        : ta('actionFailed', { code: errCode(e) }), false);
+    }
+  }
+  const missingProviders = $derived(ALL_PROVIDERS.filter(
+    (pr) => !profiles.some((p) => p.provider === pr)));
+
+  // ---------- backup / restore / encrypted export ----------
+  let backups = $state<any>(null);
+  let backupError = $state('');
+  let backupBusy = $state(false);
+  async function loadBackups() {
+    try { backups = await api.backupList(); backupError = ''; }
+    catch (e) { backups = null; backupError = errCode(e); }
+  }
+  let backupFor = '';
+  $effect(() => {
+    if (page === 'system' && backupFor !== 'system') { backupFor = 'system'; void loadBackups(); }
+    if (page !== 'system') backupFor = '';
+  });
+  async function backupCreate() {
+    backupBusy = true;
+    try {
+      await api.backupCreate();
+      toast(ta('backupCreated'));
+      await loadBackups();
+    } catch (e) { toast(ta('actionFailed', { code: errCode(e) }), false); }
+    finally { backupBusy = false; }
+  }
+  async function backupDownload(name: string) {
+    try {
+      const got = await download(`/api/v1/backup/${encodeURIComponent(name)}`);
+      toast(ta('exportOk', { name: got }));
+    } catch (e) { toast(ta('actionFailed', { code: errCode(e) }), false); }
+  }
+  function backupRestore(name: string) {
+    confirmBox = { text: ta('backupRestoreConfirm', { name }), run: async () => {
+      backupBusy = true;
+      try {
+        await api.backupRestore(name);
+        toast(ta('backupRestored'));
+        await reload(); await loadBackups();
+      } catch (e) { toast(ta('actionFailed', { code: errCode(e) }), false); }
+      finally { backupBusy = false; }
+    } };
+  }
+  function backupDelete(name: string) {
+    confirmBox = { text: ta('backupDeleteConfirm', { name }), run: async () => {
+      try {
+        await api.backupDelete(name);
+        toast(ta('backupDeleted'));
+        await loadBackups();
+      } catch (e) { toast(ta('actionFailed', { code: errCode(e) }), false); }
+    } };
+  }
+  async function backupUpload(ev: Event) {
+    const input = ev.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    confirmBox = { text: ta('backupRestoreConfirm', { name: file.name }), run: async () => {
+      backupBusy = true;
+      try {
+        const form = new FormData();
+        form.append('file', file);
+        const res = await fetch('/api/v1/backup/restore',
+          { method: 'POST', credentials: 'same-origin', body: form });
+        if (!res.ok) throw new ApiError(res.status, 'http_error', res.statusText);
+        toast(ta('backupRestored'));
+        await reload(); await loadBackups();
+      } catch (e) { toast(ta('actionFailed', { code: errCode(e) }), false); }
+      finally { backupBusy = false; }
+    } };
+  }
+  let encOpen = $state(false);
+  let encPass = $state('');
+  let encPass2 = $state('');
+  let encAuth = $state(false);
+  async function encExport() {
+    if (encPass.length < 8) { toast(ta('encTooShort'), false); return; }
+    if (encPass !== encPass2) { toast(ta('encMismatch'), false); return; }
+    backupBusy = true;
+    try {
+      const name = await download('/api/v1/backup/export-encrypted', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ password: encPass, include_auth: encAuth }),
+      });
+      encOpen = false; encPass = ''; encPass2 = '';
+      toast(ta('encDone', { name }));
+    } catch (e) { toast(ta('actionFailed', { code: errCode(e) }), false); }
+    finally { backupBusy = false; }
+  }
+
+  // ---------- topology (link page, SPEC §2.2 graphical chain) ----------
+  type SegState = 'ok' | 'warn' | 'bad' | 'unknown';
+  const topo = $derived.by(() => {
+    const camList: any[] = cams?.cameras ?? [];
+    const excluded = camList.filter((c) => c.excluded).length;
+    const camOff = camList.filter((c) => c.switch_enabled === false).length;
+    const mqttState = status?.connection?.mqtt?.state;
+    const subs = status?.connection?.mqtt?.subscriptions_confirmed;
+    const globalOff = switchRows.some((r) => r.slug === 'global' && !r.enabled);
+    const instantOff = switchRows.filter((r) => r.kind === 'instant' && !r.enabled)
+      .map((r) => r.slug);
+    const enabledChans = (status?.channels ?? []).filter((c: any) => c.enabled);
+    const failingChans = enabledChans.filter((c: any) => c.last_status === 'failed');
+    // No send record yet (last_status empty/unknown) is unknown,
+    // never green: enabled-but-never-sent proves nothing.
+    const sentChans = enabledChans.filter((c: any) => c.last_status === 'sent');
+    const noRecordChans = enabledChans.filter(
+      (c: any) => c.last_status !== 'sent' && c.last_status !== 'failed');
+    const ledgerBad = status?.ledger?.healthy === false || !!status?.ledger?.last_error;
+    const nodes: { id: string; title: string; state: SegState; stateText: string;
+      detail: string; page: string; reason: string }[] = [
+      { id: 'cameras', title: ta('topoCameras'),
+        state: !camList.length ? 'unknown' : (excluded || camOff) ? 'warn' : 'ok',
+        stateText: '', page: 'connection', reason: ta('topoReasonUnknown'),
+        detail: camList.length
+          ? ta('topoCamDetail', { n: camList.length, ex: excluded, off: camOff })
+          : ta('topoCamNone') },
+      { id: 'frigate', title: ta('chainFrigate'),
+        state: !serverSet ? 'bad' : healthy ? 'ok' : 'bad',
+        stateText: '', page: 'connection',
+        reason: !serverSet ? ta('topoReasonNoServer') : ta('topoReasonFrigateDown'),
+        detail: serverSet ? ta('topoFrigateDetail', { server: typed.frigate?.server ?? '' })
+          : ta('connUnset') },
+      { id: 'mqtt', title: ta('topoMqtt'),
+        state: !mqttSet ? 'bad' : mqttState === 'connected' ? (subs ? 'ok' : 'warn') : 'bad',
+        stateText: '', page: 'connection',
+        reason: mqttState === 'connected' ? ta('topoReasonSubs') : ta('topoReasonMqttDown'),
+        detail: !mqttSet ? ta('connUnset')
+          : `${mqttState === 'connected' ? ta('connOk') : ta('connBad')}`
+            + (status?.connection?.mqtt?.disconnected_for_secs
+              ? ` · ${ta('discFor', { time: durationText(status.connection.mqtt.disconnected_for_secs) })}` : '')
+            + ` · ${ta('topoMqttDetail', { subs: subs ? ta('subsOk') : ta('subsBad') })}` },
+      { id: 'judge', title: ta('topoJudge'),
+        state: globalOff || instantOff.length ? 'bad'
+          : ledgerBad ? 'bad' : (inQuietNow || status?.mute?.global?.active) ? 'warn'
+          : agg === null && !aggError ? 'unknown' : 'ok',
+        stateText: '', page: 'silence', reason: ta('topoReasonJudgeOff'),
+        detail: globalOff ? ta('topoGlobalOff')
+          : instantOff.length ? ta('topoInstantOff', { names: instantOff.join(ts('listJoin')) })
+          : ledgerBad ? ta('topoLedgerBad', { err: status?.ledger?.last_error ?? '' })
+          : inQuietNow ? ta('topoQuietNow', { range: inQuietNow })
+          : status?.mute?.global?.active ? ta('topoMuteNow')
+          : agg ? ta('topoJudgeDetail', { n: today.suppressed, sent: today.sent })
+          : ta('topoJudgeUnknown') },
+      { id: 'channels', title: ta('topoChannels'),
+        state: !enabledChans.length ? 'bad'
+          : failingChans.length ? 'bad'
+          : !sentChans.length ? 'unknown'
+          : noRecordChans.length ? 'warn' : 'ok',
+        stateText: '', page: 'channels',
+        reason: !enabledChans.length ? ta('topoReasonNoChannel')
+          : failingChans.length ? ta('topoReasonChanFail')
+          : ta('topoReasonChanNoRecord'),
+        detail: enabledChans.length
+          ? ta('topoChanDetail', { n: enabledChans.length, bad: failingChans.length,
+              none: noRecordChans.length })
+          : ta('topoChanNone') },
+    ];
+    for (const n of nodes) {
+      n.stateText = n.state === 'ok' ? ta('topoOk') : n.state === 'warn' ? ta('topoWarn')
+        : n.state === 'bad' ? ta('topoBad') : ta('topoUnknown');
+    }
+    // Breakpoint = first bad segment; its incoming edge is the
+    // broken one. Unknown never counts as a break or as healthy.
+    const breakIdx = nodes.findIndex((n) => n.state === 'bad');
+    return { nodes, breakIdx, enabledChans, failingChans };
+  });
+  // Link page also needs today's aggregate for the judge node.
+  let linkAggFor = '';
+  $effect(() => {
+    if (page === 'link' && linkAggFor !== 'link') { linkAggFor = 'link'; void loadAgg(); }
+    if (page !== 'link') linkAggFor = '';
+  });
 
   // ---------- migration (system page) ----------
   let migration = $state<any>(null);
@@ -526,8 +1065,18 @@
 {/if}
 <div class="banner"><Icon name="layers" size={19} /><span class="grow">{ta('modeNote')}</span>
   <button class="btn small" onclick={switchSimple}>{ts('simpleMode')}</button></div>
+{#if showUpdateBanner}
+  <div class="note info" role="status"><Icon name="refresh" size={18} />
+    <span class="grow">{ta('updateBanner',
+      { latest: update.latest, current: update.current ?? caps?.version ?? '' })}</span>
+    {#if update.release_url}
+      <a class="btn small" href={update.release_url} target="_blank" rel="noreferrer">
+        {ta('updateViewRelease')}</a>
+    {/if}
+    <button class="btn small" onclick={dismissUpdate}>{ta('dismissBtn')}</button></div>
+{/if}
 {#if conflict}
-  <div class="note bad"><Icon name="alert" size={18} /><span class="grow" style="flex:1">{ta('conflictNote')}</span>
+  <div class="note bad"><Icon name="alert" size={18} /><span class="grow">{ta('conflictNote')}</span>
     <button class="btn small" onclick={reloadAll}>{ta('reload')}</button></div>
 {/if}
 
@@ -552,7 +1101,7 @@
     <div class="card adv-kpi">
       <h2>{ta('todayTitle')}</h2>
       {#if aggError}
-        <div class="note bad"><span class="grow" style="flex:1">{ta('countTruncated')}（{aggError}）</span>
+        <div class="note bad"><span class="grow">{ta('countTruncated')}（{aggError}）</span>
           <button class="btn small" onclick={loadAgg}>{ta('retry')}</button></div>
       {:else if agg === null}
         <p class="sub">{ta('loading')}</p>
@@ -586,7 +1135,13 @@
         <p class="sub" style="margin:8px 0 0">{ta('silenceNone')}</p>
       {/if}
       <h2 style="margin-top:18px">{ta('pendingTitle')}</h2>
-      <p class="adv-note">{ta('pendingUnknown')}</p>
+      {#if queue}
+        <div class="kv"><span>{ta('queueTotal', { n: queue.total ?? queueEntries.length })}</span>
+          <button class="btn small" onclick={() => go(advPath('reroute'))}>{ta('queueTitle')}</button></div>
+        {#if queue.enabled === false}<p class="adv-note">{ta('queueDisabled')}</p>{/if}
+      {:else}
+        <p class="adv-note">{ta('pendingUnknown')}{#if queueError}（{queueError}）{/if}</p>
+      {/if}
       <div class="kv"><span class="k">{ta('queueTitle')}</span>
         <span>{general.delivery_retry?.enabled || typed.general?.delivery_retry_enabled
           ? ta('pendingRetryOn') : ta('pendingRetryOff')}</span></div>
@@ -602,7 +1157,7 @@
         {#each (status?.channels ?? []).filter((c: any) => c.enabled) as c}
           <div class="kv">
             <span>{chanName(c.provider)}{c.index ? ` #${c.index + 1}` : ''}
-              {#if !c.supported_m1}<small class="adv-dim"> · {ta('unsupportedM1')}</small>{/if}</span>
+              {#if !supportedOf(c.provider)}<small class="adv-dim"> · {ta('unsupportedM1')}</small>{/if}</span>
             <span class={['tag', c.last_status === 'sent' ? 'ok' : c.last_status === 'failed' ? 'bad' : 'grey']}>
               {c.last_status === 'sent' ? ta('lastOk') : c.last_status === 'failed' ? ta('lastFail') : ta('lastNone')}
               {#if c.last_at}· {fmtTime(c.last_at)}{/if}</span>
@@ -862,16 +1417,34 @@
         <p class="adv-note">{ta('schedulesNote')}</p>
       </div>
       <div class="card">
-        <div class="card-head"><div class="grow"><h2>{ta('scenesTitle')}</h2></div>{@render mtag('laterTag')}</div>
-        {#if !scenes.length}
+        <div class="card-head"><div class="grow"><h2>{ta('scenesTitle')}</h2></div>
+          <button class="btn small" onclick={() => openSceneEdit(null)}>{ta('sceneAdd')}</button></div>
+        {#if sceneRows === null}
+          <p class="sub" style="margin:8px 0 0">{ta('loading')}</p>
+        {:else if !sceneRows.length}
           <p class="sub" style="margin:8px 0 0">{ta('scenesNone')}</p>
         {:else}
-          {#each scenes as [slug, r]}
-            <div class="kv"><span>{r.name || slug} <small class="adv-dim">{slug}</small></span>
-              <span class={['tag', r.enabled === false ? 'grey' : 'ok']}>
-                {r.enabled === false ? ta('switchOff') : ta('switchOn')}</span></div>
+          {#each sceneRows as r}
+            <div class="kv">
+              <span><b>{r.name}</b> <small class="adv-dim">{r.slug}
+                {#if r.aid !== undefined}· {ta('aidLabel', { n: r.aid })}{/if}
+                · {ta('sceneMemberCount', { n: r.actions.length })}
+                {#if r.frigate_profile}· {r.frigate_profile}{/if}</small>
+                {#if r.actions.length}
+                  <br /><small class="adv-dim">{r.actions.map((a: any) =>
+                    `${a.slug}=${a.enabled === false ? ta('switchOff') : ta('switchOn')}`).join(ts('listJoin'))}</small>
+                {/if}</span>
+              <span style="display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap">
+                <span class={['tag', r.state ? 'ok' : 'grey']}>
+                  {r.state ? ta('sceneStateOn') : ta('sceneStateOff')}</span>
+                <button class="btn small" onclick={() => activateScene(r)}>{ta('sceneActivate')}</button>
+                <button class="btn small" onclick={() => openSceneEdit(r)}>{ta('editBtn')}</button>
+                <button class="btn small" onclick={() => deleteScene(r)}>{ta('deleteBtn')}</button>
+              </span>
+            </div>
           {/each}
         {/if}
+        {#if sceneError}<p class="adv-note">{ta('notReadyNote', { code: sceneError })}</p>{/if}
         <p class="adv-note">{ta('scenesNote')}</p>
       </div>
     </div>
@@ -882,8 +1455,12 @@
       <div class="kv">
         <span><b>{r.name}</b> <small class="adv-dim">{r.slug} · {kindLabel(r.kind, r.type)}
           {#if r.targetId}· {r.targetId}{/if}
-          {#if r.aid !== undefined}· {ta('aidLabel', { n: r.aid })}{/if}</small></span>
-        {@render sw(r.enabled, r.name, (v) => toggleSwitch(r.slug, v))}
+          {#if r.aid !== undefined}· {ta('aidLabel', { n: r.aid })}{/if}
+          {#if scheduleCountOf(r.slug)}· {ta('schedCount', { n: scheduleCountOf(r.slug) })}{/if}</small></span>
+        <span style="display:inline-flex;gap:8px;align-items:center">
+          <button class="btn small" onclick={() => openSchedule(r)}>{ta('schedBtn')}</button>
+          {@render sw(r.enabled, r.name, (v) => toggleSwitch(r.slug, v))}
+        </span>
       </div>
     {/each}
   </div>
@@ -968,6 +1545,9 @@
 
 {:else if page === 'channels'}
   <div class="note info"><Icon name="alert" size={18} /><span>{ta('chanProfileNote')}</span></div>
+  {#if profiles.some((p) => p.provider === 'matrix')}
+    <div class="note"><Icon name="alert" size={18} /><span>{ta('chanMatrixE2ee')}</span></div>
+  {/if}
   {#if !profiles.length}
     <div class="card"><p class="sub" style="margin:0">{ta('chanNone')}</p></div>
   {:else}
@@ -980,57 +1560,184 @@
               <p>{p.has_filters ? ta('filtersOn') : ta('filtersOff')}
                 {#if p.send_after_genai}· {ta('sendAfterGenai')}{/if}
                 {#if p.fallback}· {ta('fallbackTo', { name: chanName(p.fallback.provider) })}{/if}
-                {#if !p.m1_supported}· {ta('unsupportedM1')}{/if}</p></div>
+                · {supportedOf(p.provider) ? ta('chanSupported') : ta('chanUnsupported')}</p></div>
             {@render sw(p.enabled, chanName(p.provider), (v) => toggleProfile(p, v), saving)}
           </div>
-          <h3 class="adv-h3">{ta('fieldsTitle')}</h3>
-          {#each fieldRows(p) as [k, v]}
-            <div class="kv"><span class="k">{k}</span><span class="adv-break">{v}</span></div>
-          {/each}
-          {#if p.m1_supported}
+          {#if chanEditKey === profileKey(p) && chanForm}
+            <div class="chan-edit">
+              <h3 class="adv-h3">{ta('chanEditTitle')}</h3>
+              {#each CHANNEL_ADV_FIELDS[p.provider] ?? [] as fd}
+                {const path = $derived(`alerts.${p.provider}[${p.index}].${fd.key}`)}
+                {#if fd.type === 'checkbox'}
+                  <div class="kv"><span>{ta(`f_${fd.key}` as AdvKey)}</span>
+                    {@render sw(!!chanForm.fields[fd.key], ta(`f_${fd.key}` as AdvKey),
+                      (v) => (chanForm.fields[fd.key] = v), !!envFor(path))}</div>
+                {:else if fd.type === 'textarea'}
+                  <label>{ta(`f_${fd.key}` as AdvKey)}{fd.required ? ' *' : ''}
+                    <textarea rows="3" bind:value={chanForm.fields[fd.key]}
+                      disabled={!!envFor(path)}
+                      placeholder={p.fields?.[fd.key]?.set ? ts('secretSetPlaceholder') : (fd.hint ?? '')}></textarea></label>
+                {:else}
+                  <label>{ta(`f_${fd.key}` as AdvKey)}{fd.required ? ' *' : ''}
+                    <input type={fd.type === 'password' ? 'password' : fd.type === 'number' ? 'number' : 'text'}
+                      bind:value={chanForm.fields[fd.key]} disabled={!!envFor(path)}
+                      placeholder={p.fields?.[fd.key]?.set ? ts('secretSetPlaceholder') : (fd.hint ?? '')}
+                      autocomplete="off" /></label>
+                {/if}
+                {@render envNote(path)}
+              {/each}
+              <h3 class="adv-h3">{ta('chanCommonTitle')}</h3>
+              <label>{ta('f_title')}<input bind:value={chanForm.title} /></label>
+              <div class="kv"><span>{ta('f_send_after_genai')}</span>
+                {@render sw(chanForm.send_after_genai, ta('f_send_after_genai'),
+                  (v) => (chanForm.send_after_genai = v))}</div>
+              {#if CHANNEL_IGNORESSL.includes(p.provider)}
+                <div class="kv"><span>{ta('f_ignoressl')}</span>
+                  {@render sw(chanForm.ignoressl, ta('f_ignoressl'),
+                    (v) => (chanForm.ignoressl = v))}</div>
+              {/if}
+              <label>{ta('f_proxy')}
+                <input bind:value={chanForm.proxy} autocomplete="off"
+                  placeholder={p.fields?.proxy?.set ? ts('secretSetPlaceholder') : ''} /></label>
+              <h3 class="adv-h3">{ta('chanFiltersTitle')}</h3>
+              {@render listField(ta('filtCameras'), chanForm.filtCameras,
+                (v) => (chanForm.filtCameras = v), `alerts.${p.provider}[${p.index}].filters.cameras`)}
+              {@render listField(ta('filtLabels'), chanForm.filtLabels,
+                (v) => (chanForm.filtLabels = v), `alerts.${p.provider}[${p.index}].filters.labels`)}
+              {@render listField(ta('filtZones'), chanForm.filtZones,
+                (v) => (chanForm.filtZones = v), `alerts.${p.provider}[${p.index}].filters.zones`)}
+              {@render listField(ta('filtSublabels'), chanForm.filtSublabels,
+                (v) => (chanForm.filtSublabels = v), `alerts.${p.provider}[${p.index}].filters.sublabels`)}
+              <div class="adv-two">
+                <label>{ta('filtMinScore')}
+                  <input type="number" min="0" max="1" step="0.05" bind:value={chanForm.filtMinScore} /></label>
+                <label>{ta('filtQuiet')}
+                  <input bind:value={chanForm.filtQuiet} placeholder="23:00-07:00" /></label>
+              </div>
+              <p class="adv-note">{ta('filtNote')}</p>
+              <h3 class="adv-h3">{ta('chanFallbackTitle')}</h3>
+              <div class="adv-two">
+                <label>{ta('chanFallbackTitle')}
+                  <select bind:value={chanForm.fbProvider}>
+                    <option value="">{ta('fbNone')}</option>
+                    {#each ALL_PROVIDERS.filter((x) => x !== p.provider) as pr}
+                      <option value={pr}>{chanName(pr)}</option>
+                    {/each}
+                  </select></label>
+                <label>{ta('fbIndex')}
+                  <input type="number" min="-1" bind:value={chanForm.fbIndex}
+                    disabled={!chanForm.fbProvider} /></label>
+              </div>
+              <div class="adv-savebar">
+                <button class="btn" onclick={() => { chanForm = null; chanEditKey = ''; }}>
+                  {ta('cancelBtn')}</button>
+                <button class="btn primary" disabled={saving} onclick={saveChanForm}>
+                  {ta('save')}</button>
+              </div>
+            </div>
+          {:else}
+            <h3 class="adv-h3">{ta('fieldsTitle')}</h3>
+            {#each fieldRows(p) as [k, v]}
+              <div class="kv"><span class="k">{k}</span><span class="adv-break">{v}</span></div>
+            {/each}
             <div class="adv-savebar">
-              <button class="btn" onclick={() => testProfile(p)}>{ta('testSend')}</button>
+              {#if supportedOf(p.provider)}
+                <button class="btn" onclick={() => testProfile(p)}>{ta('testSend')}</button>
+              {/if}
+              <button class="btn primary" onclick={() => openChanEdit(p)}>{ta('editBtn')}</button>
             </div>
           {/if}
         </div>
       {/each}
     </div>
   {/if}
+  {#if missingProviders.length}
+    <div class="card">
+      <h2>{ta('chanNoProfile')}</h2>
+      {#each missingProviders as pr}
+        <div class="kv">
+          <span>{chanName(pr)}
+            <small class="adv-dim">· {supportedOf(pr) ? ta('chanSupported') : ta('chanUnsupported')}
+              {#if pr === 'matrix'}· {ts('matrixEncrypted')}{/if}</small></span>
+          <button class="btn small" onclick={() => addProfile(pr)}>
+            {ta('chanAddProfile', { name: chanName(pr) })}</button>
+        </div>
+      {/each}
+    </div>
+  {/if}
   <div class="card">
-    <div class="card-head"><div class="grow"><h2>{ta('actionsTitle')}</h2></div>{@render mtag('m3Tag')}</div>
+    <h2>{ta('actionsTitle')}</h2>
     <p class="adv-note">{ta('actionsNote')}</p>
   </div>
 
 {:else if page === 'reroute'}
-  <div class="note info"><Icon name="alert" size={18} /><span>{ta('readonlyNote')}</span></div>
   <div class="card">
-    <div class="card-head"><div class="grow"><h2>{ta('chainTitle')}</h2></div>{@render mtag('m3Tag')}</div>
+    <h2>{ta('chainTitle')}</h2>
     {#if !profiles.some((p) => p.fallback)}
       <p class="sub" style="margin:8px 0 0">{ta('chainNone')}</p>
     {:else}
       {#each profiles.filter((p) => p.fallback) as p}
         <div class="kv">
           <span>{chanName(p.provider)}{p.index ? ` #${p.index + 1}` : ''}</span>
-          <span>{ta('fallbackTo', { name: chanName(p.fallback.provider) + (p.fallback.index > 0 ? ` #${p.fallback.index + 1}` : '') })}</span>
+          <span>{ta('fallbackTo', { name: chanName(p.fallback.provider) + (p.fallback.index > 0 ? ` #${p.fallback.index + 1}` : '') })}
+            <button class="btn small" style="margin-left:8px"
+              onclick={() => go(advPath('channels'))}>{ta('editBtn')}</button></span>
         </div>
       {/each}
     {/if}
     <p class="adv-note">{ta('chainNote')}</p>
   </div>
-  <div class="grid2">
-    <div class="card">
-      <div class="card-head"><div class="grow"><h2>{ta('queueTitle')}</h2></div>{@render mtag('m3Tag')}</div>
+  <div class="card">
+    <div class="card-head"><div class="grow"><h2>{ta('queueTitle')}</h2>
+      <p>{general.delivery_retry?.enabled || typed.general?.delivery_retry_enabled
+        ? ta('pendingRetryOn') : ta('pendingRetryOff')}</p></div>
+      <button class="btn small" onclick={loadQueue}>{ta('refreshBtn')}</button></div>
+    {#if queueError}
+      <div class="note"><Icon name="alert" size={18} />
+        <span>{ta('notReadyNote', { code: queueError })}</span></div>
       <p class="adv-note">{ta('pendingUnknown')}</p>
-      <div class="kv"><span class="k">{ta('queueTitle')}</span>
-        <span>{general.delivery_retry?.enabled || typed.general?.delivery_retry_enabled
-          ? ta('pendingRetryOn') : ta('pendingRetryOff')}</span></div>
-      <p class="adv-note">{ta('queueNote')}</p>
-    </div>
-    <div class="card">
-      <div class="card-head"><div class="grow"><h2>{ta('backfillTitle')}</h2></div>{@render mtag('m3Tag')}</div>
-      <div class="kv"><span>{general.mqtt_backfill?.enabled ? ta('backfillOn') : ta('backfillOff')}</span></div>
-      <p class="adv-note">{ta('backfillNote')}</p>
-    </div>
+    {:else if queue === null}
+      <p class="sub">{ta('loading')}</p>
+    {:else}
+      {#if queue.enabled === false}
+        <div class="note"><Icon name="alert" size={18} /><span>{ta('queueDisabled')}</span></div>
+      {/if}
+      {#if !queueEntries.length}
+        <p class="sub" style="margin:10px 0 0">{ta('queueEmpty')}</p>
+      {:else}
+        <p class="adv-note">{ta('queueTotal', { n: queue.total ?? queueEntries.length })}</p>
+        {#each queueEntries as e}
+          <div class="queue-row">
+            <div class="grow">
+              <b>{chanName(e.provider)}{e.index ? ` #${e.index + 1}` : ''}</b>
+              {#if e.camera}· {e.camera}{/if}{#if e.label} · {e.label}{/if}
+              {#if e.title}<br /><small class="adv-dim">{e.title}</small>{/if}
+              <br /><small class="adv-dim">
+                {ta('queueAttempts', { n: e.attempts ?? 0 })}
+                {#if e.created_at}· {ta('queueCreated', { time: fmtTime(e.created_at) })}{/if}
+                {#if e.next_retry_at}· {ta('queueNext', { time: fmtTime(e.next_retry_at) })}{/if}
+                {#if e.expires_at}· {ta('queueExpires', { time: fmtTime(e.expires_at) })}{/if}
+                {#if e.last_error}<br />{ta('queueLastError', { err: e.last_error })}{/if}
+              </small>
+            </div>
+            <span class={['tag', e.status === 'failed' ? 'bad' : 'warn']}>{e.status ?? 'pending'}</span>
+            <button class="btn small" disabled={queueBusyId === e.id}
+              onclick={() => queueRetry(e.id)}>{ta('queueRetryNow')}</button>
+            <button class="btn small" disabled={queueBusyId === e.id}
+              onclick={() => queueCancel(e)}>{ta('queueCancel')}</button>
+          </div>
+        {/each}
+      {/if}
+    {/if}
+    <p class="adv-note">{ta('queueNote')}</p>
+  </div>
+  <div class="card">
+    <h2>{ta('backfillTitle')}</h2>
+    <div class="kv"><span>{general.mqtt_backfill?.enabled ? ta('backfillOn') : ta('backfillOff')}</span>
+      {#if queue?.backfill}
+        <span class="adv-dim">{queue.backfill.state ?? ''}</span>
+      {/if}</div>
+    <p class="adv-note">{ta('backfillNote')}</p>
   </div>
 
 {:else if page === 'records'}
@@ -1053,9 +1760,20 @@
       <button class="btn" disabled={!recRows?.length} onclick={exportPage}>
         <Icon name="download" size={15} />{ta('exportBtn')}</button>
     </div>
+    <div class="adv-filters" style="margin-top:12px;grid-template-columns:auto auto 1fr">
+      <label>{ta('exportFormat')}
+        <select bind:value={exportFormat}>
+          <option value="jsonl">jsonl</option>
+          <option value="json">json</option>
+          <option value="csv">csv</option>
+        </select></label>
+      <button class="btn" disabled={exportBusy} onclick={exportAll}>
+        <Icon name="download" size={15} />{ta('exportAllBtn')}</button>
+      <p class="adv-note" style="margin:0">{ta('exportNote')}</p>
+    </div>
     <p class="adv-note">{ta('feedbackNote')}</p>
     {#if recError}
-      <div class="note bad"><span class="grow" style="flex:1">{ta('loadFailed')}（{recError}）</span>
+      <div class="note bad"><span class="grow">{ta('loadFailed')}（{recError}）</span>
         <button class="btn small" onclick={() => loadRecords(recOffset)}>{ta('retry')}</button></div>
     {:else if recRows === null}
       <p class="sub">{ta('loading')}</p>
@@ -1080,47 +1798,143 @@
     {/if}
   </div>
 
+  <div class="card">
+    <div class="card-head"><div class="grow"><h2>{ta('noiseTitle')}</h2></div>
+      <label style="margin:0">{ta('noiseWindow')}
+        <select style="width:auto" bind:value={noiseDays} onchange={loadNoise}>
+          <option value={7}>{ta('noise7d')}</option>
+          <option value={14}>{ta('noise14d')}</option>
+          <option value={30}>{ta('noise30d')}</option>
+        </select></label></div>
+    {#if noiseError}
+      <div class="note bad"><span class="grow">{ta('loadFailed')}（{noiseError}）</span>
+        <button class="btn small" onclick={loadNoise}>{ta('retry')}</button></div>
+    {:else if noise === null}
+      <p class="sub">{ta('loading')}</p>
+    {:else}
+      {#if noise.enabled === false}
+        <div class="note"><Icon name="alert" size={18} /><span>{ta('noiseDisabled')}</span></div>
+      {/if}
+      <div class="adv-counts">
+        <div><b>{noise.marked ?? 0}</b><span>{ta('noiseMarked')}</span></div>
+        <div><b>{noise.false_alarm ?? 0}</b><span>{ta('noiseFalse')}</span></div>
+        <div><b>{noise.useful ?? 0}</b><span>{ta('noiseUseful')}</span></div>
+        <div><b>{pct(noise.coverage)}</b><span>{ta('noiseCoverage')}</span></div>
+        <div><b>{noise.alert_total ?? 0}</b><span>{ta('noiseAlertTotal')}</span></div>
+        <div><b>{noise.marked ? pct(noise.false_alarm / noise.marked) : ta('dash')}</b>
+          <span>{ta('noiseRate')}</span></div>
+      </div>
+      {#if !noise.marked}
+        <p class="sub" style="margin:12px 0 0">{ta('noiseEmpty')}</p>
+      {:else}
+        {#each [['noiseByCamLabel', noise.by_camera_label],
+                ['noiseByCamZone', noise.by_camera_zone],
+                ['noiseByHour', noise.by_hour]] as [titleKey, rows]}
+          {#if rows?.length}
+            <h3 class="adv-h3">{ta(titleKey as AdvKey)}</h3>
+            {#each rows as r}
+              <div class="noise-row">
+                <span>{String(r.key).replace('|', ' · ')}</span>
+                <div class={['noise-bar', r.insufficient_samples && 'unknown']} role="img"
+                  aria-label={`${ta('noiseRate')} ${pct(r.false_alarm_rate)}`}>
+                  <i style={`width:${r.false_alarm_rate === null || r.false_alarm_rate === undefined
+                    ? 100 : Math.round(r.false_alarm_rate * 100)}%`}></i>
+                </div>
+                <span><b>{pct(r.false_alarm_rate)}</b>
+                  <small class="adv-dim">({r.false_alarm}/{r.marked})</small>
+                  {#if r.insufficient_samples}
+                    <br /><small class="adv-dim">{ta('noiseInsufficient',
+                      { n: noise.min_samples ?? 5 })}</small>
+                  {/if}</span>
+              </div>
+            {/each}
+          {/if}
+        {/each}
+      {/if}
+      <p class="adv-note">{ta('noiseNote')}</p>
+    {/if}
+  </div>
+
 {:else if page === 'link'}
   <div class="card">
-    <div class="adv-chain" role="img" aria-label={ta('pLink')}>
-      <div class="adv-node">
-        <span class={['dot', healthy && 'ok', serverSet && !healthy && 'bad', !serverSet && 'warn']}></span>
-        <b>{ta('chainFrigate')}</b>
-        <small>{!serverSet ? ta('connUnset') : healthy ? ta('segOk') : ta('segBad')}</small>
-      </div>
-      <div class="adv-arrow"></div>
-      <div class="adv-node">
-        <span class="dot ok"></span><b>{ta('chainEngine')}</b>
-        <small>{status?.ledger?.healthy === false ? ta('segBad') : ta('segOk')}</small>
-      </div>
-      <div class="adv-arrow"></div>
-      <div class="adv-node">
-        <span class={['dot',
-          (status?.channels ?? []).some((c: any) => c.enabled && c.last_status === 'failed') && 'bad',
-          (status?.channels ?? []).some((c: any) => c.enabled) && 'ok']}></span>
-        <b>{ta('chainChannels')}</b>
-        <small>{!(status?.channels ?? []).some((c: any) => c.enabled) ? ta('chanNone')
-          : (status?.channels ?? []).some((c: any) => c.enabled && c.last_status === 'failed')
-            ? ta('segBad') : ta('segOk')}</small>
-      </div>
+    <h2>{ta('topoTitle')}</h2>
+    {#if topo.breakIdx >= 0}
+      <div class="note bad" role="alert"><Icon name="alert" size={18} />
+        <span class="grow">{ta('topoBreakAt', {
+          from: topo.breakIdx === 0 ? ta('topoCameras') : topo.nodes[topo.breakIdx - 1].title,
+          to: topo.nodes[topo.breakIdx].title,
+          reason: topo.nodes[topo.breakIdx].reason })}</span>
+        <button class="btn small" onclick={() => go(advPath(topo.nodes[topo.breakIdx].page))}>
+          {ta('topoFix')}</button></div>
+    {:else}
+      <div class="note ok"><Icon name="check" size={18} /><span>{ta('topoNoBreak')}</span></div>
+    {/if}
+    <div class="topo" aria-label={ta('topoTitle')}>
+      {#each topo.nodes as n, i}
+        {#if i > 0}
+          <div class={['topo-edge', n.state]} aria-hidden="true">
+            {#if i === topo.breakIdx}<span class="x">×</span>{/if}
+          </div>
+        {/if}
+        <button type="button" class={['topo-node', n.state]}
+          onclick={() => go(advPath(n.page))}>
+          <span class="t-head">
+            <span class={['dot', n.state === 'ok' && 'ok', n.state === 'warn' && 'warn',
+              n.state === 'bad' && 'bad']}></span>{n.title}</span>
+          <span class="t-state">{n.stateText}</span>
+          <small>{n.detail}</small>
+        </button>
+      {/each}
     </div>
-    <div class="adv-chain-sub">
-      <div class="adv-node branch">
-        <span class="dot"></span><b>{ta('chainHomekit')}</b>
-        <small>{caps?.homekit?.status ?? status?.homekit?.status ?? ta('segUnknown')} · {ta('m4Tag')}</small>
+    {#if topo.enabledChans.length}
+      <div class="topo-chan-nodes">
+        {#each topo.enabledChans as c}
+          <button type="button" class="topo-chan" onclick={() => go(advPath('channels'))}>
+            <span class={['dot', c.last_status === 'sent' && 'ok',
+              c.last_status === 'failed' && 'bad',
+              !c.last_status && 'warn']}></span>
+            {chanName(c.provider)}{c.index ? ` #${c.index + 1}` : ''}
+            <small class="adv-dim">{c.last_status === 'sent' ? ta('lastOk')
+              : c.last_status === 'failed' ? ta('lastFail') : ta('lastNone')}
+              {#if c.last_at}· {fmtTime(c.last_at)}{/if}
+              {#if !supportedOf(c.provider)}· {ta('chanUnsupported')}{/if}</small>
+          </button>
+        {/each}
       </div>
+    {/if}
+    <div class="topo-branch">
+      <button type="button" class="topo-node unknown" onclick={() => go(advPath('homekit'))}>
+        <span class="t-head"><span class="dot"></span>{ta('chainHomekit')}</span>
+        <span class="t-state">{ta('topoUnknown')}</span>
+        <small>{ta('topoHomekitDetail', {
+          status: caps?.homekit?.status ?? status?.homekit?.status ?? ta('segUnknown') })}
+          · {ta('m4Tag')}</small>
+      </button>
+      <button type="button"
+        class={['topo-node', queue ? (queueEntries.length ? 'warn' : 'ok') : 'unknown']}
+        onclick={() => go(advPath('reroute'))}>
+        <span class="t-head">
+          <span class={['dot', queue && !queueEntries.length && 'ok',
+            queue && queueEntries.length > 0 && 'warn']}></span>{ta('queueTitle')}</span>
+        <span class="t-state">{queue ? (queueEntries.length ? ta('topoWarn') : ta('topoOk'))
+          : ta('topoUnknown')}</span>
+        <small>{queue ? ta('topoRetryDetail', { n: queue.total ?? queueEntries.length })
+          : ta('topoRetryUnknown')}</small>
+      </button>
     </div>
+    <p class="adv-note">{ta('topoClickHint')}</p>
+    <h3 class="adv-h3">{ta('segListTitle')}</h3>
+    {#each topo.nodes as n}
+      <div class="kv"><span class="k">{n.title}</span>
+        <span><span class={['tag', n.state === 'ok' ? 'ok' : n.state === 'warn' ? 'warn'
+          : n.state === 'bad' ? 'bad' : 'grey']}>{n.stateText}</span>
+          <small class="adv-dim"> {n.detail}</small></span></div>
+    {/each}
     <div class="kv"><span class="k">{ta('connFrigate')}</span>
       <span>{typed.frigate?.server || ta('connUnset')}</span></div>
-    <div class="kv"><span class="k">{ta('connMqtt')}</span>
-      <span>{!mqttSet ? ta('connUnset')
-        : status?.connection?.mqtt?.state === 'connected' ? ta('connOk') : ta('connBad')}
-        {#if status?.connection?.mqtt?.disconnected_for_secs}
-          · {ta('discFor', { time: durationText(status.connection.mqtt.disconnected_for_secs) })}{/if}</span></div>
-    <div class="kv"><span class="k">{ta('subsLabel')}</span>
-      <span>{status?.connection?.mqtt?.subscriptions_confirmed ? ta('subsOk') : ta('subsBad')}</span></div>
     <div class="kv"><span class="k">{ta('camsTitle')}</span>
-      <span>{ta('camsCount', { n: cams?.cameras?.length ?? 0 })}</span></div>
+      <span>{ta('camsCount', { n: cams?.cameras?.length ?? 0 })}
+        {#if typed.cameras_exclude?.length}· {ta('camsExcluded', { n: typed.cameras_exclude.length })}{/if}</span></div>
   </div>
   <div class="grid2">
     <div class="card">
@@ -1141,14 +1955,25 @@
       <div class="kv"><span class="k">{ta('ledgerError')}</span>
         <span>{status?.ledger?.last_error ?? ta('ledgerOk')}</span></div>
       <div class="card-head" style="margin-top:20px">
-        <div class="grow"><h2>{ta('diagPackTitle')}</h2></div>{@render mtag('m3Tag')}</div>
+        <div class="grow"><h2>{ta('diagPackTitle')}</h2></div></div>
       <p class="adv-note">{ta('diagPackNote')}</p>
+      <div class="adv-savebar">
+        <button class="btn" onclick={async () => {
+          try {
+            const name = await download('/api/v1/diagnostics/bundle');
+            toast(ta('exportOk', { name }));
+          } catch (e) {
+            toast(is404(e) ? ta('notReadyNote', { code: errCode(e) })
+              : ta('actionFailed', { code: errCode(e) }), false);
+          }
+        }}><Icon name="download" size={15} />{ta('diagPackTitle')}</button>
+      </div>
     </div>
   </div>
 
 {:else if page === 'connection'}
   <div class="note info"><Icon name="alert" size={18} />
-    <span class="grow" style="flex:1">{ta('connEditNote')}</span>
+    <span class="grow">{ta('connEditNote')}</span>
     <button class="btn small" onclick={() => go('/simple/connect')}>{ta('goSimpleConnect')}</button></div>
   <div class="grid2">
     <div class="card">
@@ -1218,14 +2043,73 @@
 {:else if page === 'system'}
   <div class="grid2">
     <div class="card">
-      <div class="card-head"><div class="grow"><h2>{ta('backupTitle')}</h2></div>{@render mtag('m3Tag')}</div>
+      <div class="card-head"><div class="grow"><h2>{ta('backupTitle')}</h2></div>
+        <button class="btn small" disabled={backupBusy} onclick={backupCreate}>
+          {ta('backupCreate')}</button></div>
       <p class="adv-note">{ta('backupNote')}</p>
+      {#if backupError}
+        <div class="note"><Icon name="alert" size={18} />
+          <span>{ta('notReadyNote', { code: backupError })}</span></div>
+      {:else if backups === null}
+        <p class="sub">{ta('loading')}</p>
+      {:else if !(backups.backups?.length)}
+        <p class="sub" style="margin:10px 0 0">{ta('backupListEmpty')}</p>
+      {:else}
+        {#each backups.backups as b}
+          <div class="kv">
+            <span style="min-width:0"><b class="adv-break" style="text-align:left">{b.name}</b>
+              <br /><small class="adv-dim">
+                {#if b.created_at}{fmtTime(b.created_at)} · {/if}
+                {ta('backupSize', { size: fmtBytes(b.size_bytes) })}
+                · {b.includes_secrets ? ta('encTitle') : ta('backupNoSecrets')}</small></span>
+            <span style="display:inline-flex;gap:6px;flex-wrap:wrap">
+              <button class="btn small" onclick={() => backupDownload(b.name)}>
+                {ta('backupDownload')}</button>
+              <button class="btn small" disabled={backupBusy}
+                onclick={() => backupRestore(b.name)}>{ta('backupRestore')}</button>
+              <button class="btn small" onclick={() => backupDelete(b.name)}>
+                {ta('backupDelete')}</button>
+            </span>
+          </div>
+        {/each}
+        {#if backups.retention}
+          <p class="adv-note">{ta('backupRetention', { n: backups.retention })}</p>
+        {/if}
+      {/if}
+      <div class="adv-savebar" style="justify-content:flex-start">
+        <label class="btn file-label" style="margin:0">{ta('backupUpload')}
+          <input type="file" accept=".zip,application/zip" onchange={backupUpload} /></label>
+        <button class="btn" onclick={() => (encOpen = true)}>{ta('encTitle')}</button>
+      </div>
+      <p class="adv-note">{ta('backupUploadNote')}</p>
       <h2 style="margin-top:20px">{ta('passwordTitle')}</h2>
       <div class="kv"><span>{caps?.auth?.enabled ? ta('passwordOn') : ta('passwordOff')}</span>
         <button class="btn small" onclick={openSettings}>{ta('openSettings')}</button></div>
       <h2 style="margin-top:20px">{ta('updateTitle')}</h2>
-      <div class="kv"><span class="k">{ta('versionLabel')}</span><span>{caps?.version ?? status?.version ?? ta('dash')}</span></div>
+      <div class="kv"><span class="k">{ta('versionLabel')}</span>
+        <span>{update?.current ?? caps?.version ?? status?.version ?? ta('dash')}</span></div>
+      {#if update?.update_available}
+        <div class="note info"><Icon name="refresh" size={18} />
+          <span class="grow">{ta('updateAvailable',
+            { latest: update.latest, current: update.current ?? '' })}</span>
+          {#if update.release_url}
+            <a class="btn small" href={update.release_url} target="_blank" rel="noreferrer">
+              {ta('updateViewRelease')}</a>
+          {/if}</div>
+      {:else if update && !updateError}
+        <div class="kv"><span>{ta('updateUpToDate', { current: update.current ?? '' })}</span></div>
+      {:else if updateError}
+        <div class="note"><Icon name="alert" size={18} />
+          <span>{ta('updateFailed', { code: updateError })}</span></div>
+      {/if}
+      {#if update?.checked_at}
+        <p class="adv-note">{ta('updateCheckedAt', { time: fmtTime(update.checked_at) })}</p>
+      {/if}
       <p class="adv-note">{ta('updateNote')}</p>
+      <div class="adv-savebar">
+        <button class="btn" disabled={updateBusy} onclick={loadUpdate}>
+          {updateBusy ? ta('updateChecking') : ta('updateCheckBtn')}</button>
+      </div>
     </div>
     <div class="card">
       <h2>{ta('languageTitle')}</h2>
@@ -1317,6 +2201,140 @@
       </div>
       <div class="actions">
         <button class="btn primary" onclick={() => (recDetail = null)}>{ta('closeBtn')}</button>
+      </div>
+    </div>
+  </div>
+{/if}
+
+{#if sceneEdit}
+  <div class="modal-bg" role="dialog" aria-modal="true" aria-label={ta('sceneEdit')}>
+    <div class="modal wide">
+      <h2>{sceneEdit.isNew ? ta('sceneAdd') : ta('sceneEdit')}</h2>
+      <label>{ta('sceneName')}<input bind:value={sceneEdit.name} /></label>
+      <label>{ta('sceneSlug')}
+        <input bind:value={sceneEdit.slug} disabled={!sceneEdit.isNew}
+          placeholder="away" autocomplete="off" /></label>
+      <label>{ta('sceneProfile')}<input bind:value={sceneEdit.frigate_profile} /></label>
+      <div class="kv"><span>{ta('sceneHidden')}</span>
+        {@render sw(sceneEdit.homekit_hidden, ta('sceneHidden'),
+          (v) => (sceneEdit.homekit_hidden = v))}</div>
+      <h3 class="adv-h3">{ta('sceneMembers')}</h3>
+      {#each switchRows as r}
+        <div class="member-row">
+          <span class="grow"><b>{r.name}</b> <small class="adv-dim">{r.slug} ·
+            {kindLabel(r.kind, r.type)}</small></span>
+          <select value={sceneEdit.members[r.slug] ?? 'none'}
+            onchange={(e) => (sceneEdit.members[r.slug] =
+              (e.currentTarget as HTMLSelectElement).value)}>
+            <option value="none">{ta('sceneMemberNone')}</option>
+            <option value="on">{ta('switchOn')}</option>
+            <option value="off">{ta('switchOff')}</option>
+          </select>
+        </div>
+      {/each}
+      <p class="adv-note">{ta('scenesNote')}</p>
+      <div class="actions">
+        <button class="btn" onclick={() => (sceneEdit = null)}>{ta('cancelBtn')}</button>
+        <button class="btn primary" onclick={saveScene}>{ta('save')}</button>
+      </div>
+    </div>
+  </div>
+{/if}
+
+{#if schedEdit}
+  <div class="modal-bg" role="dialog" aria-modal="true" aria-label={ta('schedTitle')}>
+    <div class="modal wide">
+      <h2>{ta('schedTitle')} · {schedEdit.name}</h2>
+      <p class="adv-note">{ta('schedNote')}</p>
+      {#if schedEdit.error}
+        <div class="note"><Icon name="alert" size={18} />
+          <span>{ta('notReadyNote', { code: schedEdit.error })}</span></div>
+      {/if}
+      {#if schedEdit.entries === null}
+        <p class="sub">{ta('loading')}</p>
+      {:else if !schedEdit.entries.length}
+        <p class="sub">{ta('schedEmpty')}</p>
+      {:else}
+        {#each schedEdit.entries as e, i}
+          <div class="sched-row">
+            <div class="adv-two">
+              <label>{ta('schedTime')}
+                <input bind:value={e.time} placeholder="08:00" inputmode="numeric" /></label>
+              <label>{ta('schedTarget')}
+                <select value={e.enabled ? 'on' : 'off'}
+                  onchange={(ev) => (e.enabled =
+                    (ev.currentTarget as HTMLSelectElement).value === 'on')}>
+                  <option value="on">{ta('switchOn')}</option>
+                  <option value="off">{ta('switchOff')}</option>
+                </select></label>
+            </div>
+            <span style="font-size:13px;color:var(--sub);display:block;margin:12px 0 6px">{ta('schedDays')}</span>
+            <div class="day-chips">
+              {#each [1, 2, 3, 4, 5, 6, 7] as d}
+                <button type="button" class={[e.days.includes(d) && 'on']}
+                  aria-pressed={e.days.includes(d)}
+                  onclick={() => (e.days = e.days.includes(d)
+                    ? e.days.filter((x: number) => x !== d)
+                    : [...e.days, d].sort())}>{ta(`day${d}` as AdvKey)}</button>
+              {/each}
+            </div>
+            <div class="kv"><span>{ta('schedActive')}</span>
+              <span style="display:inline-flex;gap:8px;align-items:center">
+                <button class="btn small"
+                  onclick={() => (schedEdit.entries =
+                    schedEdit.entries.filter((_: any, j: number) => j !== i))}>
+                  {ta('deleteBtn')}</button>
+                {@render sw(e.active, ta('schedActive'), (v) => (e.active = v))}
+              </span></div>
+          </div>
+        {/each}
+      {/if}
+      <div class="actions" style="justify-content:space-between">
+        <button class="btn" onclick={() => (schedEdit.entries = [
+          ...(schedEdit.entries ?? []),
+          { days: [1, 2, 3, 4, 5], time: '08:00', enabled: true, active: true }])}>
+          {ta('schedAdd')}</button>
+        <span style="display:inline-flex;gap:10px">
+          <button class="btn" onclick={() => (schedEdit = null)}>{ta('cancelBtn')}</button>
+          <button class="btn primary" onclick={saveSchedule}>{ta('save')}</button>
+        </span>
+      </div>
+    </div>
+  </div>
+{/if}
+
+{#if encOpen}
+  <div class="modal-bg" role="dialog" aria-modal="true" aria-label={ta('encTitle')}>
+    <div class="modal">
+      <h2>{ta('encTitle')}</h2>
+      <div class="note"><Icon name="lock" size={18} /><span>{ta('encNote')}</span></div>
+      <label>{ta('encPassword')}
+        <input type="password" bind:value={encPass} autocomplete="new-password" /></label>
+      <label>{ta('encPassword2')}
+        <input type="password" bind:value={encPass2} autocomplete="new-password" /></label>
+      <div class="kv"><span>{ta('encIncludeAuth')}</span>
+        {@render sw(encAuth, ta('encIncludeAuth'), (v) => (encAuth = v))}</div>
+      <div class="actions">
+        <button class="btn" onclick={() => (encOpen = false)}>{ta('cancelBtn')}</button>
+        <button class="btn primary" disabled={backupBusy} onclick={encExport}>
+          {ta('encExport')}</button>
+      </div>
+    </div>
+  </div>
+{/if}
+
+{#if confirmBox}
+  <div class="modal-bg" role="dialog" aria-modal="true" aria-label={ts('confirmTitle')}>
+    <div class="modal">
+      <h2>{ts('confirmTitle')}</h2>
+      <p class="sub" style="margin:0">{confirmBox.text}</p>
+      <div class="actions">
+        <button class="btn" onclick={() => (confirmBox = null)}>{ta('cancelBtn')}</button>
+        <button class="btn primary" onclick={async () => {
+          const run = confirmBox?.run;
+          confirmBox = null;
+          if (run) await run();
+        }}>{ta('confirmBtn')}</button>
       </div>
     </div>
   </div>

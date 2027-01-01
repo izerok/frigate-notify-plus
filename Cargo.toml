@@ -14,7 +14,7 @@ members = [
 ]
 
 [workspace.package]
-version = "1.0.0-rs.2"
+version = "1.0.0-rc.1"
 edition = "2024"
 license = "MIT"
 rust-version = "1.85"
@@ -49,6 +49,13 @@ chrono-tz = "0.10"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 webpki-roots = "1"
 rust-embed = "8"
+# M3 backup/sealed-export (SPEC 6.4): zip for the Go-compatible backup
+# archive (deflate only, no aes/bzip2/zstd surface), Argon2id +
+# XChaCha20-Poly1305 for the passphrase-sealed homekit/auth export.
+zip = { version = "4.6", default-features = false, features = ["deflate"] }
+argon2 = { version = "0.5", default-features = false, features = ["alloc"] }
+chacha20poly1305 = "0.10"
+zeroize = "1"
 fnp-core = { path = "crates/fnp-core" }
 fnp-config = { path = "crates/fnp-config" }
 fnp-store = { path = "crates/fnp-store" }

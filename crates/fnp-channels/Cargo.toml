@@ -15,3 +15,8 @@ webpki-roots.workspace = true
 lettre.workspace = true
 tokio.workspace = true
 tracing.workspace = true
+# Action-token / Telegram callback signing (HMAC-SHA256, Go actions.go
+# wire format) and base64 attachments (Apprise/Signal).
+hmac.workspace = true
+sha2.workspace = true
+base64.workspace = true

@@ -1,80 +1,82 @@
-# Rust 预览版说明（v1.0.0-rs.2）
+# Rust 候选版说明（v1.0.0-rc.1）
 
-> 这是 Rust 重构的第二个预览版（M2 高级引擎）。它仍是 prerelease，
+> 这是 Rust 重构的 M3 候选版（rc.1）。它仍是 prerelease，
 > **不承诺存量原地升级**：现有 Go 版安装请继续用 `latest` 镜像，
-> 不要把本预览版直接套到正在用的数据目录上。`latest` 在正式版
+> 不要把本候选版直接套到正在用的数据目录上。`latest` 在正式版
 > 发布前始终指向 Go 版。试用请用单独的数据目录，试用前整目录备份。
 
 ## 这是什么
 
-- 简易模式五页 + 首装向导（同 rs.1），外加高级模式 5 组 11 页
-  （总览 / 规则与过滤 / 静默与场景 / 合并与分组 / 渠道 /
-  改道与补推 / 账本 / 链路诊断 / 连接 / HomeKit 与开关 /
-  系统设置）。总览、规则、静默、合并四页为真数据真编辑；
-  其余页为现有能力入口 + 诚实标注（无假控件，缺接口处明示
-  里程碑）。
-- 高级判定全量：静默四层（全局/渠道 quiet、全局/逐相机定时
-  mute、常驻 config mute）、visit 合并、跨相机 incident 分组、
-  cooldown（全局+逐相机）、每小时上限、威胁路由与优先级、
-  GenAI 描述/原地更新/等待、升级发送、备用改道、静默后汇总、
-  威胁重提醒与确认、区域/子标签/车牌过滤、分类/音频/语义
-  触发信号。判定链逐 gate 落账本，41 个 reason code 与 Go 版
-  一致。
-- 账本全量：13 种 kind、判定五态、筛选/搜索/分页、详情含判定
-  链与「为什么没推」、导出（jsonl/csv/json）、反馈标记
-  （有用/误报）与噪声报告接口、结构化问通知（明示未用 GenAI）。
-- 开关体系全量：global/instant/scheduled/camera/channel/custom
-  开关、场景、逐相机运动传感器、逐开关定时计划；MQTT 主题与
-  HA 发现主题按 Go 版逐字承接（HA 发现 payload 按标准 schema，
-  未与 Go 版抓包对拍，不声称逐字一致）。
-- 改参预演：高级「规则与过滤」页内嵌，用未保存草稿对历史
-  alert 账本重判，只读不发不写；账本未记录而候选规则需要的
-  维度（分数/子标签/车牌/快照/区域/威胁等级）逐条明示
-  unknown，不给假结论。
-- 模板 Go 兼容层：780 条渲染（260 样本 × 3 上下文）与 Go
-  `text/template` 字节级对拍，590 exact + 190 both-error，
-  输出分歧 0；失败按站点策略发兜底文本/原始值并记账本。
-  已知长尾：`%#v` 结构体类型名、slice 切在 UTF-8 中间、
-  错误文案不逐字（行/列/字段定位对齐），迁移扫描会明示。
-- 新增可选配置键 `alerts.mute.enabled` / `alerts.mute.cameras`
-  （常驻静默，Go 版无此 config 字段）：缺省关闭、旧配置行为
-  不变；回滚 Go 版时该键原样保留但不生效。它与动作按钮的
-  定时静默（`mute.json`）是两层，互不覆盖。
-- 控制台密码、迁移报告同 rs.1（旧配置只读导入，未知项与
-  未支持项逐条列出，不静默丢弃）。
+- 简易模式五页 + 首装向导，高级模式 5 组 11 页（总览 / 规则与
+  过滤 / 静默与场景 / 合并与分组 / 渠道 / 改道与补推 / 账本 /
+  链路诊断 / 连接 / HomeKit 与开关 / 系统设置），真数据真编辑，
+  无假控件；链路诊断为图形拓扑页，未知段显灰不假绿。
+- 高级判定全量：静默四层、visit 合并、跨相机 incident 分组、
+  cooldown、每小时上限、威胁路由与优先级、GenAI 描述/原地
+  更新/等待、升级发送、备用改道、静默后汇总、威胁重提醒与
+  确认、区域/子标签/车牌过滤、分类/音频/语义触发信号；判定链
+  逐 gate 落账本。账本含筛选/搜索/分页、详情判定链、导出、
+  反馈标记与噪声报告。开关体系、MQTT 主题与 HA 发现按 Go 版
+  承接。改参预演只读重判，未知维度明示 unknown。
+- 模板 Go 兼容层：780 条渲染与 Go `text/template` 字节级对拍，
+  输出分歧 0；已知长尾（`%#v` 类型名、UTF-8 切片、错误文案）
+  迁移扫描会明示。
+- M3 新增：补推队列（默认关，失败投递持久化重试；Pushover
+  紧急优先级与 SMTP 永不入队）、备用渠道改道、MQTT 断联回补
+  （默认关）、断联告警（Frigate/MQTT/相机三源，默认关，只受
+  全局开关门控）、外部心跳（monitor，URL 为密钥，不出现在
+  状态/日志/配置接口）、备份/恢复、口令加密导出（Argon2id +
+  XChaCha20-Poly1305）、诊断包、Frigate profile 双向、更新
+  横幅（只提示不自更新）、Telegram 内联按钮与 ntfy/Gotify
+  动作按钮、Bark/ntfy 确认同步。
 
-## 渠道范围
+## 渠道范围与行为变化（重要）
 
-- 本版可发送的 7 个渠道：Telegram、Bark、ntfy、Gotify、Discord、
-  SMTP 邮件、Webhook（含测试发送与快照附图）。
-- 后续版本（M3）提供的 5 个渠道：Pushover、Apprise、Mattermost、
-  Matrix、Signal。本版界面会明示「后续版本提供」且不可开关；
-  旧配置里已启用的这 5 个渠道配置会原样保留，不会被删，也不
-  会假装已发送。补推队列、改道编辑、断联回补、备份恢复、
-  诊断包、Telegram 动作按钮同在 M3。
-- Matrix 加密房间在后续版本也不支持（见迁移报告明示）。
+- 12 个渠道全部可发送：Telegram、Bark、ntfy、Gotify、Discord、
+  SMTP 邮件、Webhook、Pushover、Apprise API、Mattermost、
+  Matrix、Signal；简易模式亦可编辑全部 12 个。
+- **Matrix E2EE 例外**：加密房间明确不支持——发送显式失败
+  （`matrix_e2ee_unsupported`，不进补推队列），绝不向加密房间
+  发明文、绝不假装成功；加密状态无法确认时同样停止发送。
+  请用未加密房间或换渠道。Go 版 `matrix.db` 加密存储已放弃。
+- **SMTP 明文凭证强制 TLS（行为变化）**：除 `-noenc`/`noauth`
+  外的凭证机制现在强制 TLS；旧配置 `tls=false + plain + 凭证`
+  会显式失败，不再明文发凭证。需要明文的内网中继请显式改
+  `plain-noenc`/`login-noenc` 并知悉风险。
+- **SMTP authtype 支持集**：plain / plain-noenc / login /
+  login-noenc / noauth / xoauth2（实测支持，password 字段填
+  OAuth2 access token，token 获取/刷新由用户侧负责）/
+  autodiscover。cram-md5、scram-sha-1、scram-sha-256（含 -plus）
+  明确不支持，配置校验与迁移报告会点名警告，发送显式失败。
+- **动作按钮兼容**：Telegram 按钮为 fn2 签名回调；Go 时代 fn1
+  无签名按钮仍可点、账本可见（legacy 标记），但长期接受存在
+  重放窗口，属 Go parity 风险。ntfy/Gotify 按钮需配
+  `alerts.actions.callback_base_url` 为手机可达地址。
+- **`actions_secret` 不导出**：默认备份与加密导出都不含动作
+  签名密钥。本机恢复后旧按钮继续有效；跨机恢复后旧按钮失效，
+  需重新触发通知（设计如此，SPEC §6.4）。
+- 默认备份不含 HomeKit 配对/控制台密码哈希/动作密钥，但含
+  config 内渠道凭证，请按密钥文件保管；跨机迁移用加密导出
+  （口令 ≥8 位，无找回）。
 
 ## HomeKit
 
-- 本版不带 HomeKit 协议（M4 提供）。旧数据目录里的 `homekit/`
-  配对数据**零触碰**（不读、不写、不删），开关 aid 表原样保留；
-  开关/场景/传感器的 homekit_hidden 只落数据。后续版本提供
-  HomeKit 时，已配对关系按保留数据继续，不需要因为试用本版
-  而重配。
-- 试用前仍建议整目录备份一份。
+- 本版不带 HomeKit 协议（M4 提供，Null bridge）。`homekit/`
+  配对数据默认零触碰，仅显式加密导出/导入可搬运；开关 aid 表
+  原样保留。试用前仍建议整目录备份一份。
 
 ## 怎么试
 
 镜像（双架构 amd64 / arm64，任选其一）：
 
 ```sh
-docker pull ghcr.io/izerok/frigate-notify-plus:v1.0.0-rs.2
+docker pull ghcr.io/izerok/frigate-notify-plus:v1.0.0-rc.1
 # 或 Docker Hub 镜像：
-docker pull zerozzcc/frigate-notify-plus:v1.0.0-rs.2
+docker pull zerozzcc/frigate-notify-plus:v1.0.0-rc.1
 ```
 
 跟随分支头的滚动标签是 `rust-edge`（同上两个仓库），可能随时
-变化；要固定版本请用 `v1.0.0-rs.2`。不要用 `latest` 试 Rust
+变化；要固定版本请用 `v1.0.0-rc.1`。不要用 `latest` 试 Rust
 版——它仍是 Go 版。
 
 用仓库里的 `docker-compose.rust.yml` 示例起服务（数据目录须先
@@ -95,129 +97,129 @@ docker compose -f docker-compose.rust.yml up -d
 
 ## 回滚
 
-- 停掉预览版容器，换回 Go 镜像（`latest` 或你原来的版本标签）
-  并指向**原来的数据目录**即可；预览版试用请用单独的数据
-  目录，不要与正式在用的目录混用。
-- 若已在预览版里改过配置，旧配置的未知项与未支持渠道配置仍
-  保留在文件中，换回 Go 版可继续读取；`alerts.mute.*` 等
-  Rust 新增可选键会被 Go 版原样保留但不生效。回滚前仍建议备份。
+- 停掉候选版容器，换回 Go 镜像（`latest` 或你原来的版本标签）
+  并指向**原来的数据目录**即可；试用请用单独的数据目录，
+  不要与正式在用的目录混用。
+- 若已在候选版里改过配置，未知项与渠道配置仍保留在文件中，
+  换回 Go 版可继续读取；`alerts.mute.*` 等 Rust 新增可选键
+  会被 Go 版原样保留但不生效。回滚前仍建议备份。
 
 ## 已知边界 / 未验清单
 
-- 补推队列查看/重试、断联回补状态、备份恢复、诊断包、渠道
-  全字段编辑、定时静默/场景/escalation/信号规则编辑、连接
-  全字段编辑、噪声报告页面：接口或页面尚未提供，界面明示
-  里程碑（M3 或后续批次），不显示假数据。
-- 真 Frigate / 真 MQTT broker / 真渠道发送 / 真 GenAI 尚未
-  完成真机验证（当前证据为本地 mock 全链 + 影子对拍 34 例 +
-  模板差分 780 条）；HA 发现 payload 未与 Go 版抓包对拍。
-- 断线期间的变动可能错过（回补在 M3），界面文案按此明示。
-- 好用确认归真机试用反馈；不要把本版当作正式版部署到关键场景。
+- 真渠道真发（12/12 目前为 mock 验证）、真 Frigate/MQTT
+  broker、真 Telegram bot 回调、真 HomeKit（M4）、arm64/musl
+  真机冒烟均未完成真机验证；当前证据为本地 mock 全链、种子
+  真后端、影子对拍 34 例与模板差分 780 条。
+- 向导第 3 步仍仅常用 7 渠道；sentinel/monitor/断联明细无
+  独立 UI 消费（链路页呈现开关态）。
+- 好用确认归真机试用反馈（当前为零）；不要把本版当作正式版
+  部署到关键场景。
 
 ---
 
-# Rust prerelease notes (v1.0.0-rs.2)
+# Rust release candidate notes (v1.0.0-rc.1)
 
-> This is the second prerelease of the Rust rewrite (M2 advanced
-> engine). It is still a prerelease and does **not** promise
-> in-place upgrade of existing installs: current Go installs should
-> stay on the `latest` image and should not point this prerelease
-> at a live data directory. `latest` remains the Go release until
-> GA. Try it with a separate data directory, and back the whole
-> directory up first.
+> This is the M3 release candidate (rc.1) of the Rust rewrite. It
+> is still a prerelease and does **not** promise in-place upgrade
+> of existing installs: current Go installs should stay on the
+> `latest` image and should not point this candidate at a live
+> data directory. `latest` remains the Go release until GA. Try
+> it with a separate data directory, and back the whole directory
+> up first.
 
 ## What this is
 
-- The five simple-mode pages plus the first-run wizard (as in
-  rs.1), plus advanced mode: 5 groups, 11 pages (overview, rules
-  & filters, silence & scenes, merging & grouping, channels,
-  reroute & retry, ledger, link diagnostics, connection, HomeKit
-  & switches, system). Overview, rules, silence, and grouping are
-  wired to real data and real editing; the remaining pages are
-  honest skeletons over existing capability entries — no fake
-  controls, and missing APIs are labelled with their milestone.
-- The full judgement funnel: four silence layers (global /
-  per-profile quiet hours, global / per-camera timed mute,
-  standing config mute), visit merging, cross-camera incident
-  grouping, cooldown (global + per-camera), hourly caps, threat
-  routing and priorities, GenAI descriptions / in-place updates /
-  hold-for-GenAI, escalation, fallback rerouting, silence recap,
-  threat re-reminders with ack, zone / sublabel / license-plate
-  filters, and classification / audio / semantic-trigger signals.
-  Every gate lands in the ledger; the 41 reason codes match the
-  Go release.
-- The full ledger: 13 kinds, five decisions, filter / search /
-  pagination, detail views with the gate chain and
-  why-not-pushed, export (jsonl/csv/json), feedback marks
-  (useful / false alarm) with a noise-report API, and structured
-  ask-the-ledger queries (explicitly no GenAI).
-- The full switch system: global / instant / scheduled / camera /
-  channel / custom switches, scenes, per-camera motion sensors,
-  per-switch schedules. MQTT topics and HA discovery topics carry
-  over verbatim from the Go release (the HA discovery payload
-  follows the standard schema and has not been capture-compared
-  against Go, so byte-identical payloads are not claimed).
-- Change-preview replay, embedded in the advanced rules page:
-  re-judges historical alert rows under your unsaved draft,
-  read-only — nothing sent, nothing written. Dimensions the
-  ledger never recorded but the candidate rules need (score /
-  sublabel / plate / snapshot / zones / threat) are marked
-  unknown per row, never guessed.
-- The Go template compatibility layer: 780 renders (260 samples ×
-  3 contexts) byte-compared against Go `text/template` — 590
-  exact + 190 both-error, zero output divergence. Failures send
-  fallback text / the raw value per site policy and are recorded
-  in the ledger. Known long tail: `%#v` struct type names,
-  slicing through the middle of a UTF-8 sequence, and error
-  message wording (line/column/field locations do align);
-  migration scanning flags these.
-- New optional config keys `alerts.mute.enabled` /
-  `alerts.mute.cameras` (standing mute; the Go release has no
-  such config field): off by default, old configs behave
-  identically, and rolling back to Go keeps the keys verbatim but
-  inert. This is a separate layer from the timed mute behind
-  action buttons (`mute.json`); neither overrides the other.
-- Console password and the migration report work as in rs.1 (old
-  configs are imported read-only, with unknown and unsupported
-  items listed one by one instead of silently dropped).
+- Five simple-mode pages plus the first-run wizard, and advanced
+  mode: 5 groups, 11 pages (overview, rules & filters, silence &
+  scenes, merging & grouping, channels, reroute & retry, ledger,
+  link diagnostics, connection, HomeKit & switches, system) —
+  real data, real editing, no fake controls. Link diagnostics is
+  a graphical topology page; unknown segments render grey, never
+  fake-green.
+- The full judgement funnel (four silence layers, visit merging,
+  cross-camera incident grouping, cooldown, hourly caps, threat
+  routing, GenAI describe/update/hold, escalation, standby
+  reroute, silence recap, re-remind/ack, zone/sublabel/plate
+  filters, classification/audio/semantic signals) with every gate
+  in the ledger; ledger search/export/feedback/noise report; the
+  switch system with Go-compatible MQTT/HA discovery topics;
+  read-only change-preview replay with explicit unknowns.
+- The Go template compatibility layer: 780 renders byte-compared
+  against Go `text/template`, zero output divergence; known long
+  tail (`%#v` type names, UTF-8 slicing, error wording) is
+  flagged by the migration scan.
+- New in M3: redelivery queue (off by default; Pushover emergency
+  priority and SMTP never queue), standby reroute, MQTT backfill
+  (off by default), disconnect alerts (Frigate/MQTT/camera, off
+  by default, gated by the global switch only), external
+  heartbeat (monitor; the URL is a credential and never appears
+  in status/logs/config APIs), backup/restore, passphrase-sealed
+  export (Argon2id + XChaCha20-Poly1305), diagnostics bundle,
+  Frigate profile read/write, update banner (notify only, never
+  self-updates), Telegram inline buttons and ntfy/Gotify action
+  buttons, Bark/ntfy ack sync.
 
-## Channel scope
+## Channel scope and behaviour changes (important)
 
-- Sending works for 7 channels in this release: Telegram, Bark,
-  ntfy, Gotify, Discord, SMTP email, and Webhook (including test
-  sends and snapshot attachments).
-- Five channels arrive in M3: Pushover, Apprise, Mattermost,
-  Matrix, and Signal. This release labels them as coming later
-  and does not let you toggle them; if an old config already
-  enables them, that configuration is preserved as-is — not
-  deleted, and never reported as sent. The retry queue, reroute
-  editing, disconnect backfill, backup/restore, diagnostics
-  bundles, and Telegram action buttons are also M3.
-- Encrypted Matrix rooms will not be supported later either (the
-  migration report says so explicitly).
+- All 12 channels send: Telegram, Bark, ntfy, Gotify, Discord,
+  SMTP email, Webhook, Pushover, Apprise API, Mattermost, Matrix,
+  Signal; simple mode can edit all 12.
+- **Matrix E2EE exception**: encrypted rooms are explicitly
+  unsupported — sending fails with `matrix_e2ee_unsupported`
+  (never queued), plaintext is never sent into an encrypted room,
+  and success is never faked; an unconfirmable encryption state
+  also stops the send. Use an unencrypted room or another
+  channel. The Go `matrix.db` crypto store is abandoned.
+- **SMTP plaintext credentials now require TLS (behaviour
+  change)**: credential mechanisms other than `-noenc`/`noauth`
+  force TLS; an old `tls=false + plain + credentials` config now
+  fails explicitly instead of sending credentials in cleartext.
+  For a plaintext LAN relay, switch explicitly to
+  `plain-noenc`/`login-noenc` and accept the risk.
+- **SMTP authtype support set**: plain / plain-noenc / login /
+  login-noenc / noauth / xoauth2 (measured as supported; put the
+  OAuth2 access token in the password field — token acquisition
+  and refresh stay on your side) / autodiscover. cram-md5,
+  scram-sha-1 and scram-sha-256 (incl. -plus) are explicitly
+  unsupported: validation and the migration report name them and
+  sending fails explicitly.
+- **Action-button compatibility**: Telegram buttons are fn2
+  signed callbacks; Go-era fn1 unsigned buttons still work and
+  are ledger-visible (legacy marker), with a long-lived replay
+  window kept for Go parity. ntfy/Gotify buttons need
+  `alerts.actions.callback_base_url` set to a phone-reachable
+  address.
+- **`actions_secret` is never exported**: neither default backups
+  nor the sealed export carry the action signing secret. Buttons
+  keep working after a same-machine restore; after a cross-machine
+  restore old buttons stop working and need a fresh notification
+  (by design, SPEC §6.4).
+- Default backups exclude HomeKit pairing, the console password
+  hash and the action secret, but do contain channel credentials
+  from the config — store them like secret files. Use the sealed
+  export for cross-machine moves (passphrase ≥ 8 chars, no
+  recovery).
 
 ## HomeKit
 
-- This release ships no HomeKit protocol (that is M4). Existing
-  `homekit/` pairing data is left completely untouched (not read,
-  written, or deleted), the switch aid table is preserved, and
-  homekit_hidden on switches/scenes/sensors is stored as data
-  only. Trying this release does not force re-pairing when
-  HomeKit lands later.
-- Back up the whole data directory before trying it anyway.
+- No HomeKit protocol in this release (M4; Null bridge).
+  `homekit/` pairing data is untouched by default and only moves
+  via the explicit sealed export/import; the switch aid table is
+  preserved. Back up the whole data directory before trying it
+  anyway.
 
 ## Trying it
 
 Images (multi-arch amd64 / arm64, pick either registry):
 
 ```sh
-docker pull ghcr.io/izerok/frigate-notify-plus:v1.0.0-rs.2
+docker pull ghcr.io/izerok/frigate-notify-plus:v1.0.0-rc.1
 # or the Docker Hub mirror:
-docker pull zerozzcc/frigate-notify-plus:v1.0.0-rs.2
+docker pull zerozzcc/frigate-notify-plus:v1.0.0-rc.1
 ```
 
 The rolling branch-head tag is `rust-edge` on both registries and
-can change at any time; pin `v1.0.0-rs.2` for a fixed version. Do
+can change at any time; pin `v1.0.0-rc.1` for a fixed version. Do
 not use `latest` to try the Rust build — it is still the Go
 release.
 
@@ -242,31 +244,26 @@ side first; there is no polling fallback in this release.
 
 ## Rolling back
 
-- Stop the prerelease container and switch back to the Go image
+- Stop the candidate container and switch back to the Go image
   (`latest` or your previous version tag) pointed at your
-  **original** data directory. Try the prerelease with a separate
+  **original** data directory. Try the candidate with a separate
   data directory; do not mix it with the one in production use.
-- If you edited config in the prerelease, unknown keys and
-  unsupported-channel configuration remain in the file and the Go
-  release can keep reading it; Rust-only optional keys such as
-  `alerts.mute.*` are kept verbatim but inert under Go. Back up
-  before rolling back anyway.
+- If you edited config in the candidate, unknown keys and channel
+  configuration remain in the file and the Go release can keep
+  reading it; Rust-only optional keys such as `alerts.mute.*` are
+  kept verbatim but inert under Go. Back up before rolling back
+  anyway.
 
 ## Known limits / unverified list
 
-- Retry-queue viewing/retry, disconnect-backfill status,
-  backup/restore, diagnostics bundles, full channel-field
-  editing, scheduled-mute / scene / escalation / signal-rule
-  editing, full connection-field editing, and the noise-report
-  page: API or UI not delivered yet, labelled in the UI with
-  their milestone (M3 or a later batch), never shown as fake
-  data.
-- Real Frigate / real MQTT broker / real channel sends / real
-  GenAI are not yet device-verified (current evidence: local mock
-  end-to-end chain, 34 shadow cases, 780 template differential
-  renders); the HA discovery payload has not been
-  capture-compared against Go.
-- Changes during a disconnect can be missed (backfill is M3);
-  the UI copy says so.
-- Good-to-use confirmation belongs to real-device trial feedback;
-  do not deploy this as a production release for critical use.
+- Real channel sends (12/12 is mock-verified so far), a real
+  Frigate/MQTT broker, a real Telegram bot, real HomeKit (M4)
+  and arm64/musl device smoke are not yet device-verified;
+  current evidence is the local mock chain, a seeded real
+  backend, 34 shadow cases and 780 template differential renders.
+- Wizard step 3 still lists only the common 7 channels;
+  sentinel/monitor/disconnect detail has no dedicated UI consumer
+  yet (the link page shows switch state).
+- Good-to-use confirmation belongs to real-device trial feedback
+  (currently zero); do not deploy this as a production release
+  for critical use.

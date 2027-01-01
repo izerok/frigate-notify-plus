@@ -37,6 +37,12 @@ alerts:
   - enabled: true
     server: smtp.example.com
     port: 587
+    authtype: scram-sha-256
+    from: a@example.com
+    recipient: b@example.com
+  - enabled: true
+    server: smtp.example.com
+    port: 587
     authtype: xoauth2
     from: a@example.com
     recipient: b@example.com

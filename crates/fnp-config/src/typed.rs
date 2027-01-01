@@ -28,6 +28,10 @@ pub struct TypedConfig {
     pub profiles: Vec<Profile>,
     pub monitor_enabled: bool,
     pub monitor_interval: i64,
+    /// Heartbeat ping URL is a secret: never serialized.
+    #[serde(skip)]
+    pub monitor_url: String,
+    pub monitor_ignoressl: bool,
     pub advanced: Advanced,
 }
 
@@ -110,6 +114,9 @@ pub struct General {
     pub genai_schedules_enabled: usize,
     pub ask_genai_enabled: Option<bool>,
     pub metrics_enabled: Option<bool>,
+    /// Update banner check (Go `alerts.general.update_check_enabled`,
+    /// default true; never self-updates).
+    pub update_check_enabled: Option<bool>,
     pub audio_only: String,
     pub notify_detections: bool,
     pub max_snap_retry: i64,
@@ -118,8 +125,29 @@ pub struct General {
     pub snap_crop: bool,
     pub snap_hires: bool,
     pub delivery_retry_enabled: bool,
+    /// Explicit caps when set (None = Go defaults 6h / 100);
+    /// validate enforces the Go ranges on explicit values.
+    pub delivery_retry_max_age_hours: Option<i64>,
+    pub delivery_retry_max_entries: Option<i64>,
+    pub mqtt_backfill_enabled: bool,
+    pub disconnect_alerts: DisconnectAlerts,
+    /// `alerts.actions.callback_base_url`: phone-reachable console
+    /// address for ntfy/Gotify action buttons (empty = no buttons).
+    pub actions_callback_base_url: String,
     pub proxy_url: String,
     pub proxy_no_proxy: Vec<String>,
+}
+
+/// `alerts.general.disconnect_alerts` (M3-B; default off).
+#[derive(Debug, Clone, Serialize)]
+pub struct DisconnectAlerts {
+    pub enabled: bool,
+    pub threshold_minutes: i64,
+    pub reminder_minutes: i64,
+    pub frigate: bool,
+    pub mqtt: bool,
+    pub cameras: bool,
+    pub targets: Vec<Target>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -159,7 +187,10 @@ pub struct Profile {
     pub provider: String,
     pub index: usize,
     pub enabled: bool,
+    /// Historical M1 set membership (kept for existing consumers).
     pub m1_supported: bool,
+    /// Can send in this build (M3: 12/12).
+    pub supported: bool,
     pub title: String,
     pub send_after_genai: bool,
     pub has_filters: bool,
@@ -280,7 +311,8 @@ pub fn is_secret_leaf(leaf: &str) -> bool {
 
 /// Path-aware secret check: some innocuous leaf names are credentials
 /// only in context (webhook `server` is the secret URL itself; bark
-/// click `url` templates routinely embed tokens).
+/// click `url` templates routinely embed tokens; the monitor
+/// heartbeat `url` carries its ping key in the path).
 pub fn is_secret_path(path: &str, leaf: &str) -> bool {
     if is_secret_leaf(leaf) {
         return true;
@@ -288,7 +320,7 @@ pub fn is_secret_path(path: &str, leaf: &str) -> bool {
     let pattern = crate::pattern_of(path);
     matches!(
         pattern.as_str(),
-        "alerts.webhook[].server" | "alerts.bark[].url" | "frigate.headers"
+        "alerts.webhook[].server" | "alerts.bark[].url" | "frigate.headers" | "monitor.url"
     )
 }
 
@@ -435,6 +467,7 @@ pub fn typed_from_effective(v: &Value) -> TypedConfig {
             genai_schedules_enabled,
             ask_genai_enabled: opt_b(v, &["alerts", "general", "ask_genai_enabled"]),
             metrics_enabled: opt_b(v, &["alerts", "general", "metrics_enabled"]),
+            update_check_enabled: opt_b(v, &["alerts", "general", "update_check_enabled"]),
             audio_only: {
                 let a = s(v, &["alerts", "general", "audio_only"]);
                 if a.is_empty() { "allow".into() } else { a }
@@ -450,6 +483,56 @@ pub fn typed_from_effective(v: &Value) -> TypedConfig {
                 &["alerts", "general", "delivery_retry", "enabled"],
                 false,
             ),
+            delivery_retry_max_age_hours: opt_i(
+                v,
+                &["alerts", "general", "delivery_retry", "max_age_hours"],
+            ),
+            delivery_retry_max_entries: opt_i(
+                v,
+                &["alerts", "general", "delivery_retry", "max_entries"],
+            ),
+            mqtt_backfill_enabled: b(v, &["alerts", "general", "mqtt_backfill", "enabled"], false),
+            disconnect_alerts: DisconnectAlerts {
+                enabled: b(
+                    v,
+                    &["alerts", "general", "disconnect_alerts", "enabled"],
+                    false,
+                ),
+                threshold_minutes: i(
+                    v,
+                    &[
+                        "alerts",
+                        "general",
+                        "disconnect_alerts",
+                        "threshold_minutes",
+                    ],
+                    5,
+                ),
+                reminder_minutes: i(
+                    v,
+                    &["alerts", "general", "disconnect_alerts", "reminder_minutes"],
+                    0,
+                ),
+                frigate: b(
+                    v,
+                    &["alerts", "general", "disconnect_alerts", "frigate"],
+                    true,
+                ),
+                mqtt: b(v, &["alerts", "general", "disconnect_alerts", "mqtt"], true),
+                cameras: b(
+                    v,
+                    &["alerts", "general", "disconnect_alerts", "cameras"],
+                    true,
+                ),
+                targets: targets(get(
+                    v,
+                    &["alerts", "general", "disconnect_alerts", "targets"],
+                )),
+            },
+            actions_callback_base_url: s(v, &["alerts", "actions", "callback_base_url"])
+                .trim()
+                .trim_end_matches('/')
+                .to_string(),
             proxy_url: s(v, &["alerts", "general", "proxy", "url"]),
             proxy_no_proxy: str_list(get(v, &["alerts", "general", "proxy", "no_proxy"])),
         },
@@ -482,6 +565,8 @@ pub fn typed_from_effective(v: &Value) -> TypedConfig {
         profiles,
         monitor_enabled: b(v, &["monitor", "enabled"], false),
         monitor_interval: i(v, &["monitor", "interval"], 60),
+        monitor_url: s(v, &["monitor", "url"]),
+        monitor_ignoressl: b(v, &["monitor", "ignoressl"], false),
     }
 }
 
@@ -574,6 +659,7 @@ fn profile_from(provider: &str, index: usize, p: &Value) -> Profile {
         index,
         enabled: p.get("enabled").and_then(|x| x.as_bool()).unwrap_or(false),
         m1_supported: fnp_core::is_m1_supported(provider),
+        supported: fnp_core::is_supported(provider),
         title: p
             .get("title")
             .and_then(|x| x.as_str())

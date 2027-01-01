@@ -1,4 +1,4 @@
-# Rust prerelease (v1.0.0-rs.2) example — new installs / trial only.
+# Rust prerelease (v1.0.0-rc.1) example — new installs / trial only.
 # This does NOT promise in-place upgrade of an existing Go install;
 # read docs/rust-prerelease.md first. `latest` remains the Go image.
 #
@@ -7,8 +7,8 @@
 #   mkdir -p ./data && sudo chown 65534:65534 ./data
 services:
   frigate-notify-plus:
-    image: ghcr.io/izerok/frigate-notify-plus:v1.0.0-rs.2
-    # Docker Hub mirror: zerozzcc/frigate-notify-plus:v1.0.0-rs.2
+    image: ghcr.io/izerok/frigate-notify-plus:v1.0.0-rc.1
+    # Docker Hub mirror: zerozzcc/frigate-notify-plus:v1.0.0-rc.1
     container_name: frigate-notify-plus-rust
     network_mode: host
     environment:

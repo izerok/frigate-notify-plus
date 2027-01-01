@@ -5,7 +5,9 @@
 //! across M2/M3 (SPEC §3.1); nothing here fakes a result.
 
 pub mod assets;
+pub mod diag;
 pub mod services;
+pub mod system;
 pub use services::{NoopServices, ServiceError, Services};
 
 use axum::{
@@ -48,6 +50,12 @@ pub struct AppState {
     pub default_mode: &'static str,
     pub homekit: Arc<fnp_homekit::NullHomeKit>,
     pub services: Arc<dyn Services>,
+    /// True data directory when the runtime passes it through;
+    /// backup/diagnostics path derivation falls back to
+    /// $FN_DATA_DIR, then the config directory.
+    pub data_dir: Option<std::path::PathBuf>,
+    /// Update-check cache (6h TTL, Go parity).
+    pub update_cache: Arc<tokio::sync::Mutex<fnp_frigate::update::UpdateCheckState>>,
 }
 
 impl AppState {
@@ -64,11 +72,20 @@ impl AppState {
             default_mode,
             homekit: Arc::new(fnp_homekit::NullHomeKit),
             services: Arc::new(NoopServices),
+            data_dir: None,
+            update_cache: Arc::new(tokio::sync::Mutex::new(
+                fnp_frigate::update::UpdateCheckState::default(),
+            )),
         }
     }
 
     pub fn with_services(mut self, services: Arc<dyn Services>) -> Self {
         self.services = services;
+        self
+    }
+
+    pub fn with_data_dir(mut self, data_dir: std::path::PathBuf) -> Self {
+        self.data_dir = Some(data_dir);
         self
     }
 }
@@ -125,6 +142,11 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/api/v1/config/replay-preview", post(post_replay))
         .route("/api/v1/actions/ack", post(post_ack))
+        .route(
+            "/api/v1/actions/callback",
+            post(action_callback).options(action_callback_preflight),
+        )
+        .route("/api/v1/actions/status", get(actions_status))
         .route("/api/v1/controls/scheduled", post(set_scheduled))
         .route("/api/v1/controls/channel", post(set_channel))
         .route("/api/v1/controls/switches", post(create_switch))
@@ -164,6 +186,90 @@ pub fn router(state: AppState) -> Router {
             post(switch_homekit_hidden),
         )
         .route("/api/v1/controls/{slug}", delete(delete_switch))
+        // M3-C system surface: backup/restore, sealed export,
+        // diagnostics, Frigate profile, update banner. Paths
+        // mirror Go; uploads are raw bodies with a 64MiB cap.
+        .route(
+            "/api/v1/backups",
+            get(system::list_backups).post(system::create_backup),
+        )
+        .route("/api/v1/backups/download", get(system::download_backup))
+        .route(
+            "/api/v1/backups/import",
+            post(system::import_backup).layer(axum::extract::DefaultBodyLimit::max(64 << 20)),
+        )
+        .route(
+            "/api/v1/backups/rehearse",
+            post(system::rehearse_upload).layer(axum::extract::DefaultBodyLimit::max(64 << 20)),
+        )
+        .route("/api/v1/backups/sealed/info", get(system::sealed_info))
+        .route("/api/v1/backups/sealed/export", post(system::sealed_export))
+        .route(
+            "/api/v1/backups/sealed/import",
+            post(system::sealed_import).layer(axum::extract::DefaultBodyLimit::max(64 << 20)),
+        )
+        .route(
+            "/api/v1/backups/{name}/restore",
+            post(system::restore_backup),
+        )
+        .route(
+            "/api/v1/backups/{name}/rehearse",
+            post(system::rehearse_backup),
+        )
+        .route("/api/v1/backups/{name}", delete(system::delete_backup))
+        .route("/api/v1/diagnostics", get(system::diagnostics))
+        .route(
+            "/api/v1/diagnostics/download",
+            get(system::diagnostics_download),
+        )
+        .route("/api/v1/frigate/profiles", get(system::frigate_profiles))
+        .route("/api/v1/frigate/profile", post(system::frigate_profile_set))
+        .route("/api/v1/version/check", get(system::version_check))
+        // M3 integration surface. Canonical Go-shaped paths
+        // (delivery_queue, backups/*, version/check) plus the
+        // E-lane UI contract aliases (delivery/retry-queue,
+        // backup/*, update-check, diagnostics/bundle) — both
+        // mounted, same handlers/state, shapes adapted at the
+        // alias boundary.
+        .route(
+            "/api/v1/channels",
+            get(channels_meta).post(create_channel_profile),
+        )
+        .route("/api/v1/delivery_queue", get(delivery_queue))
+        .route("/api/v1/delivery_queue/retry", post(delivery_queue_retry))
+        .route("/api/v1/delivery_queue/cancel", post(delivery_queue_cancel))
+        .route("/api/v1/delivery/retry-queue", get(retry_queue))
+        .route(
+            "/api/v1/delivery/retry-queue/{id}/retry",
+            post(retry_queue_retry),
+        )
+        .route(
+            "/api/v1/delivery/retry-queue/{id}",
+            delete(retry_queue_cancel),
+        )
+        .route("/api/v1/monitor/test", post(monitor_test))
+        .route(
+            "/api/v1/backup",
+            get(system::list_backups).post(system::create_backup),
+        )
+        .route(
+            "/api/v1/backup/restore",
+            post(system::restore_backup_alias)
+                .layer(axum::extract::DefaultBodyLimit::max(64 << 20)),
+        )
+        .route(
+            "/api/v1/backup/export-encrypted",
+            post(system::sealed_export),
+        )
+        .route(
+            "/api/v1/backup/{name}",
+            get(system::download_backup_named).delete(system::delete_backup),
+        )
+        .route("/api/v1/update-check", get(system::version_check))
+        .route(
+            "/api/v1/diagnostics/bundle",
+            get(system::diagnostics_download),
+        )
         .fallback(get(assets::fallback))
         .layer(middleware::from_fn_with_state(state.clone(), auth_gate))
         .with_state(state)
@@ -178,6 +284,9 @@ fn open_path(path: &str) -> bool {
             | "/api/v1/readyz"
             | "/api/v1/auth/status"
             | "/api/v1/auth/login"
+            // Signed action-button callback: the per-button HMAC
+            // token is the credential (Go parity).
+            | "/api/v1/actions/callback"
     )
 }
 
@@ -208,13 +317,18 @@ async fn auth_gate(State(state): State<AppState>, req: Request, next: Next) -> R
     // ride the cookie. A state-changing request carrying an Origin
     // (or Sec-Fetch-Site: cross-site) that does not match our Host
     // is rejected; non-browser clients send no Origin and pass.
-    if matches!(
-        *req.method(),
-        axum::http::Method::POST
-            | axum::http::Method::PATCH
-            | axum::http::Method::PUT
-            | axum::http::Method::DELETE
-    ) {
+    // The signed action callback is cross-origin by design (ntfy /
+    // Gotify web UIs POST it); its HMAC token is the credential.
+    let is_action_callback = req.uri().path() == "/api/v1/actions/callback";
+    if !is_action_callback
+        && matches!(
+            *req.method(),
+            axum::http::Method::POST
+                | axum::http::Method::PATCH
+                | axum::http::Method::PUT
+                | axum::http::Method::DELETE
+        )
+    {
         let headers = req.headers();
         let cross_site = headers
             .get("sec-fetch-site")
@@ -246,7 +360,18 @@ async fn auth_gate(State(state): State<AppState>, req: Request, next: Next) -> R
         }
     }
     let path = req.uri().path().to_string();
-    if path.starts_with("/api/") && !open_path(&path) {
+    // Go gatedPath parity: the API plus /metrics and the generated
+    // docs/schema surfaces. When a console password is set none of
+    // these are reachable without a session (the schema names
+    // every endpoint and field); the SPA shell itself stays open
+    // so it can render the login screen.
+    let gated = path.starts_with("/api/")
+        || path == "/metrics"
+        || path == "/docs"
+        || path == "/openapi.json"
+        || path == "/openapi.yaml"
+        || path.starts_with("/schemas/");
+    if gated && !open_path(&path) {
         let token = token_from(req.headers());
         let ok = lock(&state.auth).authenticated(&token);
         if !ok {
@@ -335,12 +460,21 @@ async fn capabilities(State(state): State<AppState>, headers: HeaderMap) -> impl
             "replay_preview": true,
             "switch_system": true,
             "ha_discovery": true,
+            "backup_restore": true,
+            "sealed_export": true,
+            "diagnostics_bundle": true,
+            "frigate_profile": true,
+            "update_check": true,
+            "delivery_queue": true,
+            "monitor_test": true,
+            "channels_meta": true,
+            "telegram_buttons": true,
             "homekit_protocol": false,
         },
         "known_limitations": [
             "homekit_protocol_not_delivered",
-
-            "five_channels_unsupported_m1",
+            "matrix_e2ee_unsupported",
+            "smtp_authtype_longtail_unsupported",
             "smtp_proxy_not_supported",
         ],
     }))
@@ -424,6 +558,7 @@ fn apply_patch(
                     outcome.changed_paths.clone(),
                 );
                 state.services.config_changed();
+                system::auto_backup(state, "config");
             }
             response
         }
@@ -444,9 +579,247 @@ fn apply_patch(
     }
 }
 
+// ----------------------------------------------------------------
+// M3 integration handlers: channels meta, delivery queue, monitor
+// ----------------------------------------------------------------
+
+/// `GET /api/v1/channels` — catalogue + configured profiles per
+/// provider (E-lane contract; `supported` is the M3 12/12 truth).
+async fn channels_meta(State(state): State<AppState>) -> Response {
+    let typed = lock(&state.config).typed();
+    let channels: Vec<JsonValue> = fnp_channels::catalogue()
+        .iter()
+        .map(|info| {
+            json!({
+                "provider": info.provider,
+                "supported": info.supported,
+                "m1_supported": info.m1_supported,
+                "profiles": typed
+                    .profiles
+                    .iter()
+                    .filter(|p| p.provider == info.provider)
+                    .map(|p| json!({
+                        "index": p.index,
+                        "enabled": p.enabled,
+                        "supported": p.supported,
+                    }))
+                    .collect::<Vec<_>>(),
+            })
+        })
+        .collect();
+    Json(json!({ "channels": channels })).into_response()
+}
+
+/// `POST /api/v1/channels {provider}` — append a disabled profile
+/// through the advanced patch machinery (version token, ledger,
+/// auto-backup all apply). The profile starts disabled: creating
+/// must never start sending to an unconfigured target.
+async fn create_channel_profile(
+    State(state): State<AppState>,
+    body: Option<Json<JsonValue>>,
+) -> Response {
+    let body = body.map(|Json(v)| v).unwrap_or_else(|| json!({}));
+    let provider = body
+        .get("provider")
+        .and_then(|v| v.as_str())
+        .unwrap_or_default()
+        .to_string();
+    if !fnp_core::is_provider(&provider) {
+        return error_response(
+            StatusCode::BAD_REQUEST,
+            "unknown_provider",
+            &format!("unknown channel provider {provider:?}"),
+        );
+    }
+    let (version, index) = {
+        let config = lock(&state.config);
+        let index = config
+            .typed()
+            .profiles
+            .iter()
+            .filter(|p| p.provider == provider)
+            .count();
+        (config.version_token(), index)
+    };
+    let mut req = fnp_config::PatchRequest {
+        version: Some(version),
+        ..Default::default()
+    };
+    req.changes.insert(
+        format!("alerts.{provider}[{index}]"),
+        json!({ "enabled": false }),
+    );
+    let outcome = {
+        let mut config = lock(&state.config);
+        config.apply_advanced_patch(&req)
+    };
+    match outcome {
+        Ok(outcome) => {
+            if !outcome.changed_paths.is_empty() {
+                state.services.record_system(
+                    "api",
+                    &format!("channel profile created: {provider}#{index}"),
+                    outcome.changed_paths.clone(),
+                );
+                state.services.config_changed();
+                system::auto_backup(&state, "config");
+            }
+            Json(json!({
+                "status": "ok",
+                "provider": provider,
+                "index": index,
+                "enabled": false,
+                "supported": fnp_core::is_supported(&provider),
+                "version": outcome.new_version,
+            }))
+            .into_response()
+        }
+        Err(e) => {
+            let status = StatusCode::from_u16(e.status).unwrap_or(StatusCode::BAD_REQUEST);
+            error_response(status, &e.code, &e.message)
+        }
+    }
+}
+
+fn service_result(result: Result<JsonValue, ServiceError>) -> Response {
+    match result {
+        Ok(value) => Json(value).into_response(),
+        Err(e) => service_error_response(e),
+    }
+}
+
+/// Adapt the engine queue snapshot (`{delivery_queue,
+/// mqtt_backfill}`) to the E-lane retry-queue shape
+/// (`{enabled,total,entries,backfill}`), keeping the full
+/// backfill object alongside its one-line `state`.
+fn retry_queue_shape(snapshot: JsonValue) -> JsonValue {
+    let queue = snapshot
+        .get("delivery_queue")
+        .cloned()
+        .unwrap_or_else(|| json!({}));
+    let backfill = snapshot
+        .get("mqtt_backfill")
+        .cloned()
+        .unwrap_or_else(|| json!({}));
+    let backfill_state = if backfill.get("enabled").and_then(|v| v.as_bool()) != Some(true) {
+        "disabled".to_string()
+    } else if backfill.get("effective").and_then(|v| v.as_bool()) == Some(true) {
+        "effective".to_string()
+    } else {
+        backfill
+            .get("effective_reason")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+            .unwrap_or("ineffective")
+            .to_string()
+    };
+    let mut backfill_out = backfill.clone();
+    if let Some(obj) = backfill_out.as_object_mut() {
+        obj.insert("state".into(), json!(backfill_state));
+    }
+    json!({
+        "enabled": queue.get("enabled").cloned().unwrap_or(json!(false)),
+        "total": queue.get("total").cloned().unwrap_or(json!(0)),
+        "pending": queue.get("pending").cloned().unwrap_or(json!(0)),
+        "oldest_at": queue.get("oldest_at").cloned().unwrap_or(JsonValue::Null),
+        "dropped_on_load": queue.get("dropped_on_load").cloned().unwrap_or(json!(0)),
+        "last_error": queue.get("last_error").cloned().unwrap_or(JsonValue::Null),
+        "entries": queue.get("entries").cloned().unwrap_or_else(|| json!([])),
+        "backfill": backfill_out,
+        "mqtt_backfill": backfill,
+    })
+}
+
+async fn delivery_queue(State(state): State<AppState>) -> Response {
+    service_result(state.services.delivery_queue().await)
+}
+
+async fn retry_queue(State(state): State<AppState>) -> Response {
+    match state.services.delivery_queue().await {
+        Ok(snapshot) => Json(retry_queue_shape(snapshot)).into_response(),
+        Err(e) => service_error_response(e),
+    }
+}
+
+fn queue_id_from_body(body: &Option<Json<JsonValue>>) -> String {
+    body.as_ref()
+        .and_then(|Json(v)| v.get("id"))
+        .and_then(|v| v.as_str())
+        .unwrap_or_default()
+        .to_string()
+}
+
+async fn delivery_queue_retry(
+    State(state): State<AppState>,
+    body: Option<Json<JsonValue>>,
+) -> Response {
+    let id = queue_id_from_body(&body);
+    if id.is_empty() {
+        return error_response(StatusCode::BAD_REQUEST, "bad_request", "retry needs {id}");
+    }
+    service_result(state.services.delivery_queue_retry(id).await)
+}
+
+async fn delivery_queue_cancel(
+    State(state): State<AppState>,
+    body: Option<Json<JsonValue>>,
+) -> Response {
+    let id = queue_id_from_body(&body);
+    if id.is_empty() {
+        return error_response(StatusCode::BAD_REQUEST, "bad_request", "cancel needs {id}");
+    }
+    service_result(state.services.delivery_queue_cancel(id).await)
+}
+
+async fn retry_queue_retry(State(state): State<AppState>, Path(id): Path<String>) -> Response {
+    match state.services.delivery_queue_retry(id).await {
+        Ok(snapshot) => Json(retry_queue_shape(snapshot)).into_response(),
+        Err(e) => service_error_response(e),
+    }
+}
+
+async fn retry_queue_cancel(State(state): State<AppState>, Path(id): Path<String>) -> Response {
+    match state.services.delivery_queue_cancel(id).await {
+        Ok(snapshot) => Json(retry_queue_shape(snapshot)).into_response(),
+        Err(e) => service_error_response(e),
+    }
+}
+
+/// `POST /api/v1/monitor/test` — pings the saved heartbeat URL;
+/// any URL in the request body is ignored by design (SSRF guard).
+async fn monitor_test(State(state): State<AppState>) -> Response {
+    service_result(state.services.monitor_test().await)
+}
+
 async fn migration_report(State(state): State<AppState>) -> impl IntoResponse {
-    let config = lock(&state.config);
-    Json(serde_json::to_value(config.migration_report()).unwrap_or(JsonValue::Null))
+    let mut report = {
+        let config = lock(&state.config);
+        serde_json::to_value(config.migration_report()).unwrap_or(JsonValue::Null)
+    };
+    // Queue entries dropped at load (Go-format import / corrupt
+    // rows) are a migration fact (SPEC §6.2/6.3): surface the count
+    // here, not only in queue status/startup logs. Null = engine
+    // snapshot unavailable (unknown, never a faked zero).
+    let dropped = state.services.delivery_queue().await.ok().and_then(|snap| {
+        snap.get("delivery_queue")
+            .and_then(|q| q.get("dropped_on_load"))
+            .cloned()
+    });
+    if let Some(obj) = report.as_object_mut() {
+        let n = dropped.as_ref().and_then(|v| v.as_u64()).unwrap_or(0);
+        obj.insert(
+            "queue_dropped_on_load".into(),
+            dropped.unwrap_or(JsonValue::Null),
+        );
+        if n > 0 {
+            if let Some(notes) = obj.get_mut("notes").and_then(|v| v.as_array_mut()) {
+                notes.push(json!(format!(
+                    "{n} queued redeliveries were dropped at load (unreadable or expired Go-format entries); see queue_dropped_on_load"
+                )));
+            }
+        }
+    }
+    Json(report)
 }
 
 async fn auth_status(State(state): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
@@ -667,6 +1040,7 @@ async fn set_instant(State(state): State<AppState>, Json(body): Json<EnabledBody
             .into_response();
             drop(switches);
             if changed {
+                system::auto_backup(&state, "switches");
                 state.services.record_system(
                     "api",
                     &format!(
@@ -1021,6 +1395,115 @@ async fn post_ack(State(state): State<AppState>, body: Option<Json<JsonValue>>) 
     }
 }
 
+// ---- signed action-button callback (Go api_actions.go parity) ----
+
+/// 60 requests/minute/source-IP sliding window, as Go.
+fn action_callback_rate_limited(remote: &str) -> bool {
+    use std::collections::HashMap;
+    use std::sync::OnceLock;
+    static WINDOWS: OnceLock<Mutex<HashMap<String, Vec<i64>>>> = OnceLock::new();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    let mut windows = lock(WINDOWS.get_or_init(|| Mutex::new(HashMap::new())));
+    windows.retain(|_, hits| hits.iter().any(|ts| now - ts < 60));
+    let hits = windows.entry(remote.to_string()).or_default();
+    hits.retain(|ts| now - ts < 60);
+    if hits.len() >= 60 {
+        return true;
+    }
+    hits.push(now);
+    false
+}
+
+fn callback_cors(mut response: Response) -> Response {
+    let headers = response.headers_mut();
+    headers.insert(
+        header::ACCESS_CONTROL_ALLOW_ORIGIN,
+        header::HeaderValue::from_static("*"),
+    );
+    headers.insert(
+        header::ACCESS_CONTROL_ALLOW_METHODS,
+        header::HeaderValue::from_static("POST, OPTIONS"),
+    );
+    headers.insert(
+        header::ACCESS_CONTROL_ALLOW_HEADERS,
+        header::HeaderValue::from_static("X-FN-Action-Token, Content-Type"),
+    );
+    response
+}
+
+async fn action_callback_preflight() -> Response {
+    callback_cors(StatusCode::NO_CONTENT.into_response())
+}
+
+async fn action_callback(
+    State(state): State<AppState>,
+    connect: Option<Extension<ConnectInfo<SocketAddr>>>,
+    headers: HeaderMap,
+    body: axum::body::Bytes,
+) -> Response {
+    let remote = remote_of(&connect);
+    if action_callback_rate_limited(&remote) {
+        return callback_cors(
+            (
+                StatusCode::TOO_MANY_REQUESTS,
+                Json(json!({"ok": false, "error": "rate limited"})),
+            )
+                .into_response(),
+        );
+    }
+    let mut token = headers
+        .get("x-fn-action-token")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default()
+        .trim()
+        .to_string();
+    if token.is_empty() && !body.is_empty() && body.len() <= 4096 {
+        if let Ok(value) = serde_json::from_slice::<JsonValue>(&body) {
+            token = value
+                .get("token")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default()
+                .trim()
+                .to_string();
+        }
+    }
+    if token.is_empty() {
+        return callback_cors(
+            (
+                StatusCode::UNAUTHORIZED,
+                Json(json!({"ok": false, "error": "missing action token"})),
+            )
+                .into_response(),
+        );
+    }
+    match state.services.action_callback(token).await {
+        Ok(state_value) => {
+            callback_cors(Json(json!({"ok": true, "state": state_value})).into_response())
+        }
+        Err(e) => {
+            let status =
+                StatusCode::from_u16(e.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+            callback_cors(
+                (
+                    status,
+                    Json(json!({"ok": false, "error": e.message, "code": e.code})),
+                )
+                    .into_response(),
+            )
+        }
+    }
+}
+
+async fn actions_status(State(state): State<AppState>) -> Response {
+    match state.services.actions_status().await {
+        Ok(value) => Json(value).into_response(),
+        Err(e) => service_error_response(e),
+    }
+}
+
 async fn get_controls_mqtt(State(state): State<AppState>) -> Response {
     match state.services.controls_mqtt().await {
         Ok(value) => Json(value).into_response(),
@@ -1049,6 +1532,7 @@ where
                     .services
                     .record_system("api", detail, vec![changed_path.to_string()]);
                 state.services.switches_changed();
+                system::auto_backup(state, "switches");
                 Ok(value)
             }
             Err(e) => Err(switch_error_response(&e)),

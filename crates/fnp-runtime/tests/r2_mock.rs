@@ -70,6 +70,7 @@ fn message() -> fnp_channels::Message {
         silent: false,
         edit_message_id: None,
         webhook_extra: Map::new(),
+        ..Default::default()
     }
 }
 
@@ -163,7 +164,7 @@ async fn r2_mock_full_chain() {
             json!({
                 "server": "127.0.0.1", "port": 12525, "tls": false,
                 "from": "notify@example.com", "recipient": "user@example.com",
-                "user": "good", "password": "secret", "authtype": "plain"
+                "user": "good", "password": "secret", "authtype": "plain-noenc"
             }),
         ),
     ];
@@ -177,10 +178,10 @@ async fn r2_mock_full_chain() {
             outcome.failure
         );
     }
-    // Unsupported channel: explicit, never fake-sent.
+    // M3: pushover sends now; an unconfigured profile fails
+    // explicitly (config), never fake-sent.
     let outcome = fnp_channels::send(&profile("pushover", json!({})), &message(), &opts).await;
-    assert_eq!(format!("{:?}", outcome.status), "UnsupportedM1");
-    assert!(outcome.detail.contains("未发送"));
+    assert_eq!(format!("{:?}", outcome.status), "Failed");
 
     // ntfy multi-line body (built-in templates are multi-line):
     // body must travel as request body, not X-Message header.
@@ -320,7 +321,7 @@ async fn r2_mock_full_chain() {
             json!({
                 "server": "127.0.0.1", "port": 12525, "tls": false,
                 "from": "notify@example.com", "recipient": "user@example.com",
-                "user": "bad", "password": "secret", "authtype": "plain"
+                "user": "bad", "password": "secret", "authtype": "plain-noenc"
             }),
         ),
         &message(),
@@ -336,7 +337,7 @@ async fn r2_mock_full_chain() {
             json!({
                 "server": "127.0.0.1", "port": 12525, "tls": false,
                 "from": "notify@example.com", "recipient": "nobody@example.com",
-                "user": "good", "password": "secret", "authtype": "plain"
+                "user": "good", "password": "secret", "authtype": "plain-noenc"
             }),
         ),
         &message(),

@@ -122,9 +122,9 @@ fn simple_allowed(segs: &[Seg], path: &str) -> Result<(), String> {
             (&segs[0], &segs[1], &segs[2], &segs[3])
         {
             if a == "alerts" && fnp_core::is_provider(provider) {
-                if !fnp_core::is_m1_supported(provider) {
+                if !fnp_core::is_supported(provider) {
                     return Err(format!(
-                        "provider {provider} is not available in M1 (后续版本提供); its config is preserved"
+                        "provider {provider} cannot send in this version; its config is preserved"
                     ));
                 }
                 if *idx != 0 {

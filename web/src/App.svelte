@@ -47,11 +47,23 @@
   const scheduledGateOn = $derived(instant?.scheduled_enabled ?? status?.switches?.scheduled ?? true);
   const profiles = $derived<any[]>(typed?.profiles ?? []);
   const enabledProfiles = $derived(profiles.filter((p) => p.enabled));
-  const enabledSupported = $derived(enabledProfiles.filter((p) => COMMON.includes(p.provider)));
-  const enabledLater = $derived(enabledProfiles.filter((p) => !COMMON.includes(p.provider)));
+  // A channel can send only when the backend catalogue says so
+  // (M3 flips the five); before that they stay later-version and
+  // are never counted as sendable.
+  const channelSupported = (provider: string) => {
+    const cat = (caps?.channels ?? []).find((c: any) => c.provider === provider);
+    if (cat && typeof cat.supported === 'boolean') return cat.supported;
+    const prof = profiles.find((x) => x.provider === provider);
+    if (prof && typeof prof.supported === 'boolean') return prof.supported;
+    // Metadata unavailable: unknown is not sendable (never
+    // fake-open the common seven on a failed caps fetch).
+    return false;
+  };
+  const enabledSupported = $derived(enabledProfiles.filter((p) => channelSupported(p.provider)));
+  const enabledLater = $derived(enabledProfiles.filter((p) => !channelSupported(p.provider)));
   const healthy = $derived(!!status?.connection?.healthy);
   const serverConfigured = $derived(!!typed?.frigate?.server);
-  const channelBad = $derived((status?.channels ?? []).some((c: any) => c.enabled && c.supported_m1 && c.last_status === 'failed'));
+  const channelBad = $derived((status?.channels ?? []).some((c: any) => c.enabled && channelSupported(c.provider) && c.last_status === 'failed'));
   const mode = $derived(route.startsWith('/advanced') ? 'advanced' : 'simple');
   const page = $derived.by(() => {
     const p = route.split('#')[0];
@@ -1012,7 +1024,7 @@
       <p>{health?.last_status === 'sent' ? t('lastOk') : health?.last_status === 'failed' ? t('lastFail') : t('channelNamesHint')}</p></div>
     <span style="color:var(--sub);font-size:13px">{chanEnabled ? t('channelOn') : t('channelOff')}</span>
     {@render sw(chanEnabled, chanName(chanSel), (v) => (chanEnabled = v),
-      !!envFor(`alerts.${chanSel}[0].enabled`))}
+      !!envFor(`alerts.${chanSel}[0].enabled`) || !channelSupported(chanSel))}
   </div>
   {@render envNote(`alerts.${chanSel}[0].enabled`)}
   {#each CHANNEL_FIELDS[chanSel] ?? [] as fd}
@@ -1032,6 +1044,12 @@
     {@render envNote(`alerts.${chanSel}[0].${fd.key}`)}
   {/each}
   <p style="color:var(--sub);font-size:14px"><b>{t('whereToGet')}{t('colon')}</b>{fieldHelp(chanSel)}</p>
+  {#if chanSel === 'matrix'}
+    <div class="note"><Icon name="alert" size={18} /><span>{t('matrixEncrypted')}</span></div>
+  {/if}
+  {#if !channelSupported(chanSel)}
+    <div class="note info"><Icon name="alert" size={18} /><span>{t('laterVersionSub')}</span></div>
+  {/if}
   {#if profiles.filter((x) => x.provider === chanSel && x.index > 0).length}
     <div class="note info"><Icon name="layers" size={18} /><span style="flex:1">
       {t('extraProfiles', { n: profiles.filter((x) => x.provider === chanSel && x.index > 0).length })}
@@ -1046,7 +1064,8 @@
   {/if}
   <div style="display:flex;gap:10px;margin-top:16px;flex-wrap:wrap">
     <button class="btn primary" onclick={requestSaveChannel}>{t('save')}</button>
-    <button class="btn" onclick={() => testChannel(chanSel)}>{t('sendTest')}</button>
+    <button class="btn" disabled={!channelSupported(chanSel)}
+      onclick={() => testChannel(chanSel)}>{t('sendTest')}</button>
   </div>
 {/snippet}
 {#snippet connectFormView()}
@@ -1475,13 +1494,25 @@
             <h2>{t('moreChannels')}</h2><p class="sub" style="margin-bottom:8px">{t('moreChannelsSub')}</p>
             {#each MORE as provider}
               {const p = $derived(profileOf(provider))}
-              <div class="chan-row">
-                <span class="tile grey" style="width:42px;height:42px"><Icon name="send" size={19} /></span>
-                <span class="grow"><b>{chanName(provider)}</b>
-                  <small>{p?.enabled ? t('laterEnabled') : t('laterVersionSub')}
-                    {#if provider === 'matrix'}· {t('matrixEncrypted')}{/if}</small></span>
-                {#if p?.enabled}<span class="tag warn">{t('channelOn')}</span>{/if}
-                <span class="tag grey">{t('laterVersion')}</span>
+              {const health = $derived(chanHealth(provider))}
+              {const sup = $derived(channelSupported(provider))}
+              <div class={["chan-row", (chanSel === provider) && "sel"]}>
+                <button type="button" style="display:flex;gap:14px;align-items:center;background:none;border:0;color:inherit;flex:1;text-align:left;padding:0;min-width:0"
+                  onclick={() => selectChannel(provider)}>
+                  <span class={["tile", (p?.enabled && sup) && "teal", (!p?.enabled || !sup) && "grey"]} style="width:42px;height:42px"><Icon name="send" size={19} /></span>
+                  <span class="grow"><b>{chanName(provider)}</b>
+                    <small>{!sup ? (p?.enabled ? t('laterEnabled') : t('laterVersionSub'))
+                      : p?.enabled ? t('channelOn')
+                      : channelConfigured(provider) ? t('channelConfiguredOff') : t('channelNotSet')}
+                      {#if provider === 'matrix'}· {t('matrixEncrypted')}{/if}
+                      {#if health?.last_status === 'sent'}· {t('lastOk')}{:else if health?.last_status === 'failed'}· {t('lastFail')}{/if}</small></span>
+                </button>
+                {#if sup}
+                  {@render sw(!!p?.enabled, chanName(provider), (v) => quickToggleChannel(provider, v))}
+                {:else}
+                  {#if p?.enabled}<span class="tag warn">{t('channelOn')}</span>{/if}
+                  <span class="tag grey">{t('laterVersion')}</span>
+                {/if}
               </div>
             {/each}
           </div>

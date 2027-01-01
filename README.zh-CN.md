@@ -6,7 +6,7 @@
 
 [![GitHub Repo stars](https://img.shields.io/github/stars/izerok/frigate-notify-plus)](https://github.com/izerok/frigate-notify-plus) [![Latest tag](https://img.shields.io/github/v/tag/izerok/frigate-notify-plus)](https://github.com/izerok/frigate-notify-plus/releases) [![License: MIT](https://img.shields.io/github/license/izerok/frigate-notify-plus)](LICENSE) [![Go version](https://img.shields.io/github/go-mod/go-version/izerok/frigate-notify-plus)](go.mod)
 
-> **Rust 预览版（仅 `rewrite/rust` 分支）：** `v1.0.0-rs.2` 是 M2 高级引擎预览版（判定全量、账本、开关体系、改参预演、高级 UI、Go 模板对拍），供新装试用与反馈——不承诺存量原地升级，`latest` 在正式版前始终是 Go 版。镜像：`ghcr.io/izerok/frigate-notify-plus:v1.0.0-rs.2` / `zerozzcc/frigate-notify-plus:v1.0.0-rs.2`（滚动标签 `rust-edge`）。试用前先读 [docs/rust-prerelease.md](docs/rust-prerelease.md)；回滚是换回 Go 镜像并指向原数据目录。
+> **Rust 候选版（仅 `rewrite/rust` 分支）：** `v1.0.0-rc.1` 是 M3 候选版（12 渠道全通、补推队列/备用改道/MQTT 断联回补、断联告警与外部心跳、备份恢复与加密导出、诊断包、Telegram/ntfy/Gotify 动作按钮、链路诊断），供新装试用与反馈——不承诺存量原地升级，`latest` 在正式版前始终是 Go 版。镜像：`ghcr.io/izerok/frigate-notify-plus:v1.0.0-rc.1` / `zerozzcc/frigate-notify-plus:v1.0.0-rc.1`（滚动标签 `rust-edge`）。试用前先读 [docs/rust-prerelease.md](docs/rust-prerelease.md)，注意 SMTP 明文凭证强制 TLS 收紧与 Matrix E2EE 例外；回滚是换回 Go 镜像并指向原数据目录。
 
 
 **Frigate 检测到了，通知应该说清发生了什么。** Frigate Notify Plus 是 [Frigate](https://github.com/blakeblackshear/frigate)（0.18.x）的通知边车：把 GenAI 事件描述带进每条通知，发到你已经在用的 12 个渠道；开关、场景、移动传感器进 HomeKit 和 MQTT；全部在网页控制台里配置，不用手写 YAML，不需要 Home Assistant。

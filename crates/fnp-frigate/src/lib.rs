@@ -7,7 +7,9 @@
 pub mod client;
 pub mod http;
 pub mod mqtt;
+pub mod profile;
 pub mod reviews;
+pub mod update;
 
 pub use client::{
     CameraInfo, FrigateClient, FrigateConfig, MqttHint, ProbeResult, encode_path_segment, probe,

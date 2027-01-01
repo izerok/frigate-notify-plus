@@ -57,7 +57,7 @@ async fn capabilities_default_mode_and_risk_warning() {
     let (status, body) = call(app.clone(), "GET", "/api/capabilities", None, vec![]).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["default_mode"], json!("simple"));
-    assert_eq!(body["version"], json!("v1.0.0-rs.2"));
+    assert_eq!(body["version"], json!("v1.0.0-rc.1"));
     assert_eq!(body["auth"]["password_set"], json!(false));
     assert!(
         body["auth"]["risk_warning"]
@@ -140,6 +140,25 @@ async fn config_get_patch_409_400_flow() {
 }
 
 #[tokio::test]
+async fn config_get_never_leaks_monitor_url() {
+    // The heartbeat URL is a credential (ping key in the path):
+    // neither the typed view nor the masked file DOM of
+    // GET /api/v1/config may carry it in plaintext.
+    let app = app_with(
+        "frigate:\n  server: http://f:5000\nmonitor:\n  enabled: true\n  url: https://hc.example.invalid/SECRET-PING-KEY\n",
+        &fixture("switches/sample-data.json"),
+        "advanced",
+    );
+    let (status, body) = call(app, "GET", "/api/v1/config", None, vec![]).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        !body.to_string().contains("SECRET-PING-KEY"),
+        "monitor url leaked in full config response: {body}"
+    );
+    assert_eq!(body["config"]["monitor"]["url"], json!({"set": true}));
+}
+
+#[tokio::test]
 async fn migration_report_and_controls() {
     let app = app_with(
         &fixture("config/cutface.yml"),
@@ -155,6 +174,10 @@ async fn migration_report_and_controls() {
         .map(|h| h["code"].as_str().unwrap())
         .collect();
     assert!(codes.contains(&"events_mode") && codes.contains(&"webapi_polling"));
+    // Queue drop count is a migration fact; without an engine
+    // snapshot it is null (unknown), never a faked zero.
+    assert!(body.get("queue_dropped_on_load").is_some(), "{body}");
+    assert_eq!(body["queue_dropped_on_load"], Json::Null);
 
     let (status, body) = call(app.clone(), "GET", "/api/v1/controls", None, vec![]).await;
     assert_eq!(status, StatusCode::OK);

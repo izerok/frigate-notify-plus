@@ -44,10 +44,10 @@ fn is_http_url(s: &str) -> bool {
             .unwrap_or(false)
 }
 
-/// SMTP authtypes lettre is not expected to cover (SPEC §3.3); the full
-/// supported set is locked in M3, these three are prepared exceptions.
-pub const SMTP_LONGTAIL_AUTHTYPES: [&str; 3] =
-    ["xoauth2", "scram-sha-1-plus", "scram-sha-256-plus"];
+/// SMTP authtypes this build cannot send (M3 lettre measurement;
+/// xoauth2 IS supported). Single source: fnp-core, shared with the
+/// sender so validate/report never diverge from send behaviour.
+pub use fnp_core::SMTP_UNSUPPORTED_AUTHTYPES;
 pub const SMTP_AUTHTYPES: [&str; 12] = [
     "plain",
     "plain-noenc",
@@ -147,6 +147,39 @@ pub fn validate(t: &TypedConfig, effective: &Json) -> Validation {
         err(
             &mut v,
             "cooldown / max_notifications_per_hour must be >= 0".into(),
+        );
+    }
+    // M3-B delivery infrastructure ranges (Go validate parity;
+    // explicit values only — unset takes the Go default).
+    if let Some(hours) = t.general.delivery_retry_max_age_hours {
+        if !(1..=72).contains(&hours) {
+            err(
+                &mut v,
+                format!("alerts.general.delivery_retry.max_age_hours must be 1-72, got {hours}"),
+            );
+        }
+    }
+    if let Some(entries) = t.general.delivery_retry_max_entries {
+        if !(1..=1000).contains(&entries) {
+            err(
+                &mut v,
+                format!("alerts.general.delivery_retry.max_entries must be 1-1000, got {entries}"),
+            );
+        }
+    }
+    if !(0..=1440).contains(&t.general.disconnect_alerts.reminder_minutes) {
+        err(
+            &mut v,
+            format!(
+                "alerts.general.disconnect_alerts.reminder_minutes must be 0-1440, got {}",
+                t.general.disconnect_alerts.reminder_minutes
+            ),
+        );
+    }
+    if t.general.disconnect_alerts.threshold_minutes < 0 {
+        err(
+            &mut v,
+            "alerts.general.disconnect_alerts.threshold_minutes must be >= 0".into(),
         );
     }
     if !(0.0..=1.0).contains(&t.labels_min_score) {
@@ -377,15 +410,16 @@ fn validate_profile(v: &mut Validation, p: &typed::Profile, raw: Option<&Json>) 
             need(raw_str(raw, "from").contains('@'), "from email");
             need(raw_str(raw, "recipient").contains('@'), "recipient email");
             let authtype = {
-                let a = raw_str(raw, "authtype");
-                if a.is_empty() { "plain" } else { a }
+                let a = raw_str(raw, "authtype").trim().to_lowercase();
+                if a.is_empty() { "plain".to_string() } else { a }
             };
-            if !SMTP_AUTHTYPES.contains(&authtype) {
+            if !SMTP_AUTHTYPES.contains(&authtype.as_str()) {
                 v.errors
                     .push(format!("{who} authtype {authtype:?} unknown"));
-            } else if SMTP_LONGTAIL_AUTHTYPES.contains(&authtype) {
+            } else if SMTP_UNSUPPORTED_AUTHTYPES.contains(&authtype.as_str()) {
                 v.warnings.push(format!(
-                    "{who} authtype {authtype} is SMTP long-tail (cut-face, may be unsupported)"
+                    "{who} authtype {authtype} is not supported in this version (cut-face); \
+                     sending will fail explicitly — change to plain/login/xoauth2 or another channel"
                 ));
             }
         }

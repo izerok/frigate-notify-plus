@@ -12,6 +12,7 @@
 //!   get written back into the file.
 
 pub mod patch;
+pub mod redact;
 pub mod registry;
 pub mod report;
 pub mod typed;

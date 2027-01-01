@@ -228,3 +228,77 @@ pre.report{white-space:pre-wrap;word-break:break-word;background:var(--input);bo
   .head-stat{display:none}
   .rowline .k{width:78px}
 }
+/* M3-E: topology, noise report, retry queue, editors */
+.topo{display:flex;align-items:stretch;gap:0;margin:6px 0 10px}
+.topo-node{flex:1;min-width:0;text-align:left;border:1px solid var(--line);border-radius:14px;
+  background:var(--input);color:var(--text);padding:13px 14px;display:flex;flex-direction:column;
+  gap:5px;cursor:pointer;font:inherit}
+.topo-node:hover{border-color:var(--accent)}
+.topo-node .t-head{display:flex;align-items:center;gap:8px;font-weight:700}
+.topo-node small{color:var(--sub);word-break:break-word}
+.topo-node .t-state{font-size:12px;font-weight:700}
+.topo-node.ok{box-shadow:inset 0 0 0 1px var(--ok-bg)}
+.topo-node.ok .t-state{color:var(--ok)}
+.topo-node.warn{box-shadow:inset 0 0 0 1px var(--warn-bg)}
+.topo-node.warn .t-state{color:var(--warn)}
+.topo-node.bad{box-shadow:inset 0 0 0 1px var(--bad-bg);border-color:var(--bad)}
+.topo-node.bad .t-state{color:var(--bad)}
+.topo-node.unknown .t-state{color:var(--small)}
+.topo-edge{align-self:center;flex:0 0 30px;height:3px;background:var(--ok);position:relative;border-radius:2px}
+.topo-edge::after{content:"";position:absolute;right:-1px;top:-4px;border:5px solid transparent;
+  border-left-color:inherit;border-right:0}
+.topo-edge.ok{background:var(--ok);color:var(--ok)}
+.topo-edge.warn{background:var(--warn);color:var(--warn)}
+.topo-edge.bad{background:repeating-linear-gradient(90deg,var(--bad) 0 5px,transparent 5px 10px);color:var(--bad)}
+.topo-edge.unknown{background:repeating-linear-gradient(90deg,var(--small) 0 4px,transparent 4px 9px);color:var(--small)}
+.topo-edge .x{position:absolute;left:50%;top:50%;transform:translate(-50%,-58%);font-weight:900;
+  font-size:15px;line-height:1;color:var(--bad);background:var(--card2);border-radius:50%;
+  width:17px;height:17px;display:grid;place-items:center}
+.topo-branch{display:flex;gap:10px;margin:2px 0 12px;flex-wrap:wrap}
+.topo-branch .topo-node{flex:0 1 320px}
+.topo-chan-nodes{display:flex;gap:8px;flex-wrap:wrap;margin-top:4px}
+.topo-chan{border:1px solid var(--line);border-radius:11px;background:var(--input);color:var(--text);
+  padding:8px 12px;display:inline-flex;gap:8px;align-items:center;cursor:pointer;font:inherit;font-size:14px}
+.topo-chan:hover{border-color:var(--accent)}
+.noise-row{display:grid;grid-template-columns:minmax(120px,1.2fr) 2fr auto;gap:12px;align-items:center;
+  padding:8px 0;border-top:1px solid var(--line);font-size:14px}
+.noise-row:first-of-type{border-top:0}
+.noise-bar{height:10px;border-radius:5px;background:rgba(100,116,139,.25);overflow:hidden}
+.noise-bar i{display:block;height:100%;background:linear-gradient(90deg,var(--warn),var(--bad));border-radius:5px}
+.noise-bar.unknown i{background:repeating-linear-gradient(45deg,rgba(100,116,139,.5) 0 5px,transparent 5px 10px)}
+.queue-row{display:flex;gap:12px;align-items:flex-start;padding:12px 0;border-top:1px solid var(--line);flex-wrap:wrap}
+.queue-row:first-of-type{border-top:0}
+.queue-row .grow{flex:1;min-width:220px}
+.modal.wide{max-width:680px}
+.day-chips{display:flex;gap:6px;flex-wrap:wrap}
+.day-chips button{border:1px solid var(--line);background:transparent;color:var(--sub);
+  border-radius:999px;width:38px;height:38px;font-weight:700}
+.day-chips button.on{background:rgba(47,155,255,.2);color:var(--link);border-color:var(--accent)}
+.sched-row{border:1px solid var(--line);border-radius:12px;padding:12px;margin:10px 0;background:var(--input)}
+.member-row{display:flex;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
+.member-row:first-of-type{border-top:0}
+.member-row .grow{flex:1;min-width:0}
+.member-row select{width:auto}
+.chan-edit{border-top:1px solid var(--line);margin-top:12px;padding-top:4px}
+.file-label{display:inline-flex}
+.file-label input{display:none}
+@media (max-width:860px){
+  .topo{flex-direction:column}
+  .topo-edge{flex:0 0 26px;width:3px;height:26px;align-self:flex-start;margin-left:26px}
+  .topo-edge::after{right:-4px;top:auto;bottom:-1px;border:5px solid transparent;
+    border-top-color:inherit;border-bottom:0}
+  .topo-edge.bad{background:repeating-linear-gradient(180deg,var(--bad) 0 5px,transparent 5px 10px)}
+  .topo-edge.unknown{background:repeating-linear-gradient(180deg,var(--small) 0 4px,transparent 4px 9px)}
+  .topo-branch .topo-node{flex:1 1 100%}
+  .noise-row{grid-template-columns:1fr auto}
+  .noise-row .noise-bar{grid-column:1/-1;order:3}
+}
+
+@media (max-width:860px){
+  .note,.banner{flex-wrap:wrap}
+  .note .grow,.banner .grow{flex:1 1 160px;min-width:0}
+}
+.note .grow{flex:1}
+@media (max-width:860px){
+  .note .grow,.banner .grow{flex:1 1 180px}
+}

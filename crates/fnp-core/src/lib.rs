@@ -3,6 +3,7 @@
 //! decisions, failure classification and the Go-template subset.
 
 pub mod advanced;
+pub mod delivery;
 pub mod failure;
 pub mod judge;
 pub mod template;
@@ -29,11 +30,18 @@ pub const PROVIDERS: [&str; 12] = [
     "webhook",
 ];
 
-/// Channels that can send in M1 (SPEC §5.2). The other five keep their
-/// config verbatim and are reported as "后续版本提供", never faked.
+/// Channels that could send in M1 (SPEC §5.2). Historical set, kept
+/// because config/runtime status surfaces still key off it; since M3
+/// every provider sends (see `SUPPORTED_PROVIDERS`), so new code must
+/// use `is_supported`, not this.
 pub const M1_SUPPORTED_PROVIDERS: [&str; 7] = [
     "telegram", "bark", "ntfy", "gotify", "discord", "smtp", "webhook",
 ];
+
+/// Channels that can send since M3 (SPEC §5.2 投递对等): all twelve.
+/// Matrix sends via the CS API only — encrypted rooms fail explicitly
+/// (SPEC §3.3 cut face), never a faked send.
+pub const SUPPORTED_PROVIDERS: [&str; 12] = PROVIDERS;
 
 pub fn is_provider(name: &str) -> bool {
     PROVIDERS.contains(&name)
@@ -42,6 +50,38 @@ pub fn is_provider(name: &str) -> bool {
 pub fn is_m1_supported(name: &str) -> bool {
     M1_SUPPORTED_PROVIDERS.contains(&name)
 }
+
+/// True when the provider has a sender in this build (M3: 12/12).
+pub fn is_supported(name: &str) -> bool {
+    SUPPORTED_PROVIDERS.contains(&name)
+}
+
+/// SMTP authtypes this build can send with (M3 lock, lettre 0.11
+/// measured: Mechanism = Plain | Login | Xoauth2). Single source
+/// for fnp-channels (send), fnp-config validate and the migration
+/// report — config must never promise what the sender rejects.
+/// Note xoauth2 IS supported (password field carries the OAuth2
+/// access token), overturning the SPEC §3.3 expectation.
+pub const SMTP_SUPPORTED_AUTHTYPES: [&str; 7] = [
+    "plain",
+    "plain-noenc",
+    "login",
+    "login-noenc",
+    "noauth",
+    "xoauth2",
+    "autodiscover",
+];
+
+/// Config-enum authtypes lettre cannot do: explicit config error at
+/// send time, named per profile in the migration report
+/// (SPEC §3.3/§6.3 cut face).
+pub const SMTP_UNSUPPORTED_AUTHTYPES: [&str; 5] = [
+    "cram-md5",
+    "scram-sha-1",
+    "scram-sha-1-plus",
+    "scram-sha-256",
+    "scram-sha-256-plus",
+];
 
 /// Labels the simple-mode chips manage (MAPPING-SIMPLE §2.4).
 /// `package` is a Frigate+ model label; the default COCO model has none.
@@ -145,7 +185,7 @@ mod tests {
 
     #[test]
     fn version_is_rs1() {
-        assert_eq!(VERSION, "v1.0.0-rs.2");
+        assert_eq!(VERSION, "v1.0.0-rc.1");
     }
 
     #[test]

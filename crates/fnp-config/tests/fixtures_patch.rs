@@ -110,9 +110,10 @@ fn full_298_loads_all_providers_and_unknown_keys() {
     assert_eq!(typed.general.scheduled_summaries.len(), 1);
     assert!(!typed.general.scheduled_summaries[0].legacy_derived);
     let report = doc.migration_report();
+    // M3: all twelve providers send, so nothing is unsupported.
     assert_eq!(
         report.unsupported_enabled_profiles.len(),
-        5,
+        0,
         "{:?}",
         report.unsupported_enabled_profiles
     );
@@ -164,16 +165,19 @@ fn cutface_report_hits() {
             .unwrap()
             .blocking_at_ga
     );
-    assert!(
-        report
-            .unsupported_enabled_profiles
-            .contains(&"matrix#0".to_string())
-    );
-    assert!(
-        report
-            .unsupported_enabled_profiles
-            .contains(&"pushover#0".to_string())
-    );
+    // M3 sends 12/12: no profile is unsupported any more, and the
+    // xoauth2 smtp profile (index 1) produces no long-tail hit —
+    // only the scram-sha-256 profile (index 0) does.
+    assert!(report.unsupported_enabled_profiles.is_empty());
+    assert!(report.unsupported_profiles.is_empty());
+    let smtp_hits: Vec<&str> = report
+        .cut_face_hits
+        .iter()
+        .filter(|h| h.code == "smtp_authtype_longtail")
+        .map(|h| h.detail.as_str())
+        .collect();
+    assert_eq!(smtp_hits.len(), 1, "{smtp_hits:?}");
+    assert!(smtp_hits[0].contains("scram-sha-256"), "{smtp_hits:?}");
     // Legacy digest derives a simple-managed task with heartbeat on.
     let typed = doc.typed();
     assert_eq!(typed.general.scheduled_summaries.len(), 1);
@@ -308,7 +312,6 @@ fn simple_whitelist_rejects_whole_request() {
     for path in [
         "alerts.routing.no_match",
         "alerts.telegram[1].enabled",
-        "alerts.matrix[0].enabled",
         "frigate.cameras.exclude",
         "alerts.general.cooldown",
         "future_feature.enabled",
@@ -320,6 +323,25 @@ fn simple_whitelist_rejects_whole_request() {
             .unwrap_err();
         assert_eq!(err.status, 400, "{path}: {err}");
         assert_eq!(doc.source, source_before, "{path} mutated file");
+    }
+}
+
+#[test]
+fn simple_patch_opens_five_m3_channels() {
+    // M3 integration: the simple whitelist covers all twelve
+    // providers, including the five that were M1-unsupported.
+    let base = fixture("config/full-298.yml");
+    for provider in ["pushover", "apprise_api", "mattermost", "matrix", "signal"] {
+        let mut doc = ConfigDoc::load_str(&base, &[]).unwrap();
+        let path = format!("alerts.{provider}[0].enabled");
+        let outcome = doc
+            .apply_simple_patch(&patch(vec![(&path, json!(false))]))
+            .unwrap_or_else(|e| panic!("{provider}: {e}"));
+        assert!(
+            outcome.changed_paths.contains(&path),
+            "{provider}: {:?}",
+            outcome.changed_paths
+        );
     }
 }
 
@@ -820,7 +842,7 @@ fn external_edit_blocks_patch_and_backups_prune_only_own() {
 #[test]
 fn report_covers_disabled_cutface_and_key_presence() {
     let doc = ConfigDoc::load_str(
-        "app:\n  internal:\n    http: {timeout: 5}\n  theme: dark-blue\nalerts:\n  general:\n    notify_once: false\n    ask_genai_enabled: false\n  matrix:\n    - enabled: false\n      server: https://m.example.com\n      username: bot\n      password: x\n      roomid: '!r:example.com'\n  smtp:\n    - enabled: false\n      server: smtp.example.com\n      port: 587\n      authtype: xoauth2\n      from: a@example.com\n      recipient: b@example.com\n",
+        "app:\n  internal:\n    http: {timeout: 5}\n  theme: dark-blue\nalerts:\n  general:\n    notify_once: false\n    ask_genai_enabled: false\n  matrix:\n    - enabled: false\n      server: https://m.example.com\n      username: bot\n      password: x\n      roomid: '!r:example.com'\n  smtp:\n    - enabled: false\n      server: smtp.example.com\n      port: 587\n      authtype: cram-md5\n      from: a@example.com\n      recipient: b@example.com\n",
         &[],
     )
     .unwrap();
@@ -840,15 +862,10 @@ fn report_covers_disabled_cutface_and_key_presence() {
     ] {
         assert!(codes.contains(&code), "missing {code}: {codes:?}");
     }
-    assert!(
-        report
-            .unsupported_profiles
-            .contains(&"matrix#0".to_string())
-    );
-    assert!(
-        report.unsupported_enabled_profiles.is_empty(),
-        "disabled matrix is not an enabled unsupported profile"
-    );
+    // M3: matrix sends (E2EE rooms are the cut face, not the
+    // channel), so no profile is unsupported.
+    assert!(report.unsupported_profiles.is_empty());
+    assert!(report.unsupported_enabled_profiles.is_empty());
     assert!(
         report.notes.iter().any(|n| n.contains("ledger")),
         "ledger debt must be named: {:?}",
@@ -980,4 +997,78 @@ fn advanced_mute_patch_roundtrip_and_simple_isolation() {
     let errors = bad.validate().errors.join("\n");
     assert!(errors.contains("alerts.mute.enabled"), "{errors}");
     assert!(errors.contains("alerts.mute.cameras"), "{errors}");
+}
+
+#[test]
+fn m3_typed_absorption_ranges_and_monitor_url_never_serialized() {
+    let yaml = r#"
+frigate:
+  server: http://frigate:5000
+monitor:
+  enabled: true
+  interval: 30
+  url: https://hc.example.invalid/SECRET-PING-KEY
+  ignoressl: true
+alerts:
+  general:
+    delivery_retry: {enabled: true, max_age_hours: 100, max_entries: 0}
+    mqtt_backfill: {enabled: true}
+    disconnect_alerts: {enabled: true, threshold_minutes: 5, reminder_minutes: 2000}
+  actions:
+    callback_base_url: "https://console.example.invalid/"
+  smtp:
+    - enabled: true
+      server: smtp.example.com
+      port: 587
+      authtype: XOAUTH2
+      from: a@example.com
+      recipient: b@example.com
+    - enabled: true
+      server: smtp.example.com
+      port: 587
+      authtype: scram-sha-1
+      from: a@example.com
+      recipient: b@example.com
+"#;
+    let doc = ConfigDoc::load_str(yaml, &[]).unwrap();
+    let typed = doc.typed();
+    assert!(typed.monitor_enabled);
+    assert!(typed.monitor_ignoressl);
+    assert_eq!(
+        typed.monitor_url,
+        "https://hc.example.invalid/SECRET-PING-KEY"
+    );
+    // The ping URL is a credential: typed JSON (GET /api/v1/config)
+    // must never carry it.
+    let serialized = serde_json::to_string(&typed).unwrap();
+    assert!(!serialized.contains("SECRET-PING-KEY"), "{serialized}");
+    // The masked file DOM is the other half of GET /api/v1/config:
+    // monitor.url must be masked there too (typed skip alone leaked
+    // it), reported as set, never as plaintext.
+    let masked = serde_json::to_string(&doc.masked_file()).unwrap();
+    assert!(!masked.contains("SECRET-PING-KEY"), "{masked}");
+    assert_eq!(
+        doc.masked_file()["monitor"]["url"],
+        json!({"set": true}),
+        "{masked}"
+    );
+    assert!(typed.general.delivery_retry_enabled);
+    assert_eq!(typed.general.delivery_retry_max_age_hours, Some(100));
+    assert!(typed.general.mqtt_backfill_enabled);
+    assert!(typed.general.disconnect_alerts.enabled);
+    assert_eq!(
+        typed.general.actions_callback_base_url,
+        "https://console.example.invalid"
+    );
+    // Go range validation: 100h > 72, 0 entries, reminder > 1440.
+    let v = doc.validate();
+    let errors = v.errors.join("\n");
+    assert!(errors.contains("max_age_hours"), "{errors}");
+    assert!(errors.contains("max_entries"), "{errors}");
+    assert!(errors.contains("reminder"), "{errors}");
+    // SMTP measured table: xoauth2 fine (case-insensitive),
+    // scram-sha-1 explicitly unsupported.
+    let warnings = v.warnings.join("\n");
+    assert!(warnings.contains("scram-sha-1"), "{warnings}");
+    assert!(!warnings.contains("smtp[0]"), "{warnings}");
 }

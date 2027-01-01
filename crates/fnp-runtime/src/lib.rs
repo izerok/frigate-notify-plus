@@ -3,8 +3,11 @@
 //! (MQTT ingest, judgement, 7 channels, scheduled summaries,
 //! ledger). HomeKit stays Null in M1 and says so.
 
+pub mod actions;
+pub mod delivery;
 pub mod engine;
 pub mod shadow;
+pub use delivery::QueueApiError;
 pub use engine::Engine;
 
 use std::path::PathBuf;
@@ -162,7 +165,9 @@ pub fn load(options: &RuntimeOptions) -> Result<Loaded, String> {
         data_dir.clone(),
         default_mode,
     )?;
-    let state = state.with_services(engine.clone() as std::sync::Arc<dyn fnp_api::Services>);
+    let state = state
+        .with_services(engine.clone() as std::sync::Arc<dyn fnp_api::Services>)
+        .with_data_dir(data_dir.clone());
     Ok(Loaded {
         state,
         engine,

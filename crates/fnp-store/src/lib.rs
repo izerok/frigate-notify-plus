@@ -6,15 +6,24 @@
 //! counters (except allocation for a newly created row), `hidden`
 //! flags, scenes, sensors and unknown fields are preserved verbatim —
 //! the whole document is kept as JSON and mutated surgically.
-//! The `homekit/` directory is never opened by this crate.
+//! The `homekit/` directory is opened only by the sealed
+//! export/import on explicit user action (passphrase-sealed,
+//! SPEC §6.4); default backups never include it.
 
 pub mod auth;
+pub mod backup;
+pub mod delivery;
 pub mod feedback;
 pub mod ledger;
 pub mod mute;
+pub mod sealed;
 pub mod switches;
 
 pub use auth::{AuthError, AuthStore};
+pub use delivery::{
+    BackfillStatus, BackfillStore, DeliveryQueue, DisconnectStore, EnqueueOutcome,
+    QueueActionError, QueuedDelivery,
+};
 pub use feedback::FeedbackStore;
 pub use ledger::{JudgeStateStore, Ledger, LedgerEntry, LedgerQuery, ScheduleState};
 pub use mute::MuteStore;

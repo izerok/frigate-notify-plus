@@ -201,7 +201,7 @@ impl FrigateClient {
         Ok(resp)
     }
 
-    async fn get_json(&self, path: &str) -> Result<Json, Failure> {
+    pub(crate) async fn get_json(&self, path: &str) -> Result<Json, Failure> {
         let resp = self.get(path).await?;
         if !resp.status().is_success() {
             return Err(classify_http_status(resp.status().as_u16(), None));

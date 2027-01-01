@@ -4,7 +4,7 @@
 //! here blocks loading; blocking confirmation is a GA-flow concern.
 
 use crate::ConfigDoc;
-use crate::validate::SMTP_LONGTAIL_AUTHTYPES;
+use crate::validate::SMTP_UNSUPPORTED_AUTHTYPES;
 use serde::Serialize;
 
 #[derive(Debug, Clone, Serialize)]
@@ -22,9 +22,10 @@ pub struct MigrationReport {
     pub unknown_keys: Vec<String>,
     /// New Rust-line keys present in the file; rollback to Go drops these.
     pub new_keys_present: Vec<String>,
-    /// Enabled profiles whose provider cannot send in M1 (config kept).
+    /// Enabled profiles whose provider cannot send in this build
+    /// (config kept; empty since M3 sends 12/12).
     pub unsupported_enabled_profiles: Vec<String>,
-    /// All profiles (enabled or not) whose provider cannot send in M1.
+    /// All profiles (enabled or not) whose provider cannot send.
     pub unsupported_profiles: Vec<String>,
     /// Paths where a YAML merge key was expanded at load.
     pub merge_keys_expanded: Vec<String>,
@@ -119,7 +120,7 @@ impl ConfigDoc {
         let mut unsupported = Vec::new();
         let mut unsupported_all = Vec::new();
         for p in &t.profiles {
-            if !p.m1_supported {
+            if !p.supported {
                 unsupported_all.push(format!("{}#{}", p.provider, p.index));
                 if p.enabled {
                     unsupported.push(format!("{}#{}", p.provider, p.index));
@@ -145,12 +146,14 @@ impl ConfigDoc {
                     .fields
                     .get("authtype")
                     .and_then(|x| x.as_str())
-                    .unwrap_or("plain");
-                if SMTP_LONGTAIL_AUTHTYPES.contains(&authtype) {
+                    .unwrap_or("plain")
+                    .trim()
+                    .to_lowercase();
+                if SMTP_UNSUPPORTED_AUTHTYPES.contains(&authtype.as_str()) {
                     hits.push(CutFaceHit {
                         code: "smtp_authtype_longtail".into(),
                         detail: format!(
-                            "alerts.smtp[{}]{} authtype={authtype} may be unsupported; change to plain/login or another channel",
+                            "alerts.smtp[{}]{} authtype={authtype} is not supported in this version; sending fails explicitly — change to plain/login/xoauth2 or another channel",
                             p.index,
                             if p.enabled { "" } else { " (disabled)" }
                         ),
@@ -166,7 +169,7 @@ impl ConfigDoc {
             .iter()
             .any(|s| s.legacy_derived);
         let mut notes = vec![
-            "HomeKit pairing data (homekit/) is not touched by M1".to_string(),
+            "HomeKit pairing data (homekit/) is only touched by the explicit sealed export/import; default backups exclude it".to_string(),
             "unknown keys are preserved verbatim and listed above".to_string(),
         ];
         if legacy_derived {

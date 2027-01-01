@@ -122,8 +122,60 @@ pub trait Services: Send + Sync {
     }
     /// Scene activated: publish bound Frigate profile if any.
     fn scene_activated(&self, _slug: &str, _frigate_profile: Option<String>) {}
+    /// Publish a Frigate profile switch over the runtime's existing
+    /// MQTT connection (preferred path, Go parity). The default
+    /// `profile_publish_not_wired` error tells the API layer to use
+    /// its one-shot MQTT fallback until the runtime wires this.
+    fn frigate_profile_set(&self, _name: String) -> ServiceFuture<'_> {
+        Box::pin(async {
+            Err(ServiceError::new(
+                503,
+                "profile_publish_not_wired",
+                "runtime profile publish hook not wired",
+            ))
+        })
+    }
+    /// Tracked classification states for the profile card.
+    fn classification_states(&self) -> ServiceFuture<'_> {
+        Box::pin(async { Ok(json!([])) })
+    }
+    /// Backup restore / sealed import landed on disk: reload
+    /// mute/stats/templates and resync HomeKit. Default no-op —
+    /// the API already reloads config/switches/auth itself and
+    /// says so in its response warnings.
+    fn state_restored(&self) {}
     /// Entity deleted: clear retained state/discovery topics.
     fn switch_deleted(&self, _kind: &str, _slug: &str) {}
+    // ---- M3-B delivery infrastructure ----
+    /// Redelivery queue + backfill snapshot
+    /// (`{delivery_queue, mqtt_backfill}`).
+    fn delivery_queue(&self) -> ServiceFuture<'_> {
+        Box::pin(async { Err(ServiceError::unavailable("engine not started")) })
+    }
+    /// Retry one queued entry now. Errors: 404 unknown id,
+    /// 409 in flight / queue toggle off.
+    fn delivery_queue_retry(&self, _id: String) -> ServiceFuture<'_> {
+        Box::pin(async { Err(ServiceError::unavailable("engine not started")) })
+    }
+    /// Cancel one queued entry. Errors: 404 unknown id,
+    /// 409 in flight.
+    fn delivery_queue_cancel(&self, _id: String) -> ServiceFuture<'_> {
+        Box::pin(async { Err(ServiceError::unavailable("engine not started")) })
+    }
+    /// Ping the saved monitor URL once (never a request-supplied
+    /// URL). 400 when no URL is configured.
+    fn monitor_test(&self) -> ServiceFuture<'_> {
+        Box::pin(async { Err(ServiceError::unavailable("engine not started")) })
+    }
+    /// Signed action-button callback (ntfy/Gotify). The token is
+    /// the credential; the route is exempt from console auth.
+    fn action_callback(&self, _token: String) -> ServiceFuture<'_> {
+        Box::pin(async { Err(ServiceError::unavailable("engine not started")) })
+    }
+    /// Action-button wiring status (Go /api/v1/actions/status).
+    fn actions_status(&self) -> ServiceFuture<'_> {
+        Box::pin(async { Err(ServiceError::unavailable("engine not started")) })
+    }
 }
 
 /// Honest placeholder used when no engine is attached (unit tests):

@@ -23,7 +23,7 @@ USER 65534:65534
 EXPOSE 8000
 
 LABEL org.opencontainers.image.title="frigate-notify-plus (Rust prerelease)" \
-      org.opencontainers.image.description="Rust rewrite M1 simple-mode MVP prerelease; not an in-place upgrade for existing installs. latest remains the Go release until GA." \
+      org.opencontainers.image.description="Rust rewrite v1.0.0-rc.1 (M3) release candidate; not an in-place upgrade for existing installs. latest remains the Go release until GA." \
       org.opencontainers.image.source="https://github.com/izerok/frigate-notify-plus" \
       org.opencontainers.image.licenses="MIT"
 
