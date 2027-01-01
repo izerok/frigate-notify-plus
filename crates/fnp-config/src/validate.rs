@@ -189,7 +189,15 @@ pub fn validate(t: &TypedConfig, effective: &Json) -> Validation {
                 format!("scheduled summary {:?} enabled with no times", task.id),
             );
         }
+        let mut seen_times: Vec<&String> = Vec::new();
         for time in &task.times {
+            if seen_times.contains(&time) {
+                err(
+                    &mut v,
+                    format!("scheduled summary {:?} duplicate time {time:?}", task.id),
+                );
+            }
+            seen_times.push(time);
             if !is_hhmm(time) {
                 err(
                     &mut v,

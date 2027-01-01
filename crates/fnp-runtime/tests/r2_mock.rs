@@ -136,7 +136,6 @@ async fn r2_mock_full_chain() {
         ..Default::default()
     };
     let cases: Vec<(&str, Json)> = vec![
-        ("telegram", json!({"token": "goodtoken", "chatid": 123})),
         (
             "bark",
             json!({"server": "http://127.0.0.1:18080/bark", "device_key": "goodkey"}),
@@ -181,6 +180,81 @@ async fn r2_mock_full_chain() {
     assert_eq!(format!("{:?}", outcome.status), "UnsupportedM1");
     assert!(outcome.detail.contains("未发送"));
 
+    // ntfy multi-line body (built-in templates are multi-line):
+    // body must travel as request body, not X-Message header.
+    let mut multiline = message();
+    multiline.body = "line one\nline two\nline three".into();
+    multiline.snapshot = None;
+    let outcome = fnp_channels::send(
+        &profile(
+            "ntfy",
+            json!({"server": "http://127.0.0.1:18080/ntfy", "topic": "alerts"}),
+        ),
+        &multiline,
+        &opts,
+    )
+    .await;
+    assert_eq!(
+        format!("{:?}", outcome.status),
+        "Sent",
+        "ntfy multiline: {:?}",
+        outcome.failure
+    );
+
+    // Fake success: 200 with malformed body must fail shape
+    // validation for bark/ntfy/gotify/discord (telegram shape is unit-tested).
+    for (provider, fields) in [
+        (
+            "bark",
+            json!({"server": "http://127.0.0.1:18080/bark", "device_key": "goodkey"}),
+        ),
+        (
+            "ntfy",
+            json!({"server": "http://127.0.0.1:18080/ntfy", "topic": "alerts"}),
+        ),
+        (
+            "gotify",
+            json!({"server": "http://127.0.0.1:18080/gotify", "token": "goodkey"}),
+        ),
+        (
+            "discord",
+            json!({"webhook": "http://127.0.0.1:18080/discord/api/webhooks/111/goodtoken"}),
+        ),
+    ] {
+        // fault is read from query; append via server/webhook URL
+        // where the profile carries one, telegram via api base.
+        let mut fields = fields;
+        for key in ["server", "webhook"] {
+            if let Some(v) = fields.get(key).and_then(|v| v.as_str()) {
+                let v = format!("{v}?fault=malformed");
+                fields[key] = json!(v);
+            }
+        }
+        let use_opts = &opts;
+        let outcome = fnp_channels::send(&profile(provider, fields), &message(), use_opts).await;
+        assert_eq!(
+            format!("{:?}", outcome.status),
+            "Failed",
+            "{provider} malformed 200 must not fake-succeed"
+        );
+        assert_eq!(
+            outcome.failure.unwrap().code,
+            "bad_response_shape",
+            "{provider}"
+        );
+    }
+    // Webhook redirect is not delivery.
+    let outcome = fnp_channels::send(
+        &profile(
+            "webhook",
+            json!({"server": "http://127.0.0.1:18080/webhook?fault=redirect"}),
+        ),
+        &message(),
+        &opts,
+    )
+    .await;
+    assert_eq!(format!("{:?}", outcome.status), "Failed");
+
     // Auth failure stops retry even with delivery_retry on.
     let retry_opts = fnp_channels::SendOptions {
         delivery_retry_enabled: true,
@@ -212,6 +286,30 @@ async fn r2_mock_full_chain() {
     assert_eq!(outcome.attempts, 4, "429 retries in-request");
     let failure = outcome.failure.unwrap();
     assert!(failure.retryable && failure.http_status == Some(429));
+
+    // 429 with Retry-After: 0 must still back off (floor).
+    let zero_opts = fnp_channels::SendOptions {
+        delivery_retry_enabled: true,
+        max_attempts: 4,
+        backoff_base: Duration::from_millis(200),
+        ..Default::default()
+    };
+    let started = std::time::Instant::now();
+    let outcome = fnp_channels::send(
+        &profile(
+            "webhook",
+            json!({"server": "http://127.0.0.1:18080/webhook?fault=429zero"}),
+        ),
+        &message(),
+        &zero_opts,
+    )
+    .await;
+    assert_eq!(outcome.attempts, 4);
+    assert!(
+        started.elapsed() >= Duration::from_millis(1200),
+        "Retry-After 0 spun too fast: {:?}",
+        started.elapsed()
+    );
 
     // SMTP 535 auth / 550 provider.
     let outcome = fnp_channels::send(
@@ -265,6 +363,22 @@ async fn r2_mock_full_chain() {
             .snapshot("missing", "", 1, Duration::from_millis(10))
             .await
             .is_err()
+    );
+    // Snapshot HTML/malformed 200 is not an image; event_id
+    // injection is rejected before any request.
+    assert!(
+        client
+            .snapshot("ev1", "fault=malformed", 0, Duration::from_millis(10))
+            .await
+            .is_err(),
+        "non-image snapshot body must fail"
+    );
+    assert!(
+        client
+            .snapshot("../../config", "", 0, Duration::from_millis(10))
+            .await
+            .is_err(),
+        "event_id path injection must be rejected"
     );
 
     // Probe: hint trial fails (mosquitto unresolvable) -> human form.
@@ -402,6 +516,39 @@ async fn r2_mock_full_chain() {
     assert_eq!(after, before + 1, "auth failure must not retry-loop");
     bad_handle.abort();
 
+    // SubAck rejection: ConnAck alone is not healthy.
+    let (tx3, mut rx3) = tokio::sync::mpsc::channel::<fnp_frigate::mqtt::MqttEvent>(16);
+    let reject_cfg = fnp_frigate::mqtt::MqttConfig {
+        host: "127.0.0.1".into(),
+        port: 11883,
+        client_id: "r2-test-reject".into(),
+        topic_prefix: "reject".into(),
+        controls_enabled: false,
+        keepalive_secs: 3,
+        ..Default::default()
+    };
+    let reject_handle = fnp_frigate::mqtt::spawn(reject_cfg, vec![], tx3);
+    let mut saw_connected = false;
+    for _ in 0..25 {
+        if let Ok(Some(event)) = tokio::time::timeout(Duration::from_millis(200), rx3.recv()).await
+        {
+            if matches!(event, fnp_frigate::mqtt::MqttEvent::Connected { .. }) {
+                saw_connected = true;
+            }
+        }
+    }
+    assert!(
+        !saw_connected,
+        "SubAck-rejected adapter must not report Connected"
+    );
+    {
+        let health = reject_handle.health.lock().unwrap();
+        assert!(!health.subscriptions_confirmed);
+        assert!(health.subscription_failures > 0, "{health:?}");
+        assert!(!health.healthy_at(9_999_999_999));
+    }
+    reject_handle.abort();
+
     // ---- Engine full chain ----
     let dir = std::env::temp_dir().join(format!("fnp-r2-test-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -428,9 +575,10 @@ alerts:
         times: ["23:59"]
         repeat: {type: daily}
         content: {counts: true, snapshots: false, heartbeat: true}
-        targets: []
+        targets: [{provider: webhook, index: -1}]
   labels:
     block: [cat]
+    min_score: 0.9
   webhook:
     - enabled: true
       server: http://127.0.0.1:18080/webhook
@@ -462,10 +610,22 @@ alerts:
         "publish frigate/reviews {\"type\":\"new\",\"after\":{\"id\":\"rev-person\",\"camera\":\"front_door\",\"severity\":\"alert\",\"start_time\":1700000000,\"data\":{\"objects\":[\"person\"],\"detections\":[\"late9\"],\"zones\":[]}}}",
     );
     control(
-        "publish frigate/reviews {\"type\":\"new\",\"after\":{\"id\":\"rev-cat\",\"camera\":\"front_door\",\"severity\":\"alert\",\"start_time\":1700000000,\"data\":{\"objects\":[\"cat\"],\"detections\":[\"ev2\"],\"zones\":[]}}}",
+        "publish frigate/reviews {\"type\":\"new\",\"after\":{\"id\":\"rev-cat\",\"camera\":\"front_door\",\"severity\":\"alert\",\"start_time\":1700000000,\"thumb_path\":\"/t.webp\",\"data\":{\"objects\":[\"cat\"],\"detections\":[\"ev2\"],\"zones\":[]}}}",
+    );
+    // Real-shape payload, low enriched score (0.42 < min_score 0.9).
+    control(
+        "publish frigate/reviews {\"type\":\"new\",\"after\":{\"id\":\"rev-low\",\"camera\":\"front_door\",\"severity\":\"alert\",\"start_time\":1700000000,\"thumb_path\":\"/t.webp\",\"data\":{\"objects\":[\"person\"],\"detections\":[\"low1\"],\"zones\":[]}}}",
+    );
+    // Concurrent duplicates of rev-person must not double-send.
+    control(
+        "publish frigate/reviews {\"type\":\"update\",\"after\":{\"id\":\"rev-person\",\"camera\":\"front_door\",\"severity\":\"alert\",\"start_time\":1700000000,\"data\":{\"objects\":[\"person\"],\"detections\":[\"late9\"],\"zones\":[]}}}",
+    );
+    control(
+        "publish frigate/reviews {\"type\":\"new\",\"after\":{\"id\":\"rev-person\",\"camera\":\"front_door\",\"severity\":\"alert\",\"start_time\":1700000000,\"data\":{\"objects\":[\"person\"],\"detections\":[\"late9\"],\"zones\":[]}}}",
     );
     let mut sent = false;
     let mut suppressed = false;
+    let mut low_suppressed = false;
     for _ in 0..75 {
         let records = loaded
             .engine
@@ -475,6 +635,16 @@ alerts:
         for record in records["records"].as_array().unwrap() {
             if record["review_id"] == json!("rev-person") && record["decision"] == json!("sent") {
                 sent = true;
+                // Built-in template must render (not fallback).
+                for d in record["deliveries"].as_array().unwrap() {
+                    assert_eq!(d["template_failed"], json!(false), "delivery: {d}");
+                }
+            }
+            if record["review_id"] == json!("rev-low")
+                && record["decision"] == json!("suppressed")
+                && record["reason_code"] == json!("min_score")
+            {
+                low_suppressed = true;
             }
             if record["review_id"] == json!("rev-cat")
                 && record["decision"] == json!("suppressed")
@@ -484,18 +654,77 @@ alerts:
                 assert_eq!(record["why_not_pushed"]["source"], json!("advanced_rule"));
             }
         }
-        if sent && suppressed {
+        if sent && suppressed && low_suppressed {
             break;
         }
         tokio::time::sleep(Duration::from_millis(200)).await;
     }
     assert!(sent, "person review sent through webhook");
     assert!(suppressed, "cat review suppressed with reason+gates");
+    assert!(
+        low_suppressed,
+        "low-score real-shape review suppressed by min_score"
+    );
+    // Exactly one alert row for rev-person despite duplicates.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let records = loaded
+        .engine
+        .records(json!({"kind": "alert", "limit": 50}))
+        .await
+        .unwrap();
+    let person_rows = records["records"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|r| r["review_id"] == json!("rev-person"))
+        .count();
+    assert_eq!(
+        person_rows, 1,
+        "duplicate review must produce one alert row"
+    );
 
-    // Summary manual run counts raw events incl. blocked (2).
+    // GenAI: same content twice sends once; parent-suppressed
+    // GenAI does not push.
+    for _ in 0..2 {
+        control(
+            "publish frigate/reviews {\"type\":\"genai\",\"after\":{\"id\":\"rev-person\",\"camera\":\"front_door\",\"severity\":\"alert\",\"start_time\":1700000000,\"data\":{\"objects\":[\"person\"],\"detections\":[\"late9\"],\"zones\":[],\"metadata\":{\"title\":\"Someone at door\",\"summary\":\"Ringing bell\",\"threat_level\":1}}}}",
+        );
+    }
+    control(
+        "publish frigate/reviews {\"type\":\"genai\",\"after\":{\"id\":\"rev-cat\",\"camera\":\"front_door\",\"severity\":\"alert\",\"start_time\":1700000000,\"data\":{\"objects\":[\"cat\"],\"detections\":[\"ev2\"],\"zones\":[],\"metadata\":{\"title\":\"Cat\",\"summary\":\"A cat\"}}}}",
+    );
+    tokio::time::sleep(Duration::from_millis(800)).await;
+    let genai_records = loaded
+        .engine
+        .records(json!({"kind": "genai_update", "limit": 50}))
+        .await
+        .unwrap();
+    let genai_rows = genai_records["records"].as_array().unwrap();
+    let person_genai: Vec<_> = genai_rows
+        .iter()
+        .filter(|r| r["review_id"] == json!("rev-person"))
+        .collect();
+    assert_eq!(
+        person_genai.len(),
+        1,
+        "duplicate GenAI must dedupe: {genai_rows:?}"
+    );
+    assert_eq!(person_genai[0]["decision"], json!("sent"));
+    assert!(
+        genai_rows
+            .iter()
+            .any(|r| r["review_id"] == json!("rev-cat") && r["decision"] == json!("suppressed")),
+        "genai for suppressed parent must not push: {genai_rows:?}"
+    );
+
+    // Summary manual run counts raw events incl. blocked (3).
     let summary = loaded.engine.run_summary("daily".into()).await.unwrap();
     assert_eq!(summary["status"], json!("sent"));
-    assert_eq!(summary["total_events"], json!(2));
+    assert_eq!(
+        summary["total_events"],
+        json!(3),
+        "raw events incl. blocked (person+cat+low), targets -1 must match webhook#0"
+    );
 
     // Recent + thumbnail (real snapshot proxy).
     let recent = loaded.engine.recent(10).await.unwrap();

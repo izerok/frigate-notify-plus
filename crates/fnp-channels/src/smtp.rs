@@ -48,9 +48,18 @@ pub(crate) async fn send_smtp(
     let from_mailbox: Mailbox = from
         .parse()
         .map_err(|_| Failure::config(format!("SMTP from address invalid: {from}")))?;
-    let to_mailbox: Mailbox = recipient
-        .parse()
-        .map_err(|_| Failure::config("SMTP recipient address invalid"))?;
+    let recipients: Vec<Mailbox> = recipient
+        .split([',', ';'])
+        .map(str::trim)
+        .filter(|r| !r.is_empty())
+        .map(|r| {
+            r.parse::<Mailbox>()
+                .map_err(|_| Failure::config("SMTP recipient address invalid"))
+        })
+        .collect::<Result<_, _>>()?;
+    if recipients.is_empty() {
+        return Err(Failure::config("SMTP recipient not configured"));
+    }
 
     // Threading (day/camera) + optional UUID message id, Go shape.
     let thread_key = match profile.get_str("thread").as_str() {
@@ -63,9 +72,11 @@ pub(crate) async fn send_smtp(
             format!("fnp-day-{days}")
         }
     };
-    let mut builder = Email::builder()
-        .from(from_mailbox)
-        .to(to_mailbox)
+    let mut builder = Email::builder().from(from_mailbox);
+    for to in recipients {
+        builder = builder.to(to);
+    }
+    let mut builder = builder
         .subject(rendered.title.clone())
         .header(lettre::message::header::InReplyTo::from(format!(
             "<{thread_key}@frigate-notify-plus>"
@@ -81,10 +92,24 @@ pub(crate) async fn send_smtp(
         builder = builder.message_id(Some(format!("<fnp-{nanos:x}@frigate-notify-plus>")));
     }
 
-    let html_body = if rendered.body.contains('<') {
-        rendered.body.clone()
-    } else {
-        format!("<p>{}</p>", rendered.body.replace('\n', "<br>"))
+    // Escape user/GenAI text, then restore the built-in template's
+    // own <br>/<b> markup so camera/label/GenAI cannot inject HTML.
+    let html_body = {
+        let escaped = rendered
+            .body
+            .replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;");
+        let restored = escaped
+            .replace("&lt;br /&gt;", "<br />")
+            .replace("&lt;br&gt;", "<br>")
+            .replace("&lt;b&gt;", "<b>")
+            .replace("&lt;/b&gt;", "</b>");
+        if restored.contains('<') {
+            restored
+        } else {
+            format!("<p>{}</p>", restored.replace('\n', "<br>"))
+        }
     };
     let email = if message.attach_snapshot {
         if let Some(snapshot) = &message.snapshot {
@@ -134,6 +159,11 @@ pub(crate) async fn send_smtp(
     }
     let user = profile.get_str("user");
     let password = profile.get_str("password");
+    if authtype != "noauth" && user.is_empty() != password.is_empty() {
+        return Err(Failure::config(
+            "SMTP user and password must both be set (or authtype=noauth); refusing silent no-auth downgrade",
+        ));
+    }
     if authtype != "noauth" && !user.is_empty() && !password.is_empty() {
         transport_builder = transport_builder
             .credentials(Credentials::new(user, password))

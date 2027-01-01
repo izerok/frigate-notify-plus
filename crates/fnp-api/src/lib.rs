@@ -264,7 +264,7 @@ async fn capabilities(State(state): State<AppState>, headers: HeaderMap) -> impl
             "authenticated": authenticated,
             "password_set": auth_enabled,
             "risk_warning": if auth_enabled { JsonValue::Null } else {
-                json!("未设置控制台密码：同一局域网内任何人都能打开控制台。建议在设置中设置密码。")
+                json!("未设置控制台密码：同一局域网内任何人都能打开控制台，包括用测试发送向任意地址发请求。建议在设置中设置密码。")
             },
         },
         "channels": fnp_channels::catalogue(),
@@ -283,6 +283,13 @@ async fn capabilities(State(state): State<AppState>, headers: HeaderMap) -> impl
             "template_subset": true,
             "homekit_protocol": false,
         },
+        "known_limitations": [
+            "frontend_not_delivered_r3",
+            "homekit_protocol_not_delivered",
+            "advanced_funnel_m2_quiet_mute_cooldown_routing",
+            "five_channels_unsupported_m1",
+            "smtp_proxy_not_supported",
+        ],
     }))
 }
 

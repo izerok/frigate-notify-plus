@@ -36,15 +36,33 @@ async fn main() {
                 print_help();
                 return;
             }
-            "--data-dir" | "-d" => {
-                options.data_dir = args.next().map(PathBuf::from);
-            }
-            "--config" | "-c" => {
-                options.config_file = args.next().map(PathBuf::from);
-            }
-            "--port" => {
-                options.port = args.next().and_then(|v| v.parse().ok());
-            }
+            "--data-dir" | "-d" => match args.next() {
+                Some(v) => options.data_dir = Some(PathBuf::from(v)),
+                None => {
+                    eprintln!("--data-dir requires a value");
+                    std::process::exit(2);
+                }
+            },
+            "--config" | "-c" => match args.next() {
+                Some(v) => options.config_file = Some(PathBuf::from(v)),
+                None => {
+                    eprintln!("--config requires a value");
+                    std::process::exit(2);
+                }
+            },
+            "--port" => match args.next() {
+                Some(v) => match v.parse::<u16>() {
+                    Ok(port) => options.port = Some(port),
+                    Err(_) => {
+                        eprintln!("invalid --port value: {v} (expected 0-65535)");
+                        std::process::exit(2);
+                    }
+                },
+                None => {
+                    eprintln!("--port requires a value");
+                    std::process::exit(2);
+                }
+            },
             other => {
                 eprintln!("unknown argument: {other} (try --help)");
                 std::process::exit(2);

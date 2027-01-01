@@ -127,7 +127,7 @@ def handle(conn, addr):
                 pid = struct.unpack("!H", data[:2])[0]; off, granted = 2, []
                 while off < len(data):
                     flt, off = parse_str(data, off); q = data[off]; off += 1
-                    c.subs.append((flt, q)); granted.append(q)
+                    c.subs.append((flt, q)); granted.append(128 if flt.startswith('reject/') else q)
                     log(srv="broker", event="subscribe", cid=c.cid, filter=flt, qos=q)
                 c.send(b"\x90" + enc_len(2 + len(granted)) + struct.pack("!H", pid) + bytes(granted))
                 with LOCK: retained = list(RETAINED.items())

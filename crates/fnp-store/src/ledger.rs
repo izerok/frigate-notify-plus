@@ -175,6 +175,9 @@ pub struct Ledger {
     counter: u64,
     /// Lines that did not parse at load (kept count, never fatal).
     pub skipped_lines: usize,
+    /// Last append/update failure, surfaced in status (R2 P1-9:
+    /// ledger failure must not be invisible).
+    pub last_error: Option<String>,
 }
 
 impl Ledger {
@@ -185,6 +188,7 @@ impl Ledger {
             retention: retention.clamp(100, 5000),
             counter: 0,
             skipped_lines: 0,
+            last_error: None,
         }
     }
 
@@ -221,6 +225,12 @@ impl Ledger {
         self.retention = retention.clamp(100, 5000);
     }
 
+    /// Effective retention after clamping (status must show this
+    /// next to the configured value, never silently differ).
+    pub fn retention(&self) -> usize {
+        self.retention
+    }
+
     pub fn len(&self) -> usize {
         self.entries.len()
     }
@@ -249,25 +259,71 @@ impl Ledger {
         if let Some(path) = &self.path {
             use std::io::Write;
             use std::os::unix::fs::PermissionsExt;
-            if let Some(dir) = path.parent() {
-                std::fs::create_dir_all(dir)?;
+            let write_result = (|| -> std::io::Result<()> {
+                if let Some(dir) = path.parent() {
+                    std::fs::create_dir_all(dir)?;
+                }
+                let mut file = std::fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(path)?;
+                let _ = file.set_permissions(std::fs::Permissions::from_mode(0o644));
+                // Single write_all of the whole line: a partial
+                // writeln must not leave a torn row behind.
+                let mut line = serde_json::to_string(&row).unwrap_or_default();
+                line.push('\n');
+                file.write_all(line.as_bytes())?;
+                file.sync_all()
+            })();
+            if let Err(e) = write_result {
+                self.last_error = Some(format!("ledger append failed: {e}"));
+                return Err(e);
             }
-            let mut file = std::fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(path)?;
-            let _ = file.set_permissions(std::fs::Permissions::from_mode(0o644));
-            writeln!(file, "{}", serde_json::to_string(&row).unwrap_or_default())?;
-            file.sync_all()?;
         }
         self.entries.push(row);
-        // Compaction: retention + slack, like Go.
+        self.last_error = None;
+        // Compaction: retention + slack, like Go. A compaction
+        // failure must not lose the id of a row that WAS appended
+        // (R2 P1-9); record it as ledger health instead.
         if self.entries.len() > self.retention + 100 {
             let excess = self.entries.len() - self.retention;
             self.entries.drain(..excess);
-            self.rewrite_file()?;
+            if let Err(e) = self.rewrite_file() {
+                self.last_error = Some(format!(
+                    "ledger compaction rewrite failed (rows kept in memory, bad lines dropped on rewrite): {e}"
+                ));
+            }
         }
         Ok(id)
+    }
+
+    /// Update an existing row in place (placeholder-first flow:
+    /// append `held` before dispatch, then finalize decision /
+    /// deliveries). Rewrites the file atomically; failure is
+    /// recorded in `last_error` and returned, never silent.
+    pub fn update(&mut self, id: &str, entry: &LedgerEntry) -> std::io::Result<bool> {
+        let Some(pos) = self
+            .entries
+            .iter()
+            .rposition(|row| row_str(row, &["id", "ID"]) == id)
+        else {
+            return Ok(false);
+        };
+        let mut row = entry.to_json();
+        if let Some(obj) = row.as_object_mut() {
+            obj.insert("id".into(), json!(id));
+        }
+        self.entries[pos] = row;
+        match self.rewrite_file() {
+            Ok(()) => {
+                self.last_error = None;
+                Ok(true)
+            }
+            Err(e) => {
+                self.last_error = Some(format!("ledger update rewrite failed: {e}"));
+                Err(e)
+            }
+        }
     }
 
     fn rewrite_file(&self) -> std::io::Result<()> {
@@ -356,7 +412,7 @@ impl Ledger {
         let page = filtered
             .into_iter()
             .skip(offset)
-            .take(limit.clamp(1, 500))
+            .take(limit.min(500))
             .cloned()
             .collect();
         (page, total)
@@ -390,8 +446,14 @@ impl Ledger {
             .iter()
             .filter(|row| row_str(row, &["kind", "Kind"]) == "alert")
             .filter_map(|row| {
+                // Malformed rows never pollute summary counts.
+                if row.get("malformed").and_then(|v| v.as_bool()) == Some(true)
+                    || row_str(row, &["camera", "Camera"]).is_empty()
+                {
+                    return None;
+                }
                 let ts = row_ts(row);
-                if ts < window_start || ts > window_end {
+                if ts <= window_start || ts > window_end {
                     return None;
                 }
                 let labels: Vec<String> = row
@@ -422,6 +484,32 @@ impl Ledger {
 
     /// Whether this review already produced an alert entry with a
     /// sending decision (dedupe + GenAI update parenting).
+    /// All alert rows for a review, oldest first (dedupe upgrade /
+    /// update-with-new-label decisions need the full history).
+    pub fn review_alerts(&self, review_id: &str) -> Vec<Json> {
+        if review_id.is_empty() {
+            return Vec::new();
+        }
+        self.entries
+            .iter()
+            .filter(|row| {
+                row_str(row, &["kind", "Kind"]) == "alert"
+                    && row_str(row, &["review_id", "ReviewID"]) == review_id
+            })
+            .cloned()
+            .collect()
+    }
+
+    /// Existing GenAI update row for (review, fingerprint), for
+    /// GenAI dedupe (R2 P1-6).
+    pub fn genai_entry(&self, review_id: &str, fingerprint: &str) -> Option<&Json> {
+        self.entries.iter().rev().find(|row| {
+            row_str(row, &["kind", "Kind"]) == "genai_update"
+                && row_str(row, &["review_id", "ReviewID"]) == review_id
+                && row.get("genai_fingerprint").and_then(|v| v.as_str()) == Some(fingerprint)
+        })
+    }
+
     pub fn review_alert(&self, review_id: &str) -> Option<&Json> {
         if review_id.is_empty() {
             return None;
@@ -479,9 +567,21 @@ impl ScheduleState {
         if !slots.iter().any(|s| s == slot) {
             slots.push(slot.to_string());
         }
-        // Keep the last 64 slots per task; older dates never re-fire.
-        if slots.len() > 64 {
-            let excess = slots.len() - 64;
+        // Prune slots from before yesterday (they can never
+        // re-fire: catch-up is same-day only), then cap generously.
+        // The old flat 64 cap could evict a same-day slot when a
+        // task has >64 times and re-fire it (R2 P2).
+        if let Some(today) = slot.split('@').next().and_then(|d| d.parse::<i64>().ok()) {
+            slots.retain(|s| {
+                s.split('@')
+                    .next()
+                    .and_then(|d| d.parse::<i64>().ok())
+                    .map(|d| d >= today - 1)
+                    .unwrap_or(true)
+            });
+        }
+        if slots.len() > 512 {
+            let excess = slots.len() - 512;
             slots.drain(..excess);
         }
     }
@@ -528,7 +628,7 @@ mod tests {
         // Reload: both rows survive, counting includes suppressed.
         let ledger = Ledger::load_file(path, 2000).unwrap();
         assert_eq!(ledger.len(), 2);
-        let events = ledger.count_events(1798761600, 1798765200);
+        let events = ledger.count_events(1798761599, 1798765200);
         assert_eq!(events.len(), 2);
         assert!(ledger.review_alert("r9").is_some());
     }
@@ -552,6 +652,31 @@ mod tests {
         let (page, _) = ledger.list(None, Some("suppressed"), None, None, 10, 0);
         assert_eq!(page[0]["camera"], "back");
         assert_eq!(ledger.recent_changes(10).len(), 2);
+    }
+
+    #[test]
+    fn placeholder_update_finalizes_same_row() {
+        let path = temp_path("placeholder");
+        let mut ledger = Ledger::load_file(path.clone(), 2000).unwrap();
+        let mut entry = LedgerEntry::new("alert", "held", 1000);
+        entry.camera = "front".into();
+        entry.review_id = "r-held".into();
+        let id = ledger.append(entry.clone()).unwrap();
+        entry.decision = "sent".into();
+        entry.deliveries = json!([{"provider":"webhook","status":"sent"}]);
+        assert!(ledger.update(&id, &entry).unwrap());
+        assert_eq!(ledger.len(), 1, "update must not add a row");
+        assert_eq!(ledger.get(&id).unwrap()["decision"], "sent");
+        let reloaded = Ledger::load_file(path, 2000).unwrap();
+        assert_eq!(reloaded.len(), 1);
+        assert_eq!(reloaded.get(&id).unwrap()["decision"], "sent");
+        // limit=0 returns nothing; malformed rows do not count.
+        let (page, _) = ledger.list(None, None, None, None, 0, 0);
+        assert!(page.is_empty());
+        let mut bad = LedgerEntry::new("alert", "suppressed", 1001);
+        bad.extra.insert("malformed".into(), json!(true));
+        ledger.append(bad).unwrap();
+        assert_eq!(ledger.count_events(999, 2000).len(), 1);
     }
 
     #[test]

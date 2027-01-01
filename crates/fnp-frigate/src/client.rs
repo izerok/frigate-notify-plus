@@ -14,6 +14,74 @@ use serde_json::Value as Json;
 use std::collections::BTreeMap;
 use std::time::Duration;
 
+pub const MAX_SNAPSHOT_BYTES: usize = 10 * 1024 * 1024;
+pub const MAX_JSON_BYTES: usize = 5 * 1024 * 1024;
+
+/// Event ids come from MQTT payloads / old ledger rows and are
+/// interpolated into a URL path carrying the Frigate login cookie.
+/// Only the real Frigate id charset is allowed; anything with
+/// `/ ? # ..` or whitespace is rejected before any request is
+/// made (R2 P1-8 path injection).
+pub fn validate_event_id(event_id: &str) -> Result<&str, Failure> {
+    if event_id.is_empty()
+        || event_id.len() > 128
+        || event_id.contains("..")
+        || !event_id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+    {
+        return Err(Failure::config(format!(
+            "invalid event id {event_id:?}: refusing to build Frigate URL"
+        )));
+    }
+    Ok(event_id)
+}
+
+/// Percent-encode one URL path segment (defence in depth behind
+/// `validate_event_id`, and for channel device keys/topics).
+pub fn encode_path_segment(segment: &str) -> String {
+    let mut out = String::new();
+    for b in segment.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(b as char)
+            }
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
+}
+
+fn looks_like_image(bytes: &[u8], content_type: &str) -> bool {
+    if content_type.starts_with("image/") {
+        return true;
+    }
+    bytes.starts_with(&[0xFF, 0xD8, 0xFF]) // JPEG
+        || bytes.starts_with(&[0x89, b'P', b'N', b'G']) // PNG
+        || (bytes.len() > 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP")
+}
+
+async fn read_capped(resp: reqwest::Response, cap: usize, what: &str) -> Result<Vec<u8>, Failure> {
+    if let Some(len) = resp.content_length() {
+        if len > cap as u64 {
+            return Err(Failure::config(format!(
+                "{what} response too large ({len} bytes, cap {cap})"
+            )));
+        }
+    }
+    let mut resp = resp;
+    let mut buf: Vec<u8> = Vec::new();
+    while let Some(chunk) = resp.chunk().await.map_err(|e| classify_reqwest_error(&e))? {
+        if buf.len() + chunk.len() > cap {
+            return Err(Failure::config(format!(
+                "{what} response exceeded {cap} byte cap"
+            )));
+        }
+        buf.extend_from_slice(&chunk);
+    }
+    Ok(buf)
+}
+
 #[derive(Debug, Clone)]
 pub struct FrigateConfig {
     pub server: String,
@@ -138,9 +206,9 @@ impl FrigateClient {
         if !resp.status().is_success() {
             return Err(classify_http_status(resp.status().as_u16(), None));
         }
-        resp.json::<Json>()
-            .await
-            .map_err(|e| classify_reqwest_error(&e))
+        let bytes = read_capped(resp, MAX_JSON_BYTES, "Frigate JSON").await?;
+        serde_json::from_slice::<Json>(&bytes)
+            .map_err(|e| Failure::config(format!("Frigate response was not valid JSON: {e}")))
     }
 
     pub async fn version(&self) -> Result<String, Failure> {
@@ -148,18 +216,38 @@ impl FrigateClient {
         if !resp.status().is_success() {
             return Err(classify_http_status(resp.status().as_u16(), None));
         }
-        let text = resp.text().await.map_err(|e| classify_reqwest_error(&e))?;
-        Ok(text.trim().trim_matches('"').to_string())
+        let bytes = read_capped(resp, 64 * 1024, "Frigate version").await?;
+        let text = String::from_utf8_lossy(&bytes);
+        let version = text.trim().trim_matches('"').trim().to_string();
+        // A captive-portal / login HTML page on 2xx is not Frigate.
+        let plausible = version.len() <= 64
+            && !version.contains('<')
+            && version.chars().next().is_some_and(|c| c.is_ascii_digit())
+            && version.contains('.');
+        if !plausible {
+            return Err(Failure::config(format!(
+                "Frigate /api/version returned an unexpected body (not a version): {}",
+                version.chars().take(80).collect::<String>()
+            )));
+        }
+        Ok(version)
     }
 
     /// Camera list + track-label union + MQTT hint from /api/config.
     pub async fn cameras_and_hint(&self) -> Result<(Vec<CameraInfo>, Option<MqttHint>), Failure> {
         let config = self.get_json("/api/config").await?;
+        if config.get("cameras").and_then(|v| v.as_object()).is_none() {
+            return Err(Failure::config(
+                "Frigate /api/config has no cameras object (peer may not be Frigate)",
+            ));
+        }
         Ok(parse_config_cameras(&config))
     }
 
     pub async fn event(&self, event_id: &str) -> Result<Json, Failure> {
-        self.get_json(&format!("/api/events/{event_id}")).await
+        let event_id = validate_event_id(event_id)?;
+        self.get_json(&format!("/api/events/{}", encode_path_segment(event_id)))
+            .await
     }
 
     /// Snapshot bytes with late-ready retry: Frigate 404s until the
@@ -172,10 +260,14 @@ impl FrigateClient {
         max_retries: u32,
         interval: Duration,
     ) -> Result<Vec<u8>, Failure> {
+        let event_id = validate_event_id(event_id)?;
         let path = if query.is_empty() {
-            format!("/api/events/{event_id}/snapshot.jpg")
+            format!("/api/events/{}/snapshot.jpg", encode_path_segment(event_id))
         } else {
-            format!("/api/events/{event_id}/snapshot.jpg?{query}")
+            format!(
+                "/api/events/{}/snapshot.jpg?{query}",
+                encode_path_segment(event_id)
+            )
         };
         let mut attempt = 0;
         loop {
@@ -183,8 +275,22 @@ impl FrigateClient {
             let resp = self.get(&path).await?;
             let status = resp.status().as_u16();
             if resp.status().is_success() {
-                let bytes = resp.bytes().await.map_err(|e| classify_reqwest_error(&e))?;
-                return Ok(bytes.to_vec());
+                let content_type = resp
+                    .headers()
+                    .get(reqwest::header::CONTENT_TYPE)
+                    .and_then(|v| v.to_str().ok())
+                    .unwrap_or_default()
+                    .to_string();
+                let bytes = read_capped(resp, MAX_SNAPSHOT_BYTES, "snapshot").await?;
+                // A login page / HTML error on 2xx is not a snapshot;
+                // never hand it to channels as image/jpeg (P1-8).
+                if bytes.is_empty() || !looks_like_image(&bytes, &content_type) {
+                    return Err(Failure::config(format!(
+                        "snapshot response is not an image (content-type {content_type:?}, {} bytes)",
+                        bytes.len()
+                    )));
+                }
+                return Ok(bytes);
             }
             let failure = classify_http_status(status, None);
             if status == 404 && attempt <= max_retries {
@@ -258,6 +364,12 @@ pub struct ProbeResult {
     /// full-auto MQTT discovery.
     pub message: String,
     pub failure: Option<Failure>,
+    /// Whether stored MQTT credentials were sent on the trial
+    /// connection. The engine only allows that to a hint host that
+    /// matches the configured MQTT/Frigate host (R2 P1-7); the UI
+    /// must show this honestly.
+    #[serde(default)]
+    pub mqtt_credentials_sent: bool,
 }
 
 /// Probe a Frigate address. `present_mqtt_keys` lists config paths
@@ -285,6 +397,7 @@ where
         human_form_needed: true,
         message: String::new(),
         failure: None,
+        mqtt_credentials_sent: false,
     };
     let client = match FrigateClient::new(cfg) {
         Ok(c) => c,
@@ -374,6 +487,26 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn event_id_injection_rejected() {
+        for bad in [
+            "../../config",
+            "x?y=1",
+            "x#frag",
+            "a/b",
+            "",
+            "a b",
+            "..",
+            "a\\b",
+        ] {
+            assert!(validate_event_id(bad).is_err(), "{bad:?}");
+        }
+        assert!(validate_event_id("1735689600.123-abc_DEF").is_ok());
+        assert_eq!(encode_path_segment("a/b?c"), "a%2Fb%3Fc");
+        assert!(looks_like_image(&[0xFF, 0xD8, 0xFF, 0xE0], "text/html"));
+        assert!(!looks_like_image(b"<html>login</html>", "text/html"));
+    }
 
     #[test]
     fn parse_cameras_and_hint() {

@@ -147,6 +147,18 @@ pub struct Detection {
     pub has_snapshot: bool,
     #[serde(default)]
     pub has_clip: bool,
+    /// False when score/media came only from the reviews payload
+    /// (real Frigate reviews carry ids+objects, no score/media);
+    /// runtime enrichment via /api/events/{id} sets this true.
+    /// Unknown must never be treated as known-good (R2 P0-2).
+    #[serde(default)]
+    pub media_known: bool,
+    #[serde(default)]
+    pub license_plate: String,
+    #[serde(default)]
+    pub license_plate_score: Option<f64>,
+    #[serde(default)]
+    pub area: Option<f64>,
 }
 
 /// A review as the judgement funnel sees it (parsed in fnp-frigate).
@@ -235,6 +247,9 @@ pub struct JudgeConfig {
     /// `alerts.general.notify_detections`.
     pub notify_detections: bool,
     pub global_enabled: bool,
+    /// Which all-kind switch is off (slug), when known: a custom
+    /// all switch must not be reported as the master switch.
+    pub global_off_detail: String,
     /// AND over instant-kind switches (SPEC §1.3).
     pub instant_enabled: bool,
     /// `camera_<id>` switch state; `None` = no switch row = on.
@@ -300,15 +315,36 @@ pub fn judge_instant(event: &ReviewEvent, cfg: &JudgeConfig) -> Decision {
     }
     gates.push(GateOutcome::pass("camera_excluded"));
 
-    if !event.has_clip() && !event.has_snapshot() {
+    // Media gate only on known media. Real reviews payloads do not
+    // carry has_clip/has_snapshot; enrichment fills them. Unknown
+    // media is an explicit skip gate, never a silent pass, and
+    // never a fabricated has_clip=true (R2 P0-2).
+    let media_known =
+        event.detections.iter().any(|d| d.media_known) || !event.thumb_path.is_empty();
+    if media_known && !event.has_clip() && !event.has_snapshot() {
         gates.push(GateOutcome::drop("media", "no clip and no snapshot"));
         return suppressed("no_media", gates, "no clip and no snapshot".into());
     }
-    gates.push(GateOutcome::pass("media"));
+    if media_known {
+        gates.push(GateOutcome::pass("media"));
+    } else {
+        gates.push(GateOutcome::skip(
+            "media",
+            "media unknown: reviews payload carries no clip/snapshot flags and enrichment did not confirm",
+        ));
+    }
 
     if cfg.nosnap_drop && !event.has_snapshot() {
-        gates.push(GateOutcome::drop("nosnap", "nosnap=drop, no snapshot"));
-        return suppressed("nosnap", gates, "no snapshot (nosnap=drop)".into());
+        // nosnap=drop is an explicit user rule: unknown snapshot
+        // cannot prove a snapshot exists, so it drops with the
+        // unknown stated, instead of silently sending.
+        let detail = if media_known {
+            "nosnap=drop, no snapshot"
+        } else {
+            "nosnap=drop, snapshot unknown (enrichment unavailable)"
+        };
+        gates.push(GateOutcome::drop("nosnap", detail));
+        return suppressed("nosnap", gates, detail.into());
     }
     gates.push(GateOutcome::pass("nosnap"));
 
@@ -340,6 +376,27 @@ pub fn judge_instant(event: &ReviewEvent, cfg: &JudgeConfig) -> Decision {
 
     if cfg.labels_min_score > 0.0 {
         for d in &event.detections {
+            if d.label.is_empty() {
+                continue;
+            }
+            // Unknown score must not silently pass a configured
+            // min_score (real reviews payloads have no score until
+            // enrichment). Fail closed with the reason stated.
+            if d.score.is_none() {
+                gates.push(GateOutcome::drop(
+                    "min_score",
+                    format!(
+                        "label {} score unknown (enrichment unavailable), min_score {:.2} cannot be verified",
+                        d.label, cfg.labels_min_score
+                    ),
+                ));
+                return suppressed(
+                    "min_score",
+                    gates,
+                    "score unknown; min_score cannot be verified (Frigate event lookup failed)"
+                        .into(),
+                );
+            }
             if let Some(score) = d.score {
                 if score < cfg.labels_min_score {
                     gates.push(GateOutcome::drop(
@@ -363,7 +420,12 @@ pub fn judge_instant(event: &ReviewEvent, cfg: &JudgeConfig) -> Decision {
     // Switch gates (SPEC §1.3): global, then camera, then instant AND.
     if !cfg.global_enabled {
         gates.push(GateOutcome::drop("switches", "global switch off"));
-        return suppressed("global_switch_off", gates, "global switch is off".into());
+        let detail = if cfg.global_off_detail.is_empty() {
+            "global switch is off".to_string()
+        } else {
+            cfg.global_off_detail.clone()
+        };
+        return suppressed("global_switch_off", gates, detail);
     }
     if cfg.camera_switch_enabled == Some(false) {
         gates.push(GateOutcome::drop(
@@ -437,7 +499,7 @@ pub fn summarize(events: &[CountEvent], window_start: i64, window_end: i64) -> S
         window_end,
     };
     for e in events {
-        if e.ts < window_start || e.ts > window_end {
+        if e.ts <= window_start || e.ts > window_end {
             continue;
         }
         counts.total_events += 1;
@@ -522,7 +584,12 @@ pub fn due_slots(task: &SummaryTask, now: &LocalNow, fired_slots: &[String]) -> 
         return Vec::new();
     }
     let mut due = Vec::new();
+    let mut seen_times: Vec<&str> = Vec::new();
     for time in &task.times {
+        if seen_times.contains(&time.as_str()) {
+            continue; // duplicate configured times fire once
+        }
+        seen_times.push(time.as_str());
         let Some(minute) = parse_hhmm(time) else {
             continue;
         };
@@ -565,6 +632,7 @@ pub fn reason_source(reason_code: &str, detail: &str) -> &'static str {
             "channel"
         }
         "template_render_failed" => "template",
+        "malformed_review" => "filter",
         _ => "filter",
     }
 }
@@ -711,6 +779,7 @@ mod tests {
                     score: Some(0.9),
                     has_snapshot: true,
                     has_clip: true,
+                    media_known: true,
                     ..Default::default()
                 })
                 .collect(),
@@ -869,7 +938,7 @@ mod tests {
                 ts: 50, // outside window
             },
         ];
-        let counts = summarize(&events, 100, 300);
+        let counts = summarize(&events, 99, 300);
         assert_eq!(counts.total_events, 3);
         assert_eq!(
             counts.by_camera_label[&("front".into(), "person".into())],
@@ -910,6 +979,69 @@ mod tests {
         let mut off = task.clone();
         off.enabled = false;
         assert!(due_slots(&off, &monday_9, &[]).is_empty());
+    }
+
+    #[test]
+    fn unknown_score_fails_closed_and_unknown_media_is_skip_gate() {
+        // Real Frigate reviews shape: ids+objects, no score/media.
+        let mut e = event("front", &["person"]);
+        e.detections[0].score = None;
+        e.detections[0].has_clip = false;
+        e.detections[0].has_snapshot = false;
+        e.detections[0].media_known = false;
+        let mut c = cfg();
+        c.labels_min_score = 0.9;
+        let d = judge_instant(&e, &c);
+        assert_eq!(d.reason_code.as_deref(), Some("min_score"));
+        assert!(d.detail.contains("unknown"), "{}", d.detail);
+        // Without min_score, unknown media sends but gate is skip,
+        // not a fabricated pass.
+        let d = judge_instant(&e, &cfg());
+        assert!(d.send, "{d:?}");
+        assert!(
+            d.gates
+                .iter()
+                .any(|g| g.gate == "media" && g.outcome == GateOutcomeKind::Skip)
+        );
+        // Known no-media still drops.
+        e.detections[0].media_known = true;
+        assert_eq!(
+            judge_instant(&e, &cfg()).reason_code.as_deref(),
+            Some("no_media")
+        );
+        // nosnap=drop with unknown snapshot drops explicitly.
+        e.detections[0].media_known = false;
+        let mut c = cfg();
+        c.nosnap_drop = true;
+        let d = judge_instant(&e, &c);
+        assert_eq!(d.reason_code.as_deref(), Some("nosnap"));
+        assert!(d.detail.contains("unknown"));
+    }
+
+    #[test]
+    fn due_slots_dedupes_duplicate_times() {
+        let task = SummaryTask {
+            id: "t".into(),
+            enabled: true,
+            times: vec!["08:00".into(), "08:00".into(), "09:00".into()],
+            repeat_type: "daily".into(),
+            weekdays: vec![],
+            content_counts: true,
+            content_snapshots: false,
+            content_heartbeat: true,
+            targets: vec![],
+            simple_managed: true,
+        };
+        let now = LocalNow {
+            date_days: 20000,
+            weekday: 1,
+            minute_of_day: 10 * 60,
+            unix: 0,
+        };
+        assert_eq!(
+            due_slots(&task, &now, &[]),
+            vec!["20000@08:00", "20000@09:00"]
+        );
     }
 
     #[test]

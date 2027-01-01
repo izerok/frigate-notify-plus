@@ -37,7 +37,10 @@ class H(BaseHTTPRequestHandler):
         self.end_headers()
         if body: self.wfile.write(body)
     def _fault(self, q):
-        return self.headers.get("X-Fault") or (q.get("fault") or [None])[0]
+        fault = self.headers.get("X-Fault") or (q.get("fault") or [None])[0]
+        # Allow ?fault=malformed/<path> so base-URL profiles
+        # (bark/ntfy/gotify server prefix) can inject faults.
+        return fault.split("/")[0] if fault else fault
     def _handle(self, method):
         u = urlparse(self.path); path, q = u.path, parse_qs(u.query)
         n = int(self.headers.get("Content-Length") or 0)
@@ -53,6 +56,9 @@ class H(BaseHTTPRequestHandler):
         if fault == "slow12": time.sleep(12)
         if fault in ("400","401","403","404","500","503"):
             return self._send(int(fault), {"error": f"mock {fault}"})
+        if fault == "429zero":
+            return self._send(429, {"ok": False, "error_code": 429},
+                              extra={"Retry-After": "0"})
         if fault == "429":
             return self._send(429, {"ok": False, "error_code": 429, "description": "Too Many Requests: retry after 2"},
                               extra={"Retry-After": "2"})
@@ -88,8 +94,12 @@ class H(BaseHTTPRequestHandler):
             if eid == "missing": return self._send(404, {"message": "no snapshot"})
             return self._send(200, JPEG, "image/jpeg")
         if path.startswith("/api/events/"):
-            return self._send(200, {"id": path.split("/")[3], "camera": "front_door", "label": "person",
-                                    "has_snapshot": True, "has_clip": True, "top_score": 0.91})
+            eid = path.split("/")[3]
+            score = 0.42 if eid.startswith("low") else 0.91
+            return self._send(200, {"id": eid, "camera": "front_door", "label": "person",
+                                    "has_snapshot": True, "has_clip": True, "top_score": score,
+                                    "sub_label": ["Alice", 0.9], "zones": ["porch"],
+                                    "data": {"top_score": score, "score": score}})
         if path == "/api/events":
             with LOCK: return self._send(200, list(EVENTS))
         if path == "/__inject" and method == "POST":

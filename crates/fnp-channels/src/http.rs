@@ -15,6 +15,10 @@ pub fn build_client(
 ) -> Result<reqwest::Client, Failure> {
     let mut builder = reqwest::Client::builder()
         .no_proxy()
+        // Never follow redirects on channel POSTs: a 302 to a
+        // login page answering 200 must not count as delivered
+        // (R2 P1-1). 3xx is classified as a provider failure.
+        .redirect(reqwest::redirect::Policy::none())
         .timeout(timeout)
         .connect_timeout(Duration::from_secs(5))
         .user_agent(concat!("frigate-notify-plus/", env!("CARGO_PKG_VERSION")));

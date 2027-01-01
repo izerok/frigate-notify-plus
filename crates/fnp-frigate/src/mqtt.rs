@@ -102,6 +102,15 @@ pub struct MqttHealth {
     pub last_error_code: Option<String>,
     pub last_error_message: Option<String>,
     pub keepalive_secs: u64,
+    /// True only after every subscription was SubAck-confirmed.
+    /// ConnAck alone is not healthy: an ACL-rejected subscription
+    /// otherwise looks connected while receiving nothing (P1-10).
+    pub subscriptions_confirmed: bool,
+    pub subscription_failures: u64,
+    /// Events dropped because the consumer channel was full
+    /// (poll must never block on a slow consumer).
+    pub dropped_events: u64,
+    pub consecutive_config_errors: u64,
 }
 
 impl Default for MqttHealth {
@@ -116,6 +125,10 @@ impl Default for MqttHealth {
             last_error_code: None,
             last_error_message: None,
             keepalive_secs: MAX_KEEPALIVE_SECS,
+            subscriptions_confirmed: false,
+            subscription_failures: 0,
+            dropped_events: 0,
+            consecutive_config_errors: 0,
         }
     }
 }
@@ -125,7 +138,7 @@ impl MqttHealth {
     /// keepalive*2+5s (our own clock; half-open sockets fail this
     /// even while the library still thinks it is connected).
     pub fn healthy_at(&self, now_unix: i64) -> bool {
-        if self.state != MqttState::Connected {
+        if self.state != MqttState::Connected || !self.subscriptions_confirmed {
             return false;
         }
         match self.last_packet_unix {
@@ -286,6 +299,12 @@ pub fn spawn(
     }
 }
 
+fn emit(events: &mpsc::Sender<MqttEvent>, health: &Arc<Mutex<MqttHealth>>, event: MqttEvent) {
+    if events.try_send(event).is_err() {
+        lock(health).dropped_events += 1;
+    }
+}
+
 enum Internal {
     SubscribeAll,
     PublishRetained,
@@ -316,20 +335,33 @@ async fn run_adapter(
         let client = client.clone();
         let cfg = cfg.clone();
         let retained = retained.clone();
+        let health = health.clone();
         tokio::spawn(async move {
             loop {
                 tokio::select! {
                     cmd = command_rx.recv() => {
                         match cmd {
                             Some(MqttCommand::Publish { topic, payload, qos, retain }) => {
-                                let _ = client.publish(topic, qos, retain, payload).await;
+                                if let Err(e) = client.publish(topic, qos, retain, payload).await {
+                                    let mut h = lock(&health);
+                                    h.last_error_code = Some("mqtt_publish".into());
+                                    h.last_error_message = Some(format!("publish failed: {e}"));
+                                }
                             }
                             Some(MqttCommand::SetRetained(state)) => {
                                 *lock(&retained) = state.clone();
-                                for (topic, payload) in state {
-                                    let _ = client
-                                        .publish(topic, QoS::AtLeastOnce, true, payload)
-                                        .await;
+                                if cfg.controls_enabled {
+                                    for (topic, payload) in state {
+                                        if let Err(e) = client
+                                            .publish(topic, QoS::AtLeastOnce, true, payload)
+                                            .await
+                                        {
+                                            let mut h = lock(&health);
+                                            h.last_error_code = Some("mqtt_publish".into());
+                                            h.last_error_message =
+                                                Some(format!("retained publish failed: {e}"));
+                                        }
+                                    }
                                 }
                             }
                             Some(MqttCommand::Shutdown) | None => {
@@ -342,15 +374,23 @@ async fn run_adapter(
                         match internal {
                             Some(Internal::SubscribeAll) => {
                                 for (topic, qos) in subscriptions(&cfg) {
-                                    let _ = client.subscribe(topic, qos).await;
+                                    if let Err(e) = client.subscribe(topic.clone(), qos).await {
+                                        let mut h = lock(&health);
+                                        h.subscription_failures += 1;
+                                        h.last_error_code = Some("mqtt_subscribe".into());
+                                        h.last_error_message =
+                                            Some(format!("subscribe {topic} failed: {e}"));
+                                    }
                                 }
                             }
                             Some(Internal::PublishRetained) => {
-                                let state = lock(&retained).clone();
-                                for (topic, payload) in state {
-                                    let _ = client
-                                        .publish(topic, QoS::AtLeastOnce, true, payload)
-                                        .await;
+                                if cfg.controls_enabled {
+                                    let state = lock(&retained).clone();
+                                    for (topic, payload) in state {
+                                        let _ = client
+                                            .publish(topic, QoS::AtLeastOnce, true, payload)
+                                            .await;
+                                    }
                                 }
                             }
                             None => break,
@@ -365,6 +405,8 @@ async fn run_adapter(
     let mut backoff = Duration::from_secs(1);
     let mut reconnects: u64 = 0;
     let mut ever_connected = false;
+    let mut pending_subacks: usize = 0;
+    let mut suback_failed = false;
     loop {
         match eventloop.poll().await {
             Ok(Event::Incoming(Packet::ConnAck(ack))) => {
@@ -387,10 +429,10 @@ async fn run_adapter(
                     }
                     if auth {
                         // Pitfall 6: stop retrying on auth failure.
-                        let _ = events.send(MqttEvent::AuthFailed { failure }).await;
+                        emit(&events, &health, MqttEvent::AuthFailed { failure });
                         break;
                     }
-                    let _ = events.send(MqttEvent::Disconnected { failure }).await;
+                    emit(&events, &health, MqttEvent::Disconnected { failure });
                     tokio::time::sleep(backoff).await;
                     backoff = (backoff * 2).min(Duration::from_secs(30));
                     continue;
@@ -400,30 +442,77 @@ async fn run_adapter(
                 }
                 ever_connected = true;
                 backoff = Duration::from_secs(1);
+                pending_subacks = subscriptions(&cfg).len();
+                suback_failed = false;
                 {
                     let mut h = lock(&health);
-                    h.state = MqttState::Connected;
+                    // Connecting until SubAcks confirm (P1-10).
+                    h.state = MqttState::Connecting;
+                    h.subscriptions_confirmed = false;
                     h.connected_since_unix = Some(now_unix());
-                    h.disconnected_since_unix = None;
                     h.last_packet_unix = Some(now_unix());
                     h.reconnects = reconnects;
-                    h.last_error_code = None;
-                    h.last_error_message = None;
+                    h.consecutive_config_errors = 0;
                 }
                 // Pitfall 2: full resubscribe + retained republish
                 // on every ConnAck, in that order.
                 let _ = internal_tx.send(Internal::SubscribeAll).await;
                 let _ = internal_tx.send(Internal::PublishRetained).await;
-                let _ = events.send(MqttEvent::Connected { reconnects }).await;
             }
             Ok(Event::Incoming(Packet::Publish(publish))) => {
                 lock(&health).last_packet_unix = Some(now_unix());
-                let _ = events
-                    .send(MqttEvent::Message {
+                emit(
+                    &events,
+                    &health,
+                    MqttEvent::Message {
                         topic: publish.topic,
                         payload: publish.payload.to_vec(),
-                    })
-                    .await;
+                    },
+                );
+            }
+            Ok(Event::Incoming(Packet::SubAck(ack))) => {
+                lock(&health).last_packet_unix = Some(now_unix());
+                let rejected = ack
+                    .return_codes
+                    .iter()
+                    .any(|c| matches!(c, rumqttc::SubscribeReasonCode::Failure));
+                if rejected {
+                    suback_failed = true;
+                    let mut h = lock(&health);
+                    h.subscription_failures += 1;
+                    h.state = MqttState::ConfigError;
+                    h.subscriptions_confirmed = false;
+                    h.last_error_code = Some("mqtt_suback_rejected".into());
+                    h.last_error_message = Some(
+                        "MQTT subscription rejected by broker (check ACL/topic permissions); not receiving reviews"
+                            .into(),
+                    );
+                    if h.disconnected_since_unix.is_none() {
+                        h.disconnected_since_unix = Some(now_unix());
+                    }
+                }
+                pending_subacks = pending_subacks.saturating_sub(1);
+                if pending_subacks == 0 && !suback_failed {
+                    {
+                        let mut h = lock(&health);
+                        h.state = MqttState::Connected;
+                        h.subscriptions_confirmed = true;
+                        h.disconnected_since_unix = None;
+                        h.last_error_code = None;
+                        h.last_error_message = None;
+                    }
+                    emit(&events, &health, MqttEvent::Connected { reconnects });
+                } else if pending_subacks == 0 && suback_failed {
+                    emit(
+                        &events,
+                        &health,
+                        MqttEvent::Disconnected {
+                            failure: Failure::config(
+                                "MQTT subscription rejected by broker (SubAck failure)",
+                            ),
+                        },
+                    );
+                }
             }
             Ok(Event::Incoming(_)) => {
                 lock(&health).last_packet_unix = Some(now_unix());
@@ -446,14 +535,27 @@ async fn run_adapter(
                         h.disconnected_since_unix = Some(now_unix());
                     }
                     h.connected_since_unix = None;
+                    h.subscriptions_confirmed = false;
+                    if config {
+                        h.consecutive_config_errors += 1;
+                    }
                     h.last_error_code = Some(failure.code.clone());
                     h.last_error_message = Some(failure.message.clone());
                 }
                 if auth {
-                    let _ = events.send(MqttEvent::AuthFailed { failure }).await;
+                    emit(&events, &health, MqttEvent::AuthFailed { failure });
                     break;
                 }
-                let _ = events.send(MqttEvent::Disconnected { failure }).await;
+                // A poison retained packet must not tear the
+                // connection every 30s forever: after 3 consecutive
+                // config errors stop until config changes (the
+                // engine restarts on fingerprint change) and say so
+                // in health (P1-10).
+                if config && lock(&health).consecutive_config_errors >= 3 {
+                    emit(&events, &health, MqttEvent::Disconnected { failure });
+                    break;
+                }
+                emit(&events, &health, MqttEvent::Disconnected { failure });
                 // Backoff before the next poll reconnects us. Config
                 // errors (oversize packet) wait longer so a poison
                 // payload cannot spin a reconnect loop.
@@ -558,8 +660,17 @@ mod tests {
             state: MqttState::Connected,
             last_packet_unix: Some(1000),
             keepalive_secs: 15,
+            subscriptions_confirmed: true,
             ..Default::default()
         };
+        let unconfirmed = MqttHealth {
+            subscriptions_confirmed: false,
+            ..health.clone()
+        };
+        assert!(
+            !unconfirmed.healthy_at(1000),
+            "ConnAck without SubAck is not healthy"
+        );
         assert!(health.healthy_at(1030));
         assert!(!health.healthy_at(1100)); // half-open: stale clock
     }

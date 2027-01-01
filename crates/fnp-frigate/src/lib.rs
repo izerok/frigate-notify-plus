@@ -9,9 +9,12 @@ pub mod http;
 pub mod mqtt;
 pub mod reviews;
 
-pub use client::{CameraInfo, FrigateClient, FrigateConfig, MqttHint, ProbeResult, probe};
+pub use client::{
+    CameraInfo, FrigateClient, FrigateConfig, MqttHint, ProbeResult, encode_path_segment, probe,
+    validate_event_id,
+};
 pub use mqtt::{MqttConfig, MqttEvent, MqttHandle, MqttHealth, MqttState};
-pub use reviews::{MqttMessage, classify_topic, parse_review};
+pub use reviews::{MqttMessage, apply_event_detail, classify_topic, parse_review};
 
 use serde::Serialize;
 

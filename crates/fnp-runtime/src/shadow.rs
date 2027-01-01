@@ -2,6 +2,9 @@
 //! only, never sends. Each case carries the Go conclusion and the
 //! expected M1 conclusion; every difference must carry an explicit
 //! classification or the test fails. Not exposed via API/UI.
+//! Evidence strength is limited: cases are hand-written, config
+//! is a 5-field subset, and prose cases only assert M1 sends.
+//! This proves classified differences, not Go parity (R2 P2).
 
 use fnp_core::judge::{self, Detection, JudgeConfig, ReviewEvent};
 use serde_json::Value as JsonValue;
@@ -42,6 +45,8 @@ pub fn run_cases(cases: &[JsonValue]) -> Result<Vec<ShadowDiff>, String> {
                             zones: vec![],
                             has_snapshot: case["event"]["has_snapshot"].as_bool().unwrap_or(true),
                             has_clip: true,
+                            media_known: true,
+                            ..Default::default()
                         })
                         .collect()
                 })
@@ -71,6 +76,7 @@ pub fn run_cases(cases: &[JsonValue]) -> Result<Vec<ShadowDiff>, String> {
             audio_only_drop: false,
             notify_detections: false,
             global_enabled: c["global_enabled"].as_bool().unwrap_or(true),
+            global_off_detail: String::new(),
             instant_enabled: c["instant_enabled"].as_bool().unwrap_or(true),
             camera_switch_enabled: Some(c["camera_enabled"].as_bool().unwrap_or(true)),
         };
@@ -94,6 +100,13 @@ pub fn run_cases(cases: &[JsonValue]) -> Result<Vec<ShadowDiff>, String> {
             return Err(format!(
                 "case {id}: expected M1 {expected_m1}, got {actual}"
             ));
+        }
+        // Go conclusions that name a reason code must use a real
+        // code from the 41-code table (no invented codes).
+        if let Some(code) = go.strip_prefix("suppress:") {
+            if !judge::is_known_reason(code) {
+                return Err(format!("case {id}: unknown Go reason code {code}"));
+            }
         }
         if go != expected_m1 {
             if classification.is_empty() || classification == "match" {

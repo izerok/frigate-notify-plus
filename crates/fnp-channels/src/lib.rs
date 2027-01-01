@@ -317,7 +317,11 @@ fn render_for_profile(profile: &Profile, message: &Message, opts: &SendOptions) 
         "Frigate Alert".to_string()
     } else {
         match render_with_env(&title_template, context, &env) {
-            Ok(t) => t.trim().to_string(),
+            Ok(t) if !t.trim().is_empty() => t.trim().to_string(),
+            Ok(_) => {
+                template_failed = true;
+                "Frigate Alert".to_string()
+            }
             Err(_) => {
                 template_failed = true;
                 "Frigate Alert".to_string()
@@ -476,12 +480,24 @@ pub async fn send(profile: &Profile, message: &Message, opts: &SendOptions) -> D
                 // Auth/config/provider failures stop immediately;
                 // only 429/503/504 retry in-request.
                 if attempt < max_attempts && failure.in_request_retryable() {
+                    // Retry-After: 0 must not spin zero-interval
+                    // retries (R2 P1-12): floor is the exponential
+                    // backoff, plus jitter so many profiles/events
+                    // do not retry in lockstep.
+                    let floor = opts.backoff_base * 2u32.pow(attempt - 1);
                     let backoff = failure
                         .retry_after_secs
                         .map(Duration::from_secs)
-                        .unwrap_or_else(|| opts.backoff_base * 2u32.pow(attempt - 1))
+                        .unwrap_or(floor)
+                        .max(floor)
                         .min(Duration::from_secs(30));
-                    tokio::time::sleep(backoff).await;
+                    let jitter_ms = (std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map(|d| d.subsec_nanos() as u64)
+                        .unwrap_or(0)
+                        ^ ((attempt as u64) << 16))
+                        % 250;
+                    tokio::time::sleep(backoff + Duration::from_millis(jitter_ms)).await;
                     continue;
                 }
                 break Err(failure);
@@ -552,16 +568,90 @@ async fn send_once(
     }
 }
 
+/// Read a channel response. 2xx alone is NOT success (R2 P1-1):
+/// callers validate the provider's success shape with
+/// `expect_*` below. Non-JSON bodies are preserved as text so a
+/// shape check can fail explicitly instead of swallowing decode
+/// errors into `Null` (pitfall 5).
 async fn check_response(resp: reqwest::Response) -> Result<(u16, Json), Failure> {
     let status = resp.status().as_u16();
     let retry_after = http::retry_after_secs(resp.headers());
     let text = resp.text().await.unwrap_or_default();
-    let body: Json = serde_json::from_str(&text).unwrap_or(Json::Null);
     if (200..300).contains(&status) {
+        let body: Json = serde_json::from_str(&text).unwrap_or(Json::Null);
         Ok((status, body))
+    } else if (300..400).contains(&status) {
+        // Redirects are not followed (see http.rs); a 3xx from a
+        // channel endpoint is a misconfiguration, not delivery.
+        let mut f = Failure::provider(format!(
+            "channel endpoint redirected (HTTP {status}); check the server URL"
+        ));
+        f.http_status = Some(status);
+        f.code = format!("http_{status}");
+        Err(f)
     } else {
         Err(classify_http_status(status, retry_after))
     }
+}
+
+fn bad_shape(provider: &str, detail: &str) -> Failure {
+    let mut f = Failure::provider(format!(
+        "{provider} response did not confirm delivery: {detail}"
+    ));
+    f.code = "bad_response_shape".into();
+    f
+}
+
+/// Telegram: `{"ok":true,"result":{...}}` required.
+fn expect_telegram(body: &Json) -> Result<Option<String>, Failure> {
+    match body.get("ok").and_then(|v| v.as_bool()) {
+        Some(true) => Ok(telegram_message_id(body)),
+        Some(false) => {
+            let code = body
+                .get("error_code")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(400) as u16;
+            Err(classify_body_code(code))
+        }
+        None => Err(bad_shape("Telegram", "missing ok=true in response body")),
+    }
+}
+
+/// Bark: `code: 200` must be present (empty/non-JSON is failure).
+fn expect_bark(body: &Json) -> Result<Option<String>, Failure> {
+    match body.get("code").and_then(|v| v.as_u64()) {
+        Some(200) => Ok(None),
+        Some(code) => Err(classify_body_code(code as u16)),
+        None => Err(bad_shape("Bark", "missing code=200 in response body")),
+    }
+}
+
+/// ntfy/Gotify/Discord: a message id must be present.
+fn expect_id(provider: &str, body: &Json) -> Result<Option<String>, Failure> {
+    match body.get("id") {
+        Some(Json::String(id)) if !id.is_empty() => Ok(Some(id.clone())),
+        Some(Json::Number(n)) => Ok(Some(n.to_string())),
+        _ => Err(bad_shape(provider, "missing message id in response body")),
+    }
+}
+
+pub fn encode_path_segment(segment: &str) -> String {
+    let mut out = String::new();
+    for b in segment.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(b as char)
+            }
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
+}
+
+fn escape_html(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
 }
 
 fn snapshot_bytes<'a>(profile: &Profile, message: &'a Message) -> Option<&'a [u8]> {
@@ -622,27 +712,50 @@ async fn send_telegram(
             .await
             .map_err(|e| http::classify_reqwest_error(&e))?;
         let (_, body) = check_response(resp).await?;
-        return Ok(telegram_message_id(&body));
+        return expect_telegram(&body);
     }
     let mut payload = json!({
         "chat_id": chat_id,
-        "text": truncate_chars(&format!("<b>{}</b>\n{}", rendered.title, rendered.body), 4096),
+        "text": truncate_chars(
+            &format!("<b>{}</b>\n{}", escape_html(&rendered.title), rendered.body),
+            4096,
+        ),
         "parse_mode": "HTML",
     });
     if thread_id != 0 {
         payload["message_thread_id"] = json!(thread_id);
     }
+    let url = format!("{}/bot{token}/sendMessage", base.trim_end_matches('/'));
     let resp = client
-        .post(format!(
-            "{}/bot{token}/sendMessage",
-            base.trim_end_matches('/')
-        ))
+        .post(&url)
         .json(&payload)
         .send()
         .await
         .map_err(|e| http::classify_reqwest_error(&e))?;
-    let (_, body) = check_response(resp).await?;
-    Ok(telegram_message_id(&body))
+    match check_response(resp).await {
+        Ok((_, body)) => expect_telegram(&body),
+        Err(f) if f.http_status == Some(400) => {
+            // HTML parse_mode rejected (unescaped <>& in GenAI /
+            // custom template text): retry once as plain text
+            // rather than losing the alert (R2 P2).
+            let plain = json!({
+                "chat_id": chat_id,
+                "text": truncate_chars(
+                    &format!("{}\n{}", rendered.title, rendered.body),
+                    4096,
+                ),
+            });
+            let resp = client
+                .post(&url)
+                .json(&plain)
+                .send()
+                .await
+                .map_err(|e| http::classify_reqwest_error(&e))?;
+            let (_, body) = check_response(resp).await?;
+            expect_telegram(&body)
+        }
+        Err(f) => Err(f),
+    }
 }
 
 fn telegram_message_id(body: &Json) -> Option<String> {
@@ -695,19 +808,19 @@ async fn send_bark(
     }
     let client = client_for(profile, opts)?;
     let resp = client
-        .post(format!("{}/{}", server.trim_end_matches('/'), device_key))
+        .post(format!(
+            "{}/{}",
+            server.trim_end_matches('/'),
+            encode_path_segment(&device_key)
+        ))
         .json(&payload)
         .send()
         .await
         .map_err(|e| http::classify_reqwest_error(&e))?;
     let (_, body) = check_response(resp).await?;
-    // Bark reports failure in the body code even on HTTP 200.
-    if let Some(code) = body.get("code").and_then(|v| v.as_u64()) {
-        if code != 200 {
-            return Err(classify_body_code(code as u16));
-        }
-    }
-    Ok(None)
+    // Bark reports failure in the body code even on HTTP 200;
+    // a missing code is not success either.
+    expect_bark(&body)
 }
 
 fn sequence_id(review_id: &str) -> String {
@@ -718,10 +831,24 @@ fn sequence_id(review_id: &str) -> String {
 }
 
 fn header_value(value: &str) -> Result<reqwest::header::HeaderValue, Failure> {
+    if value.contains(['\r', '\n']) {
+        return Err(Failure::config(
+            "header value contains a newline (rendered template produced multi-line header)",
+        ));
+    }
     // ntfy headers carry UTF-8 text; HeaderValue accepts obs-text
     // bytes, which is how Go sends them too.
     reqwest::header::HeaderValue::from_bytes(value.as_bytes())
         .map_err(|_| Failure::config("header value contains invalid bytes"))
+}
+
+fn single_line(value: &str) -> String {
+    value
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 async fn send_ntfy(
@@ -737,10 +864,16 @@ async fn send_ntfy(
         return Err(Failure::config("ntfy server/topic not configured"));
     }
     let client = client_for(profile, opts)?;
+    // Body travels as the request body. X-Message must NOT carry
+    // it: built-in templates are multi-line and header values
+    // reject '\n' (R2 P1-2, masked until P0-1 was fixed).
     let mut req = client
-        .post(format!("{}/{}", server.trim_end_matches('/'), topic))
-        .header("X-Title", header_value(&rendered.title)?)
-        .header("X-Message", header_value(&rendered.body)?)
+        .post(format!(
+            "{}/{}",
+            server.trim_end_matches('/'),
+            encode_path_segment(&topic)
+        ))
+        .header("X-Title", header_value(&single_line(&rendered.title))?)
         .header(
             "X-Priority",
             header_value(&message.priority.unwrap_or(3).to_string())?,
@@ -771,7 +904,7 @@ async fn send_ntfy(
         .await
         .map_err(|e| http::classify_reqwest_error(&e))?;
     let (_, body) = check_response(resp).await?;
-    Ok(body.get("id").and_then(|v| v.as_str()).map(str::to_string))
+    expect_id("ntfy", &body)
 }
 
 async fn send_gotify(
@@ -812,10 +945,7 @@ async fn send_gotify(
         .await
         .map_err(|e| http::classify_reqwest_error(&e))?;
     let (_, body) = check_response(resp).await?;
-    Ok(body
-        .get("id")
-        .and_then(|v| v.as_i64())
-        .map(|id| id.to_string()))
+    expect_id("Gotify", &body)
 }
 
 async fn send_discord(
@@ -829,8 +959,10 @@ async fn send_discord(
         return Err(Failure::config("Discord webhook not configured"));
     }
     let client = client_for(profile, opts)?;
-    let url = if webhook.contains('?') {
+    let url = if webhook.contains("wait=") {
         webhook.clone()
+    } else if webhook.contains('?') {
+        format!("{webhook}&wait=true")
     } else {
         format!("{webhook}?wait=true")
     };
@@ -874,7 +1006,7 @@ async fn send_discord(
             .map_err(|e| http::classify_reqwest_error(&e))?
     };
     let (_, body) = check_response(resp).await?;
-    Ok(body.get("id").and_then(|v| v.as_str()).map(str::to_string))
+    expect_id("Discord", &body)
 }
 
 async fn send_webhook(
@@ -897,11 +1029,19 @@ async fn send_webhook(
         }
     };
     let client = client_for(profile, opts)?;
-    let mut req = if method == "GET" {
-        client.get(&server)
-    } else {
-        client.post(&server)
+    let http_method = match method.as_str() {
+        "GET" => reqwest::Method::GET,
+        "POST" => reqwest::Method::POST,
+        "PUT" => reqwest::Method::PUT,
+        "PATCH" => reqwest::Method::PATCH,
+        "DELETE" => reqwest::Method::DELETE,
+        other => {
+            return Err(Failure::config(format!(
+                "webhook method {other} is not supported (GET/POST/PUT/PATCH/DELETE)"
+            )));
+        }
     };
+    let mut req = client.request(http_method, &server);
     for (name, value) in kv_pairs(profile, "headers") {
         let value = render_kv(&value, message, opts, template_failed);
         req = req.header(name.as_str(), header_value(&value)?);
@@ -925,8 +1065,15 @@ async fn send_webhook(
             Some(Json::String(s)) if !s.is_empty()
         ) || matches!(profile.fields.get("template"), Some(v) if !v.is_null() && !v.is_string());
         if has_custom {
-            let parsed: Json =
-                serde_json::from_str(&rendered.body).unwrap_or_else(|_| json!(rendered.body));
+            let parsed: Json = match serde_json::from_str(&rendered.body) {
+                Ok(v) => v,
+                Err(_) => {
+                    // Rendered template is not valid JSON: flag it
+                    // in the ledger instead of silently downgrading.
+                    *template_failed = true;
+                    json!(rendered.body)
+                }
+            };
             req = req.json(&parsed);
         } else if message.template_context.is_some() {
             let mut payload = json!({
@@ -984,6 +1131,23 @@ mod tests {
         let out = send_test(&profile, "zh", &SendOptions::default()).await;
         assert_eq!(out.status, DeliveryStatus::UnsupportedM1);
         assert!(out.detail.contains("未发送"));
+    }
+
+    #[test]
+    fn response_shape_validation_rejects_fake_success() {
+        assert!(expect_telegram(&json!({"ok": true, "result": {"message_id": 1}})).is_ok());
+        assert!(expect_telegram(&json!({"ok": false, "error_code": 401})).is_err());
+        assert!(expect_telegram(&Json::Null).is_err());
+        assert!(expect_bark(&json!({"code": 200})).is_ok());
+        assert!(expect_bark(&json!({"message": "success"})).is_err());
+        assert!(expect_bark(&Json::Null).is_err());
+        assert!(expect_id("ntfy", &json!({"id": "x"})).is_ok());
+        assert!(expect_id("Gotify", &json!({})).is_err());
+        assert!(expect_id("Discord", &Json::Null).is_err());
+        assert!(header_value("line1\nline2").is_err());
+        assert_eq!(single_line("a\n b \n\nc"), "a b c");
+        assert_eq!(encode_path_segment("a/b c"), "a%2Fb%20c");
+        assert_eq!(escape_html("<a>&"), "&lt;a&gt;&amp;");
     }
 
     #[test]

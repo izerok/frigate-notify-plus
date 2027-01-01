@@ -81,6 +81,30 @@ pub fn parse_review(payload: &[u8]) -> Result<ReviewEvent, Failure> {
         .or_else(|| root.get("before").filter(|v| v.is_object()))
         .unwrap_or(&root);
     let data = review.get("data").cloned().unwrap_or(Json::Null);
+    // Malformed-but-valid JSON must be config-class, never an
+    // alert with empty id/camera polluting counts (R2 P0-3/P1-11).
+    // Real Frigate reviews always carry id/camera/severity.
+    if s(review.get("id")).is_empty() {
+        return Err(Failure::config(
+            "malformed reviews payload: missing review id",
+        ));
+    }
+    if s(review.get("camera")).is_empty() {
+        return Err(Failure::config("malformed reviews payload: missing camera"));
+    }
+    match s(review.get("severity")).as_str() {
+        "alert" | "detection" => {}
+        other => {
+            return Err(Failure::config(format!(
+                "malformed reviews payload: severity {other:?} is not alert/detection"
+            )));
+        }
+    }
+    if !matches!(message_type.as_str(), "new" | "update" | "end" | "genai") {
+        return Err(Failure::config(format!(
+            "malformed reviews payload: unknown type {message_type:?}"
+        )));
+    }
 
     let objects = str_list(data.get("objects"));
     let zones = {
@@ -114,6 +138,8 @@ pub fn parse_review(payload: &[u8]) -> Result<ReviewEvent, Failure> {
                     .get("has_clip")
                     .and_then(|v| v.as_bool())
                     .unwrap_or(false),
+                media_known: item.get("has_clip").is_some() || item.get("has_snapshot").is_some(),
+                ..Default::default()
             });
         }
     }
@@ -126,10 +152,15 @@ pub fn parse_review(payload: &[u8]) -> Result<ReviewEvent, Failure> {
                 sub_label: sub_labels.get(i).cloned().unwrap_or_default(),
                 score: None,
                 zones: zones.clone(),
-                // Reviews carry a thumb; snapshot presence is
-                // confirmed by the late-ready fetch at send time.
+                // Real reviews payloads carry NO score and NO
+                // clip/snapshot flags. Do not fabricate has_clip;
+                // runtime enrichment via /api/events/{id} fills
+                // score/media (R2 P0-2). Thumb presence is the
+                // only snapshot evidence in the payload itself.
                 has_snapshot: !s(review.get("thumb_path")).is_empty(),
-                has_clip: true,
+                has_clip: false,
+                media_known: false,
+                ..Default::default()
             });
         }
     }
@@ -181,10 +212,7 @@ pub fn parse_review(payload: &[u8]) -> Result<ReviewEvent, Failure> {
     Ok(ReviewEvent {
         review_id: s(review.get("id")),
         camera: s(review.get("camera")),
-        severity: {
-            let sev = s(review.get("severity"));
-            if sev.is_empty() { "alert".into() } else { sev }
-        },
+        severity: s(review.get("severity")),
         message_type,
         detections,
         zones,
@@ -194,6 +222,64 @@ pub fn parse_review(payload: &[u8]) -> Result<ReviewEvent, Failure> {
         thumb_path: s(review.get("thumb_path")),
         genai,
     })
+}
+
+/// Fill score/media/label details from a Frigate `/api/events/{id}`
+/// response (real shape: top_score, has_snapshot, has_clip, label,
+/// sub_label, zones, data{top_score, recognized_license_plate,...}).
+/// This is the enrichment real reviews payloads need (R2 P0-2).
+pub fn apply_event_detail(det: &mut Detection, event: &Json) {
+    let data = event.get("data");
+    let score = event
+        .get("top_score")
+        .and_then(|v| v.as_f64())
+        .or_else(|| {
+            data.and_then(|d| d.get("top_score"))
+                .and_then(|v| v.as_f64())
+        })
+        .or_else(|| data.and_then(|d| d.get("score")).and_then(|v| v.as_f64()))
+        .or_else(|| event.get("score").and_then(|v| v.as_f64()));
+    if score.is_some() {
+        det.score = score;
+    }
+    if let Some(v) = event.get("has_snapshot").and_then(|v| v.as_bool()) {
+        det.has_snapshot = v;
+        det.media_known = true;
+    }
+    if let Some(v) = event.get("has_clip").and_then(|v| v.as_bool()) {
+        det.has_clip = v;
+        det.media_known = true;
+    }
+    let label = s(event.get("label"));
+    if det.label.is_empty() && !label.is_empty() {
+        det.label = label;
+    }
+    // sub_label is a string in older Frigate, [label, score] newer.
+    match event.get("sub_label") {
+        Some(Json::String(v)) if det.sub_label.is_empty() => det.sub_label = v.clone(),
+        Some(Json::Array(a)) if det.sub_label.is_empty() => {
+            if let Some(v) = a.first().and_then(|x| x.as_str()) {
+                det.sub_label = v.to_string();
+            }
+        }
+        _ => {}
+    }
+    let zones = str_list(event.get("zones"));
+    if !zones.is_empty() {
+        det.zones = zones;
+    }
+    if let Some(d) = data {
+        let plate = s(d.get("recognized_license_plate"));
+        if !plate.is_empty() {
+            det.license_plate = plate;
+            det.license_plate_score = d
+                .get("recognized_license_plate_score")
+                .and_then(|v| v.as_f64());
+        }
+        if let Some(area) = d.get("area").and_then(|v| v.as_f64()) {
+            det.area = Some(area);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -243,6 +329,48 @@ mod tests {
         let err = parse_review(b"{not json").unwrap_err();
         assert_eq!(err.class, fnp_core::failure::FailureClass::Config);
         assert!(!err.retryable);
+    }
+
+    #[test]
+    fn real_shape_has_no_fabricated_score_or_clip() {
+        // Exact real Frigate reviews shape: detections are ids only.
+        let payload = br#"{"type":"new","after":{"id":"r1","camera":"front","severity":"alert","start_time":1.0,"thumb_path":"","data":{"detections":["e1"],"objects":["person"],"zones":[],"audio":[],"sub_labels":[]}}}"#;
+        let event = parse_review(payload).unwrap();
+        assert_eq!(event.detections[0].score, None);
+        assert!(
+            !event.detections[0].has_clip,
+            "has_clip must not be fabricated"
+        );
+        assert!(!event.detections[0].media_known);
+        // Enrichment from /api/events/{id} real shape fills them.
+        let mut det = event.detections[0].clone();
+        apply_event_detail(
+            &mut det,
+            &serde_json::json!({
+                "id":"e1","camera":"front","label":"person","sub_label":["Alice",0.9],
+                "top_score":0.42,"has_snapshot":true,"has_clip":false,
+                "zones":["porch"],"data":{"top_score":0.42,"score":0.4,
+                "recognized_license_plate":"ABC123","recognized_license_plate_score":0.87,"area":4200}
+            }),
+        );
+        assert_eq!(det.score, Some(0.42));
+        assert!(det.has_snapshot && !det.has_clip && det.media_known);
+        assert_eq!(det.sub_label, "Alice");
+        assert_eq!(det.license_plate, "ABC123");
+    }
+
+    #[test]
+    fn malformed_valid_json_is_config_class() {
+        for payload in [
+            &br#"{}"#[..],
+            br#"{"type":"new","after":{"camera":"front","severity":"alert","data":{}}}"#,
+            br#"{"type":"new","after":{"id":"r1","severity":"alert","data":{}}}"#,
+            br#"{"type":"new","after":{"id":"r1","camera":"front","data":{}}}"#,
+            br#"{"type":"bogus","after":{"id":"r1","camera":"front","severity":"alert","data":{}}}"#,
+        ] {
+            let err = parse_review(payload).unwrap_err();
+            assert_eq!(err.class, fnp_core::failure::FailureClass::Config, "{payload:?}");
+        }
     }
 
     #[test]

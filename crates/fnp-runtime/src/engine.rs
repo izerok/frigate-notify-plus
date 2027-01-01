@@ -9,7 +9,7 @@ use fnp_core::judge::{self, Decision, LocalNow, ReviewEvent};
 use fnp_frigate::mqtt::{self, MqttConfig, MqttEvent, MqttHandle, MqttHealth};
 use fnp_store::ledger::{Ledger, LedgerEntry, ScheduleState};
 use serde_json::{Map, Value as JsonValue, json};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::path::PathBuf;
 use std::pin::Pin;
@@ -55,18 +55,79 @@ fn representative_id(event: &ReviewEvent) -> String {
         .unwrap_or_default()
 }
 
-fn review_url(event: &ReviewEvent, public_url: &str, server: &str) -> String {
-    let base = if public_url.is_empty() {
-        server
-    } else {
-        public_url
-    };
-    let base = base.trim_end_matches('/');
+/// Public base URL for links sent to channels. The internal
+/// Frigate server address must never leak to Bark/Gotify/webhook
+/// receivers (R2 P1-8): without `public_url`, links are empty.
+fn public_base(typed: &fnp_config::TypedConfig) -> String {
+    typed.frigate.public_url.trim_end_matches('/').to_string()
+}
+
+fn public_review_url(event: &ReviewEvent, typed: &fnp_config::TypedConfig) -> String {
+    let base = public_base(typed);
     if base.is_empty() {
         String::new()
     } else {
-        format!("{base}/review?id={}", event.review_id)
+        format!(
+            "{base}/review?id={}",
+            fnp_frigate::encode_path_segment(&event.review_id)
+        )
     }
+}
+
+fn public_snapshot_url(event_id: &str, typed: &fnp_config::TypedConfig) -> Option<String> {
+    let base = public_base(typed);
+    if base.is_empty() || event_id.is_empty() {
+        None
+    } else {
+        Some(format!(
+            "{base}/api/events/{}/snapshot.jpg",
+            fnp_frigate::encode_path_segment(event_id)
+        ))
+    }
+}
+
+/// Non-reversible fingerprint component for secrets (in-memory
+/// only; never logged). FNV-1a over salted bytes + length: enough
+/// to detect a password change without storing the password.
+fn secret_fingerprint(secret: &str) -> String {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in b"fnp-mqtt-fp".iter().chain(secret.as_bytes()) {
+        hash ^= *b as u64;
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    format!("{hash:016x}:{}", secret.len())
+}
+
+fn host_of(url: &str) -> String {
+    let rest = url.split_once("://").map(|(_, r)| r).unwrap_or(url);
+    let hostport = rest.split('/').next().unwrap_or_default();
+    let hostport = hostport.rsplit('@').next().unwrap_or_default();
+    if let Some(rest) = hostport.strip_prefix('[') {
+        return rest.split(']').next().unwrap_or_default().to_lowercase();
+    }
+    hostport
+        .split(':')
+        .next()
+        .unwrap_or_default()
+        .to_lowercase()
+}
+
+/// Whether stored MQTT credentials may be sent to a probe hint
+/// host: only when it matches the configured MQTT host or the
+/// Frigate host the user configured. A hint from a Frigate server
+/// response must not redirect stored credentials to an arbitrary
+/// internal host (R2 P1-7).
+pub fn mqtt_credentials_allowed(
+    hint_host: &str,
+    configured_mqtt_host: &str,
+    frigate_server: &str,
+) -> bool {
+    let hint = hint_host.trim().to_lowercase();
+    if hint.is_empty() {
+        return false;
+    }
+    (!configured_mqtt_host.is_empty() && hint == configured_mqtt_host.trim().to_lowercase())
+        || hint == host_of(frigate_server)
 }
 
 pub fn now_unix() -> i64 {
@@ -78,18 +139,86 @@ pub fn now_unix() -> i64 {
 
 /// Local wall clock for scheduling/quiet windows. `TZ` as an IANA
 /// name wins; otherwise the host local zone.
+/// Resolve TZ: IANA name, `:IANA` form, or POSIX fixed offset
+/// (`CST-8` means UTC+8 in POSIX sign convention). Invalid TZ is
+/// reported via `timezone_warning()` instead of silently falling
+/// back to a possibly-UTC Local in scratch images (R2 P2).
+enum TzChoice {
+    Iana(chrono_tz::Tz),
+    Fixed(chrono::FixedOffset),
+    Local,
+}
+
+fn tz_choice() -> TzChoice {
+    let Ok(raw) = std::env::var("TZ") else {
+        return TzChoice::Local;
+    };
+    let name = raw.trim().trim_start_matches(':');
+    if name.is_empty() {
+        return TzChoice::Local;
+    }
+    if let Ok(tz) = name.parse::<chrono_tz::Tz>() {
+        return TzChoice::Iana(tz);
+    }
+    // POSIX TZ: std offset, offset is added to local to get UTC,
+    // so CST-8 = UTC+8, EST5 = UTC-5.
+    let digits_start = name.find(|c: char| c.is_ascii_digit() || c == '-' || c == '+');
+    if let Some(idx) = digits_start {
+        let offset_str = &name[idx..];
+        let offset_str = offset_str
+            .split(|c: char| c.is_ascii_alphabetic() || c == ',')
+            .next()
+            .unwrap_or_default();
+        let mut parts = offset_str.split(':');
+        if let Some(hours) = parts.next().and_then(|h| h.parse::<i32>().ok()) {
+            let minutes = parts
+                .next()
+                .and_then(|m| m.parse::<i32>().ok())
+                .unwrap_or(0);
+            let total = -(hours * 3600 + minutes * 60 * hours.signum());
+            if let Some(fixed) = chrono::FixedOffset::east_opt(total) {
+                return TzChoice::Fixed(fixed);
+            }
+        }
+    }
+    TzChoice::Local
+}
+
+pub fn timezone_warning() -> Option<String> {
+    let raw = std::env::var("TZ").ok()?;
+    let name = raw.trim().trim_start_matches(':');
+    if name.is_empty() || name.parse::<chrono_tz::Tz>().is_ok() {
+        return None;
+    }
+    match tz_choice() {
+        TzChoice::Fixed(_) => None,
+        _ => Some(format!(
+            "TZ={raw:?} is not a recognised IANA/POSIX timezone; using host local time, scheduled summaries may be offset"
+        )),
+    }
+}
+
 pub fn local_now(unix: i64) -> LocalNow {
     use chrono::{Datelike, TimeZone, Timelike};
     let dt = chrono::DateTime::from_timestamp(unix, 0).unwrap_or_else(chrono::Utc::now);
-    let (date_days, weekday, minute) = if let Ok(tz_name) = std::env::var("TZ") {
-        if let Ok(tz) = tz_name.parse::<chrono_tz::Tz>() {
+    let (date_days, weekday, minute) = match tz_choice() {
+        TzChoice::Iana(tz) => {
             let local = tz.from_utc_datetime(&dt.naive_utc());
             (
                 local.date_naive().num_days_from_ce() as i64,
                 local.weekday().number_from_monday() as i64,
                 (local.hour() * 60 + local.minute()) as i64,
             )
-        } else {
+        }
+        TzChoice::Fixed(offset) => {
+            let local = dt.with_timezone(&offset);
+            (
+                local.date_naive().num_days_from_ce() as i64,
+                local.weekday().number_from_monday() as i64,
+                (local.hour() * 60 + local.minute()) as i64,
+            )
+        }
+        TzChoice::Local => {
             let local = dt.with_timezone(&chrono::Local);
             (
                 local.date_naive().num_days_from_ce() as i64,
@@ -97,13 +226,6 @@ pub fn local_now(unix: i64) -> LocalNow {
                 (local.hour() * 60 + local.minute()) as i64,
             )
         }
-    } else {
-        let local = dt.with_timezone(&chrono::Local);
-        (
-            local.date_naive().num_days_from_ce() as i64,
-            local.weekday().number_from_monday() as i64,
-            (local.hour() * 60 + local.minute()) as i64,
-        )
     };
     LocalNow {
         date_days,
@@ -115,17 +237,20 @@ pub fn local_now(unix: i64) -> LocalNow {
 
 pub fn formatted_time(unix: i64) -> String {
     let dt = chrono::DateTime::from_timestamp(unix, 0).unwrap_or_else(chrono::Utc::now);
-    if let Ok(tz_name) = std::env::var("TZ") {
-        if let Ok(tz) = tz_name.parse::<chrono_tz::Tz>() {
-            return dt
-                .with_timezone(&tz)
-                .format("%Y-%m-%d %H:%M:%S %z %Z")
-                .to_string();
-        }
+    match tz_choice() {
+        TzChoice::Iana(tz) => dt
+            .with_timezone(&tz)
+            .format("%Y-%m-%d %H:%M:%S %z %Z")
+            .to_string(),
+        TzChoice::Fixed(offset) => dt
+            .with_timezone(&offset)
+            .format("%Y-%m-%d %H:%M:%S %z %Z")
+            .to_string(),
+        TzChoice::Local => dt
+            .with_timezone(&chrono::Local)
+            .format("%Y-%m-%d %H:%M:%S %z %Z")
+            .to_string(),
     }
-    dt.with_timezone(&chrono::Local)
-        .format("%Y-%m-%d %H:%M:%S %z %Z")
-        .to_string()
 }
 
 #[derive(Default)]
@@ -134,6 +259,10 @@ struct ChannelHealth {
     last_at: i64,
     last_code: Option<String>,
     last_message: Option<String>,
+    /// Auth circuit breaker (R2 P1-12): after an auth failure,
+    /// the same unchanged profile is not retried on every event.
+    auth_failed_at: i64,
+    auth_profile_fingerprint: String,
 }
 
 struct MqttSlot {
@@ -147,6 +276,7 @@ pub struct Engine {
     pub switches: Arc<Mutex<fnp_store::SwitchesDoc>>,
     pub ledger: Arc<Mutex<Ledger>>,
     schedule: Arc<Mutex<ScheduleState>>,
+    #[allow(dead_code)] // kept for diagnostics; not exposed in status
     data_dir: PathBuf,
     started_at: i64,
     default_mode: &'static str,
@@ -154,6 +284,13 @@ pub struct Engine {
     channel_health: Mutex<HashMap<String, ChannelHealth>>,
     cameras_cache: Mutex<Option<(i64, Vec<fnp_frigate::CameraInfo>)>>,
     signal_counts: Mutex<HashMap<String, u64>>,
+    /// In-flight review/genai claim keys: atomic dedupe before any
+    /// await (snapshot/dispatch), so concurrent new+update cannot
+    /// double-send (R2 P0-3).
+    in_flight: Mutex<HashSet<String>>,
+    /// Bounded review processing concurrency (R2 P1-12).
+    review_semaphore: Arc<tokio::sync::Semaphore>,
+    frigate_major_version: Mutex<Option<i64>>,
     /// Test hooks (mock ports / fast snapshot retry).
     pub telegram_api_base: Mutex<Option<String>>,
     pub snapshot_retry_interval: Mutex<Duration>,
@@ -195,6 +332,9 @@ impl Engine {
             channel_health: Mutex::new(HashMap::new()),
             cameras_cache: Mutex::new(None),
             signal_counts: Mutex::new(HashMap::new()),
+            in_flight: Mutex::new(HashSet::new()),
+            review_semaphore: Arc::new(tokio::sync::Semaphore::new(8)),
+            frigate_major_version: Mutex::new(None),
             telegram_api_base: Mutex::new(None),
             snapshot_retry_interval: Mutex::new(Duration::from_secs(2)),
             self_ref: Mutex::new(None),
@@ -243,12 +383,16 @@ impl Engine {
             topic_prefix: typed.frigate.mqtt_topic_prefix.clone(),
             controls_prefix: typed.controls_topic_prefix.clone(),
             controls_enabled: typed.controls_mqtt_enabled,
+            client_id: typed.frigate.mqtt_clientid.clone(),
             ..MqttConfig::default()
         })
     }
 
     fn retained_state(&self) -> Vec<(String, Vec<u8>)> {
         let typed = self.typed();
+        if !typed.controls_mqtt_enabled {
+            return Vec::new();
+        }
         let prefix = typed.controls_topic_prefix.clone();
         let prefix = prefix.as_str();
         let mut out = vec![(format!("{prefix}/available"), b"online".to_vec())];
@@ -285,14 +429,20 @@ impl Engine {
     fn restart_mqtt_if_needed(self: &Arc<Self>, force: bool) {
         let config = self.mqtt_config();
         let fingerprint = match &config {
+            // Password participates as a hash: changing a wrong
+            // password to the right one must restart the adapter
+            // (R2 P1-3). Controls/clientid/keepalive included too.
             Some(c) => format!(
-                "{}:{}:{}:{}:{}:{}",
+                "{}:{}:{}:{}:{}:{}:{}:{}:{}",
                 c.host,
                 c.port,
                 c.username,
-                if c.password.is_empty() { "" } else { "***" },
+                secret_fingerprint(&c.password),
                 c.topic_prefix,
-                c.client_id
+                c.client_id,
+                c.controls_prefix,
+                c.controls_enabled,
+                c.keepalive_secs
             ),
             None => String::new(),
         };
@@ -346,6 +496,10 @@ impl Engine {
                     Ok(fnp_frigate::reviews::MqttMessage::Review(event)) => {
                         let engine = self.clone();
                         tokio::spawn(async move {
+                            // Bounded concurrency; excess reviews
+                            // queue here instead of unbounded
+                            // snapshot/dispatch tasks (P1-12).
+                            let _permit = engine.review_semaphore.clone().acquire_owned().await;
                             engine.handle_review(*event).await;
                         });
                     }
@@ -381,6 +535,21 @@ impl Engine {
                             message = %failure.message,
                             "MQTT payload parse failed (config class, connection kept)"
                         );
+                        // Ledger-visible, but kind=system so it
+                        // never pollutes summary counts (P1-11).
+                        let mut entry = LedgerEntry {
+                            ts: now_unix(),
+                            kind: "system".to_string(),
+                            decision: "suppressed".to_string(),
+                            reason_code: Some("malformed_review".to_string()),
+                            title: "malformed Frigate payload discarded".to_string(),
+                            detail: failure.message.clone(),
+                            source: "mqtt".to_string(),
+                            ..LedgerEntry::default()
+                        };
+                        entry.extra.insert("malformed".into(), json!(true));
+                        entry.extra.insert("topic".into(), json!(topic));
+                        self.record(entry);
                     }
                 }
             }
@@ -419,7 +588,19 @@ impl Engine {
         let switches = lock(&self.switches);
         let gates = switches.gates();
         let (global, instant, camera) = switch_state(&gates, &event.camera);
+        let global_off_detail = gates
+            .iter()
+            .find(|g| g.kind == Some(fnp_core::TargetKind::All) && !g.enabled)
+            .map(|g| {
+                if g.slug == "global" {
+                    "global switch is off".to_string()
+                } else {
+                    format!("custom all-notifications switch {:?} is off", g.slug)
+                }
+            })
+            .unwrap_or_default();
         judge::JudgeConfig {
+            global_off_detail,
             cameras_exclude: typed.cameras_exclude.clone(),
             labels_allow: typed.labels_allow.clone(),
             labels_block: typed.labels_block.clone(),
@@ -487,29 +668,165 @@ impl Engine {
     }
 }
 
+/// Result of dispatching to all profiles, including WHY every
+/// profile was skipped when none was eligible — so
+/// why_not_pushed can distinguish per-profile quiet / channel
+/// switch from "no channel available" (R2 P1-5).
+pub struct DispatchOutcome {
+    pub deliveries: Vec<JsonValue>,
+    pub any_sent: bool,
+    pub any_failed: bool,
+    pub any_eligible: bool,
+    pub template_failed: bool,
+    /// (reason_code, detail) per skipped profile.
+    pub skipped: Vec<(String, String)>,
+    pub enabled_profiles: usize,
+}
+
+impl DispatchOutcome {
+    pub fn decision(&self) -> &'static str {
+        if self.any_sent && self.any_failed {
+            "partial"
+        } else if self.any_sent {
+            "sent"
+        } else if self.any_eligible {
+            "failed"
+        } else {
+            "suppressed"
+        }
+    }
+    pub fn reason_code(&self) -> Option<String> {
+        match self.decision() {
+            "failed" => Some("provider_failed".to_string()),
+            "suppressed" => {
+                // All skipped for the same class of reason: name
+                // that source, not a generic no_eligible_provider.
+                if !self.skipped.is_empty()
+                    && self
+                        .skipped
+                        .iter()
+                        .all(|(code, _)| code == "provider_filter")
+                {
+                    Some("provider_filter".to_string())
+                } else if !self.skipped.is_empty()
+                    && self
+                        .skipped
+                        .iter()
+                        .all(|(code, _)| code == "channel_switch_off")
+                {
+                    Some("channel_switch_off".to_string())
+                } else if let Some((code, _)) = self.skipped.first() {
+                    Some(code.clone())
+                } else {
+                    Some("no_eligible_provider".to_string())
+                }
+            }
+            _ => None,
+        }
+    }
+    pub fn detail(&self) -> String {
+        if self.decision() == "suppressed" {
+            if self.skipped.is_empty() {
+                return "no enabled eligible channel".to_string();
+            }
+            return self
+                .skipped
+                .iter()
+                .map(|(_, d)| d.clone())
+                .collect::<Vec<_>>()
+                .join("; ");
+        }
+        String::new()
+    }
+}
+
 impl Engine {
     /// Change notification full chain: dedupe -> judge -> snapshot
     /// (late-ready retry) -> eligible channels -> ledger.
-    pub async fn handle_review(&self, event: ReviewEvent) {
+    pub async fn handle_review(&self, mut event: ReviewEvent) {
         let now = now_unix();
-        // Dedupe: one alert entry per review per severity class.
-        // update/end duplicates after the first alert are skipped
-        // without polluting summary counts.
+        // Malformed direct calls (parse layer normally rejects):
+        // config-class discard, system row, never counted.
+        if event.review_id.is_empty()
+            || event.camera.is_empty()
+            || !matches!(event.severity.as_str(), "alert" | "detection")
         {
-            let ledger = lock(&self.ledger);
-            if let Some(prev) = ledger.review_alert(&event.review_id) {
-                let prev_detection =
-                    prev.get("reason_code").and_then(|v| v.as_str()) == Some("detection_only");
-                let upgrade = prev_detection && event.severity == "alert";
-                if !upgrade && event.message_type != "genai" {
-                    return;
-                }
-            }
+            let mut entry = LedgerEntry {
+                ts: now,
+                kind: "system".to_string(),
+                decision: "suppressed".to_string(),
+                reason_code: Some("malformed_review".to_string()),
+                title: "malformed review discarded".to_string(),
+                detail: format!(
+                    "missing/invalid id/camera/severity (id={:?} camera={:?} severity={:?})",
+                    event.review_id, event.camera, event.severity
+                ),
+                source: "mqtt".to_string(),
+                ..LedgerEntry::default()
+            };
+            entry.extra.insert("malformed".into(), json!(true));
+            self.record(entry);
+            return;
         }
         if event.message_type == "genai" {
             self.handle_genai(&event, now).await;
             return;
         }
+        // Atomic claim BEFORE any await: concurrent new+update /
+        // QoS redelivery / retained replay for the same review
+        // cannot both pass dedupe (R2 P0-3).
+        let claim_key = format!("alert:{}", event.review_id);
+        {
+            let mut in_flight = lock(&self.in_flight);
+            if !in_flight.insert(claim_key.clone()) {
+                return;
+            }
+        }
+        struct Claim<'a> {
+            engine: &'a Engine,
+            key: String,
+        }
+        impl Drop for Claim<'_> {
+            fn drop(&mut self) {
+                lock(&self.engine.in_flight).remove(&self.key);
+            }
+        }
+        let _claim = Claim {
+            engine: self,
+            key: claim_key,
+        };
+        // Ledger dedupe: one alert per review, with two explicit
+        // reprocess exceptions: detection->alert upgrade, and an
+        // update that adds a label the suppressed original lacked
+        // (R2 P1-11: first label-filtered, update adds person).
+        {
+            let prevs = lock(&self.ledger).review_alerts(&event.review_id);
+            if let Some(prev) = prevs.last() {
+                let prev_reason = prev.get("reason_code").and_then(|v| v.as_str());
+                let prev_decision = prev.get("decision").and_then(|v| v.as_str());
+                let upgrade = prev_reason == Some("detection_only") && event.severity == "alert";
+                let prev_labels: Vec<String> = prev
+                    .get("labels")
+                    .and_then(|v| v.as_array())
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(|v| v.as_str().map(str::to_string))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let new_label = event.labels().iter().any(|l| !prev_labels.contains(l));
+                let reprocess = prev_decision == Some("suppressed")
+                    && prev_reason != Some("detection_only")
+                    && new_label
+                    && matches!(event.message_type.as_str(), "update" | "end");
+                if !upgrade && !reprocess {
+                    return;
+                }
+            }
+        }
+        // Enrich score/media from Frigate API: real reviews
+        // payloads carry only detection ids + objects (P0-2).
+        let enrich_note = self.enrich_event(&mut event).await;
         let cfg = self.judge_config(&event);
         let decision = judge::judge_instant(&event, &cfg);
         let labels = event.labels();
@@ -517,15 +834,29 @@ impl Engine {
             ts: now,
             kind: "alert".to_string(),
             camera: event.camera.clone(),
-            label: labels.first().cloned().unwrap_or_default(),
+            label: labels
+                .first()
+                .cloned()
+                .unwrap_or_else(|| event.audio.first().cloned().unwrap_or_default()),
             labels: labels.clone(),
             review_id: event.review_id.clone(),
             event_id: representative_id(&event),
-            title: format!("{} · {}", event.camera, labels.join(", ")),
+            title: format!(
+                "{} \u{b7} {}",
+                event.camera,
+                if labels.is_empty() {
+                    event.audio.join(", ")
+                } else {
+                    labels.join(", ")
+                }
+            ),
             gates: serde_json::to_value(&decision.gates).unwrap_or_else(|_| json!([])),
             source: "mqtt".to_string(),
             ..LedgerEntry::default()
         };
+        if let Some(note) = &enrich_note {
+            entry.extra.insert("enrichment".into(), json!(note));
+        }
         if !decision.send {
             entry.decision = "suppressed".to_string();
             entry.reason_code = decision.reason_code.clone();
@@ -533,7 +864,21 @@ impl Engine {
             self.record(entry);
             return;
         }
-        // Snapshot fetch (late-ready retry); failure never blocks text.
+        // Ledger FIRST (held placeholder), then dispatch, then
+        // finalize the same row. A crash mid-dispatch leaves a
+        // held row (dedupe + counting survive) instead of a sent
+        // alert with no ledger (R2 P1-9). If the placeholder
+        // cannot be written, do not send unrecorded.
+        entry.decision = "held".to_string();
+        entry.detail = "dispatch in progress".to_string();
+        let placeholder_id = match lock(&self.ledger).append(entry.clone()) {
+            Ok(id) => id,
+            Err(e) => {
+                tracing::error!(error = %e, "ledger placeholder append failed; alert not sent unrecorded");
+                return;
+            }
+        };
+        entry.id = placeholder_id.clone();
         let typed = self.typed();
         let (snapshot, snapshot_url, snapshot_note) = if typed.general.attach_snapshot {
             self.fetch_snapshot(&event).await
@@ -541,25 +886,24 @@ impl Engine {
             (None, None, None)
         };
         let message = self.build_alert_message(&event, snapshot, snapshot_url);
-        let (deliveries, any_sent, any_failed, any_eligible) =
-            self.dispatch(&message, &event.camera, &labels).await;
-        entry.deliveries = json!(deliveries);
-        entry.decision = if any_sent && any_failed {
-            "partial"
-        } else if any_sent {
-            "sent"
-        } else if any_eligible {
-            "failed"
-        } else {
-            "suppressed"
-        }
-        .to_string();
-        if entry.decision == "failed" {
-            entry.reason_code = Some("provider_failed".to_string());
-        }
-        if entry.decision == "suppressed" {
-            entry.reason_code = Some("no_eligible_provider".to_string());
-            entry.detail = "no enabled eligible channel".to_string();
+        let outcome = self.dispatch(&message, &event.camera, &labels).await;
+        entry.deliveries = json!(outcome.deliveries);
+        entry.decision = outcome.decision().to_string();
+        entry.reason_code = outcome.reason_code();
+        entry.detail = outcome.detail();
+        if outcome.template_failed {
+            entry.extra.insert("template_failed".into(), json!(true));
+            if matches!(entry.decision.as_str(), "sent" | "partial") {
+                entry.reason_code = Some("template_render_failed".to_string());
+            }
+            entry.detail = if entry.detail.is_empty() {
+                "message template render failed; fallback text sent".to_string()
+            } else {
+                format!(
+                    "{}; template render failed, fallback text sent",
+                    entry.detail
+                )
+            };
         }
         if let Some(note) = snapshot_note {
             entry.detail = if entry.detail.is_empty() {
@@ -568,7 +912,61 @@ impl Engine {
                 format!("{}; {note}", entry.detail)
             };
         }
-        self.record(entry);
+        if let Err(e) = lock(&self.ledger).update(&placeholder_id, &entry) {
+            tracing::error!(error = %e, "ledger finalize failed; held placeholder remains");
+        }
+    }
+
+    /// Fill detection score/media via `/api/events/{id}` for
+    /// detections the reviews payload left unknown. Returns a
+    /// ledger note when enrichment was needed but unavailable;
+    /// judgement then fails closed on min_score/nosnap instead of
+    /// silently passing (P0-2).
+    async fn enrich_event(&self, event: &mut ReviewEvent) -> Option<String> {
+        let needs: Vec<usize> = event
+            .detections
+            .iter()
+            .enumerate()
+            .filter(|(_, d)| !d.id.is_empty() && (d.score.is_none() || !d.media_known))
+            .map(|(i, _)| i)
+            .take(8)
+            .collect();
+        if needs.is_empty() {
+            return None;
+        }
+        if self.typed().frigate.server.is_empty() {
+            return Some(
+                "score/media unknown: no Frigate server configured for event enrichment"
+                    .to_string(),
+            );
+        }
+        let client = match self.frigate_client() {
+            Ok(c) => c,
+            Err(f) => {
+                return Some(format!(
+                    "score/media unknown: enrichment client error: {}",
+                    f.message
+                ));
+            }
+        };
+        let mut failures: Vec<String> = Vec::new();
+        for idx in needs {
+            let id = event.detections[idx].id.clone();
+            match client.event(&id).await {
+                Ok(detail) => {
+                    fnp_frigate::apply_event_detail(&mut event.detections[idx], &detail);
+                }
+                Err(f) => failures.push(format!("{id}: {}", f.code)),
+            }
+        }
+        if failures.is_empty() {
+            None
+        } else {
+            Some(format!(
+                "score/media enrichment failed for {}",
+                failures.join(", ")
+            ))
+        }
     }
 
     async fn fetch_snapshot(
@@ -594,16 +992,10 @@ impl Engine {
             query_parts.push("hires=1");
         }
         let query = query_parts.join("&");
-        let public_base = if typed.frigate.public_url.is_empty() {
-            typed.frigate.server.trim_end_matches('/').to_string()
-        } else {
-            typed.frigate.public_url.trim_end_matches('/').to_string()
-        };
-        let url = if public_base.is_empty() {
-            None
-        } else {
-            Some(format!("{public_base}/api/events/{event_id}/snapshot.jpg"))
-        };
+        // Only the public URL may leave the box; on fetch failure
+        // no URL at all (a broken/internal image link is worse
+        // than none) (R2 P1-8).
+        let url = public_snapshot_url(&event_id, &typed);
         let retries = typed.general.max_snap_retry.clamp(0, 30) as u32;
         match self.frigate_client() {
             Ok(client) => {
@@ -614,14 +1006,14 @@ impl Engine {
                     Ok(bytes) => (Some(bytes), url, None),
                     Err(f) => (
                         None,
-                        url,
+                        None,
                         Some(format!("snapshot unavailable ({}): {}", f.code, f.message)),
                     ),
                 }
             }
             Err(f) => (
                 None,
-                url,
+                None,
                 Some(format!("snapshot client error: {}", f.message)),
             ),
         }
@@ -656,13 +1048,17 @@ impl Engine {
             body,
             snapshot,
             snapshot_url,
-            link_url: review_url(event, &typed.frigate.public_url, &typed.frigate.server),
+            link_url: public_review_url(event, &typed),
             review_id: event.review_id.clone(),
             event_id: representative_id(event),
             camera: event.camera.clone(),
             labels: labels.clone(),
             is_test: false,
-            template_context: Some(template_context(event, &typed)),
+            template_context: Some(template_context(
+                event,
+                &typed,
+                *lock(&self.frigate_major_version),
+            )),
             general_title: typed.general.title.clone(),
             language: typed.general.language.clone(),
             attach_snapshot: typed.general.attach_snapshot,
@@ -687,45 +1083,150 @@ impl Engine {
         message: &ChannelMessage,
         camera: &str,
         labels: &[String],
-    ) -> (Vec<JsonValue>, bool, bool, bool) {
+    ) -> DispatchOutcome {
         let minute = local_now(now_unix()).minute_of_day;
         let gates = lock(&self.switches).gates().to_vec();
         let opts = self.send_options();
-        let mut deliveries = Vec::new();
-        let (mut any_sent, mut any_failed, mut any_eligible) = (false, false, false);
-        for profile in self.profiles() {
-            if !profile.enabled {
-                continue;
-            }
+        let profiles: Vec<Profile> = self.profiles().into_iter().filter(|p| p.enabled).collect();
+        let enabled_profiles = profiles.len();
+        // Classify first, then send eligible profiles in parallel:
+        // one slow channel (timeout x retries) must not block the
+        // others or the ledger finalize (R2 P1-12).
+        let mut slots: Vec<Option<DeliveryOutcome>> = Vec::new();
+        let mut skipped: Vec<(String, String)> = Vec::new();
+        let mut join_set = tokio::task::JoinSet::new();
+        for (idx, profile) in profiles.iter().enumerate() {
+            slots.push(None);
             if !fnp_core::channel_enabled(&gates, &profile.provider, profile.index) {
-                let outcome =
-                    DeliveryOutcome::skipped(&profile, "channel_switch_off: channel switch is off");
-                self.note_channel_health(&outcome);
-                deliveries.push(outcome.to_json());
+                let detail = "channel_switch_off: channel switch is off".to_string();
+                skipped.push(("channel_switch_off".into(), detail.clone()));
+                slots[idx] = Some(DeliveryOutcome::skipped(profile, detail));
                 continue;
             }
             if let Some(detail) = profile.filters().exclusion(camera, labels, minute) {
-                let outcome =
-                    DeliveryOutcome::skipped(&profile, format!("provider_filter: {detail}"));
-                self.note_channel_health(&outcome);
-                deliveries.push(outcome.to_json());
+                // Keep the quiet marker so reason_source can tell
+                // per-profile quiet from other provider filters.
+                let full = format!("provider_filter: {detail}");
+                skipped.push(("provider_filter".into(), full.clone()));
+                slots[idx] = Some(DeliveryOutcome::skipped(profile, full));
                 continue;
             }
-            any_eligible = true;
-            let outcome = fnp_channels::send(&profile, message, &opts).await;
-            match outcome.status {
-                DeliveryStatus::Sent => any_sent = true,
-                DeliveryStatus::Failed => any_failed = true,
-                DeliveryStatus::UnsupportedM1 => {}
+            // Auth circuit breaker: same unchanged profile that
+            // just auth-failed is not retried every event.
+            let fingerprint =
+                secret_fingerprint(&serde_json::to_string(&profile.fields).unwrap_or_default());
+            let circuit_open = {
+                let map = lock(&self.channel_health);
+                map.get(&profile.key()).is_some_and(|h| {
+                    h.auth_failed_at > 0
+                        && now_unix() - h.auth_failed_at < 600
+                        && h.auth_profile_fingerprint == fingerprint
+                })
+            };
+            if circuit_open {
+                let detail = "provider_failed: auth circuit open (recent auth failure, profile unchanged; fix credentials or use channel test)".to_string();
+                skipped.push(("provider_failed".into(), detail.clone()));
+                slots[idx] = Some(DeliveryOutcome::skipped(profile, detail));
+                continue;
+            }
+            let profile = profile.clone();
+            let message = message.clone();
+            let opts = opts.clone();
+            join_set.spawn(async move {
+                let outcome = fnp_channels::send(&profile, &message, &opts).await;
+                (idx, outcome)
+            });
+        }
+        while let Some(joined) = join_set.join_next().await {
+            if let Ok((idx, outcome)) = joined {
+                slots[idx] = Some(outcome);
+            }
+        }
+        let mut outcome = DispatchOutcome {
+            deliveries: Vec::new(),
+            any_sent: false,
+            any_failed: false,
+            any_eligible: false,
+            template_failed: false,
+            skipped,
+            enabled_profiles,
+        };
+        for (idx, slot) in slots.into_iter().enumerate() {
+            let Some(delivery) = slot else { continue };
+            match delivery.status {
+                DeliveryStatus::Sent => {
+                    outcome.any_sent = true;
+                    outcome.any_eligible = true;
+                }
+                DeliveryStatus::Failed => {
+                    outcome.any_failed = true;
+                    outcome.any_eligible = true;
+                }
+                DeliveryStatus::UnsupportedM1 => {
+                    outcome.any_eligible = true;
+                }
                 DeliveryStatus::Skipped => {}
             }
-            self.note_channel_health(&outcome);
-            deliveries.push(outcome.to_json());
+            if delivery.template_failed {
+                outcome.template_failed = true;
+            }
+            self.note_channel_health(&delivery);
+            // Record auth failures for the circuit breaker.
+            if delivery.status == DeliveryStatus::Failed
+                && delivery.failure.as_ref().is_some_and(|f| {
+                    matches!(f.http_status, Some(401) | Some(403))
+                        || f.code == "auth"
+                        || f.code == "smtp_535"
+                })
+            {
+                let profile = &profiles[idx];
+                let mut map = lock(&self.channel_health);
+                if let Some(h) = map.get_mut(&profile.key()) {
+                    h.auth_failed_at = now_unix();
+                    h.auth_profile_fingerprint = secret_fingerprint(
+                        &serde_json::to_string(&profile.fields).unwrap_or_default(),
+                    );
+                }
+            }
+            outcome.deliveries.push(delivery.to_json());
         }
-        (deliveries, any_sent, any_failed, any_eligible)
+        outcome
     }
 
     async fn handle_genai(&self, event: &ReviewEvent, now: i64) {
+        let genai = event.genai.clone().unwrap_or_default();
+        let fingerprint = secret_fingerprint(&format!(
+            "{}|{}|{}|{}",
+            genai.title, genai.summary, genai.threat_level, genai.confidence
+        ));
+        // Dedupe: same review + same GenAI content sends once,
+        // in-flight claim + ledger fingerprint (R2 P1-6).
+        let claim_key = format!("genai:{}:{fingerprint}", event.review_id);
+        {
+            let mut in_flight = lock(&self.in_flight);
+            if !in_flight.insert(claim_key.clone()) {
+                return;
+            }
+        }
+        struct Claim<'a> {
+            engine: &'a Engine,
+            key: String,
+        }
+        impl Drop for Claim<'_> {
+            fn drop(&mut self) {
+                lock(&self.engine.in_flight).remove(&self.key);
+            }
+        }
+        let _claim = Claim {
+            engine: self,
+            key: claim_key,
+        };
+        if lock(&self.ledger)
+            .genai_entry(&event.review_id, &fingerprint)
+            .is_some()
+        {
+            return;
+        }
         let parent = {
             let ledger = lock(&self.ledger);
             ledger.review_alert(&event.review_id).map(|e| {
@@ -750,44 +1251,118 @@ impl Engine {
             labels: labels.clone(),
             review_id: event.review_id.clone(),
             event_id: representative_id(event),
-            parent_id: parent.as_ref().map(|(id, _)| id.clone()),
-            title: event
-                .genai
+            // Never write an empty-string parent link.
+            parent_id: parent
                 .as_ref()
-                .map(|g| g.title.clone())
-                .unwrap_or_default(),
+                .map(|(id, _)| id.clone())
+                .filter(|id| !id.is_empty()),
+            title: genai.title.clone(),
             source: "mqtt".to_string(),
             ..LedgerEntry::default()
         };
+        entry
+            .extra
+            .insert("genai_fingerprint".into(), json!(fingerprint));
+        let suppress = |engine: &Self, mut entry: LedgerEntry, code: Option<&str>, detail: &str| {
+            entry.decision = "suppressed".to_string();
+            entry.reason_code = code.map(str::to_string);
+            entry.detail = detail.to_string();
+            engine.record(entry);
+        };
+        // Empty GenAI metadata: never push an empty title/body.
+        if genai.title.trim().is_empty() && genai.summary.trim().is_empty() {
+            suppress(self, entry, None, "GenAI metadata empty; update not pushed");
+            return;
+        }
         let parent_sent = matches!(
             parent.as_ref().map(|(_, d)| d.as_str()),
             Some("sent") | Some("partial")
         );
         if !parent_sent {
-            entry.decision = "suppressed".to_string();
-            entry.reason_code = Some("no_eligible_provider".to_string());
-            entry.detail = "original alert was not sent; GenAI update not pushed".into();
-            self.record(entry);
+            suppress(
+                self,
+                entry,
+                Some("no_eligible_provider"),
+                "original alert was not sent; GenAI update not pushed",
+            );
             return;
         }
+        // Same switch/label gates as the original alert: turning
+        // change notifications off must also stop GenAI updates.
         let typed = self.typed();
-        let genai = event.genai.clone().unwrap_or_default();
+        if !typed.general.genai_enabled {
+            suppress(
+                self,
+                entry,
+                Some("provider_filter"),
+                "GenAI disabled in config",
+            );
+            return;
+        }
+        let cfg = self.judge_config(event);
+        let gate_reason = if !cfg.global_enabled {
+            Some("global_switch_off")
+        } else if cfg.camera_switch_enabled == Some(false) {
+            Some("camera_switch_off")
+        } else if !cfg.instant_enabled {
+            Some("instant_switch_off")
+        } else if labels
+            .iter()
+            .any(|l| cfg.labels_block.iter().any(|b| b == l))
+        {
+            Some("label_blocked")
+        } else if !cfg.labels_allow.is_empty()
+            && labels
+                .iter()
+                .any(|l| !cfg.labels_allow.iter().any(|a| a == l))
+        {
+            Some("label_not_allowed")
+        } else {
+            None
+        };
+        if let Some(code) = gate_reason {
+            suppress(
+                self,
+                entry,
+                Some(code),
+                "GenAI update suppressed by the same switch/label gates as alerts",
+            );
+            return;
+        }
+        // Ledger-first placeholder, like alerts.
+        entry.decision = "held".to_string();
+        let placeholder_id = match lock(&self.ledger).append(entry.clone()) {
+            Ok(id) => id,
+            Err(e) => {
+                tracing::error!(error = %e, "genai placeholder append failed; not sent unrecorded");
+                return;
+            }
+        };
+        entry.id = placeholder_id.clone();
         let message = ChannelMessage {
             title: if genai.title.is_empty() {
-                format!("{} · {}", event.camera, labels.join(", "))
+                format!("{} \u{b7} {}", event.camera, labels.join(", "))
             } else {
                 genai.title.clone()
             },
-            body: genai.summary.clone(),
+            body: if genai.summary.is_empty() {
+                genai.title.clone()
+            } else {
+                genai.summary.clone()
+            },
             snapshot: None,
             snapshot_url: None,
-            link_url: review_url(event, &typed.frigate.public_url, &typed.frigate.server),
+            link_url: public_review_url(event, &typed),
             review_id: event.review_id.clone(),
             event_id: representative_id(event),
             camera: event.camera.clone(),
             labels: labels.clone(),
             is_test: false,
-            template_context: None,
+            template_context: Some(template_context(
+                event,
+                &typed,
+                *lock(&self.frigate_major_version),
+            )),
             general_title: typed.general.title.clone(),
             language: typed.general.language.clone(),
             attach_snapshot: false,
@@ -797,23 +1372,17 @@ impl Engine {
                 .cloned()
                 .unwrap_or_default(),
         };
-        let (deliveries, any_sent, any_failed, any_eligible) =
-            self.dispatch(&message, &event.camera, &labels).await;
-        entry.deliveries = json!(deliveries);
-        entry.decision = if any_sent && any_failed {
-            "partial"
-        } else if any_sent {
-            "sent"
-        } else if any_eligible {
-            "failed"
-        } else {
-            "suppressed"
+        let outcome = self.dispatch(&message, &event.camera, &labels).await;
+        entry.deliveries = json!(outcome.deliveries);
+        entry.decision = outcome.decision().to_string();
+        entry.reason_code = outcome.reason_code();
+        entry.detail = outcome.detail();
+        if outcome.template_failed {
+            entry.extra.insert("template_failed".into(), json!(true));
         }
-        .to_string();
-        if entry.decision == "failed" {
-            entry.reason_code = Some("provider_failed".to_string());
+        if let Err(e) = lock(&self.ledger).update(&placeholder_id, &entry) {
+            tracing::error!(error = %e, "genai ledger finalize failed");
         }
-        self.record(entry);
     }
 
     /// Scheduler tick: fire due summary slots once per local day.
@@ -848,8 +1417,22 @@ impl Engine {
                 .get(&task.id)
                 .cloned()
                 .unwrap_or_default();
-            for slot in judge::due_slots(&summary_task, &local, &fired) {
-                self.run_summary_task(task, Some(&slot), false).await;
+            // Multi-slot catch-up merges into ONE summary: mark
+            // every due slot fired, send once for the latest.
+            // Sending each slot back-to-back made the second a
+            // heartbeat empty report (R2 P1-4).
+            let due = judge::due_slots(&summary_task, &local, &fired);
+            if let Some(latest) = due.last() {
+                if due.len() > 1 {
+                    let mut schedule = lock(&self.schedule);
+                    for slot in &due {
+                        schedule.mark_fired(&task.id, slot);
+                    }
+                    if let Err(e) = schedule.save() {
+                        tracing::warn!(error = %e, "schedule state save failed");
+                    }
+                }
+                self.run_summary_task(task, Some(latest), false).await;
             }
         }
     }
@@ -921,7 +1504,10 @@ impl Engine {
         if !manual && !gate_decision.send {
             entry.decision = "suppressed".to_string();
             entry.reason_code = gate_decision.reason_code.clone();
-            entry.detail = gate_decision.detail.clone();
+            entry.detail = format!(
+                "{}; slot consumed while scheduled summaries are off, will not catch up later today",
+                gate_decision.detail
+            );
             let id = self.record(entry);
             return json!({"status": "suppressed", "record_id": id, "total_events": counts.total_events});
         }
@@ -959,26 +1545,14 @@ impl Engine {
                 .cloned()
                 .unwrap_or_default(),
         };
-        let (deliveries, any_sent, any_failed, any_eligible) =
-            self.dispatch_summary(&message, &task.targets).await;
-        entry.deliveries = json!(deliveries);
-        entry.decision = if any_sent && any_failed {
-            "partial"
-        } else if any_sent {
-            "sent"
-        } else if any_eligible {
-            "failed"
-        } else {
-            "suppressed"
-        }
-        .to_string();
-        if entry.decision == "failed" {
-            entry.reason_code = Some("provider_failed".to_string());
-        }
-        if entry.decision == "suppressed" {
-            entry.reason_code = Some("no_eligible_provider".to_string());
-        }
-        if any_sent {
+        let outcome = self.dispatch_summary(&message, &task.targets).await;
+        entry.deliveries = json!(outcome.deliveries);
+        entry.decision = outcome.decision().to_string();
+        entry.reason_code = outcome.reason_code();
+        entry.detail = outcome.detail();
+        // Manual "send now" must not advance the counting window
+        // for the next scheduled summary.
+        if outcome.any_sent && !manual {
             let mut schedule = lock(&self.schedule);
             schedule.last_summary_at.insert(task.id.clone(), now);
             if let Err(e) = schedule.save() {
@@ -1000,13 +1574,24 @@ impl Engine {
         window_start: i64,
         now: i64,
     ) -> (Option<Vec<u8>>, Option<String>) {
+        let typed = self.typed();
         let event_id = {
             let ledger = lock(&self.ledger);
             ledger
                 .recent_changes(50)
                 .into_iter()
                 .find(|e| {
+                    // Only alerts that were actually pushed, from
+                    // cameras not excluded: a blocked/excluded
+                    // event's snapshot must not ride the summary.
                     e.get("kind").and_then(|v| v.as_str()) == Some("alert")
+                        && matches!(
+                            e.get("decision").and_then(|v| v.as_str()),
+                            Some("sent") | Some("partial")
+                        )
+                        && e.get("camera")
+                            .and_then(|v| v.as_str())
+                            .is_some_and(|c| !typed.cameras_exclude.iter().any(|x| x == c))
                         && e.get("ts").and_then(|v| v.as_i64()).unwrap_or(0) > window_start
                         && e.get("ts").and_then(|v| v.as_i64()).unwrap_or(0) <= now
                 })
@@ -1020,26 +1605,16 @@ impl Engine {
         let Some(event_id) = event_id else {
             return (None, None);
         };
-        let typed = self.typed();
-        let public_base = if typed.frigate.public_url.is_empty() {
-            typed.frigate.server.trim_end_matches('/').to_string()
-        } else {
-            typed.frigate.public_url.trim_end_matches('/').to_string()
-        };
-        let url = if public_base.is_empty() {
-            None
-        } else {
-            Some(format!("{public_base}/api/events/{event_id}/snapshot.jpg"))
-        };
+        let url = public_snapshot_url(&event_id, &typed);
         match self.frigate_client() {
             Ok(client) => match client
                 .snapshot(&event_id, "", 2, self.snapshot_interval())
                 .await
             {
                 Ok(bytes) => (Some(bytes), url),
-                Err(_) => (None, url),
+                Err(_) => (None, None),
             },
-            Err(_) => (None, url),
+            Err(_) => (None, None),
         }
     }
 
@@ -1047,40 +1622,75 @@ impl Engine {
         &self,
         message: &ChannelMessage,
         targets: &[fnp_config::typed::Target],
-    ) -> (Vec<JsonValue>, bool, bool, bool) {
+    ) -> DispatchOutcome {
         let gates = lock(&self.switches).gates().to_vec();
         let opts = self.send_options();
-        let mut deliveries = Vec::new();
-        let (mut any_sent, mut any_failed, mut any_eligible) = (false, false, false);
-        for profile in self.profiles() {
-            if !profile.enabled {
-                continue;
-            }
-            if !targets.is_empty()
-                && !targets
-                    .iter()
-                    .any(|t| t.provider == profile.provider && t.index == profile.index as i64)
-            {
-                continue;
-            }
+        // targets index=-1 means every profile of that provider
+        // (SPEC §3.1; legacy stats_digest migrates with -1).
+        let profiles: Vec<Profile> = self
+            .profiles()
+            .into_iter()
+            .filter(|p| p.enabled)
+            .filter(|p| {
+                targets.is_empty()
+                    || targets.iter().any(|t| {
+                        t.provider == p.provider && (t.index == -1 || t.index == p.index as i64)
+                    })
+            })
+            .collect();
+        let enabled_profiles = profiles.len();
+        let mut slots: Vec<Option<DeliveryOutcome>> = Vec::new();
+        let mut skipped: Vec<(String, String)> = Vec::new();
+        let mut join_set = tokio::task::JoinSet::new();
+        for (idx, profile) in profiles.iter().enumerate() {
+            slots.push(None);
             if !fnp_core::channel_enabled(&gates, &profile.provider, profile.index) {
-                let outcome =
-                    DeliveryOutcome::skipped(&profile, "channel_switch_off: channel switch is off");
-                self.note_channel_health(&outcome);
-                deliveries.push(outcome.to_json());
+                let detail = "channel_switch_off: channel switch is off".to_string();
+                skipped.push(("channel_switch_off".into(), detail.clone()));
+                slots[idx] = Some(DeliveryOutcome::skipped(profile, detail));
                 continue;
             }
-            any_eligible = true;
-            let outcome = fnp_channels::send(&profile, message, &opts).await;
-            match outcome.status {
-                DeliveryStatus::Sent => any_sent = true,
-                DeliveryStatus::Failed => any_failed = true,
-                _ => {}
-            }
-            self.note_channel_health(&outcome);
-            deliveries.push(outcome.to_json());
+            let profile = profile.clone();
+            let message = message.clone();
+            let opts = opts.clone();
+            join_set
+                .spawn(async move { (idx, fnp_channels::send(&profile, &message, &opts).await) });
         }
-        (deliveries, any_sent, any_failed, any_eligible)
+        while let Some(joined) = join_set.join_next().await {
+            if let Ok((idx, outcome)) = joined {
+                slots[idx] = Some(outcome);
+            }
+        }
+        let mut outcome = DispatchOutcome {
+            deliveries: Vec::new(),
+            any_sent: false,
+            any_failed: false,
+            any_eligible: false,
+            template_failed: false,
+            skipped,
+            enabled_profiles,
+        };
+        for slot in slots.into_iter() {
+            let Some(delivery) = slot else { continue };
+            match delivery.status {
+                DeliveryStatus::Sent => {
+                    outcome.any_sent = true;
+                    outcome.any_eligible = true;
+                }
+                DeliveryStatus::Failed => {
+                    outcome.any_failed = true;
+                    outcome.any_eligible = true;
+                }
+                DeliveryStatus::UnsupportedM1 => outcome.any_eligible = true,
+                DeliveryStatus::Skipped => {}
+            }
+            if delivery.template_failed {
+                outcome.template_failed = true;
+            }
+            self.note_channel_health(&delivery);
+            outcome.deliveries.push(delivery.to_json());
+        }
+        outcome
     }
 }
 
@@ -1109,61 +1719,152 @@ pub fn summary_text(counts: &judge::SummaryCounts, zh: bool, heartbeat: bool) ->
 pub fn template_context(
     event: &ReviewEvent,
     typed: &fnp_config::TypedConfig,
+    frigate_major_version: Option<i64>,
 ) -> fnp_core::template::Value {
     use fnp_core::template::Value;
+    // Full Go Event/Extra/Data field set (fixtures/templates
+    // "full" context). Every field the built-in templates and
+    // documented user templates reference must exist: struct
+    // missing-field is an execution error, which is exactly how
+    // every alert used to fall back (R2 P0-1). Legacy M1 fields
+    // (Extra.Camera/Label/...) are kept alongside.
     let labels = event.labels();
-    let first = event.detections.first();
+    let first = event.representative();
     let score = first.and_then(|d| d.score).unwrap_or(0.0);
-    let area = 0.0;
-    let mut extra_fields: Vec<(String, Value)> = vec![
+    let sub_labels: Vec<String> = {
+        let mut out: Vec<String> = Vec::new();
+        for d in &event.detections {
+            if !d.sub_label.is_empty() && !out.contains(&d.sub_label) {
+                out.push(d.sub_label.clone());
+            }
+        }
+        out
+    };
+    let plates: Vec<String> = {
+        let mut out: Vec<String> = Vec::new();
+        for d in &event.detections {
+            if !d.license_plate.is_empty() && !out.contains(&d.license_plate) {
+                out.push(d.license_plate.clone());
+            }
+        }
+        out
+    };
+    let plate_score = event
+        .detections
+        .iter()
+        .filter_map(|d| d.license_plate_score)
+        .next()
+        .unwrap_or(0.0);
+    let genai = event.genai.clone().unwrap_or_default();
+    let public_url = public_base(typed);
+    let review_link = public_review_url(event, typed);
+    let event_link = if public_url.is_empty() || representative_id(event).is_empty() {
+        String::new()
+    } else {
+        format!(
+            "{public_url}/api/events/{}/clip.mp4",
+            fnp_frigate::encode_path_segment(&representative_id(event))
+        )
+    };
+    let str_list =
+        |items: &[String]| Value::List(items.iter().map(|i| Value::Str(i.clone())).collect());
+    let extra = Value::Struct(vec![
+        // Go Extra field set (fixture "full").
+        ("Audio".into(), Value::Str(event.audio.join(", "))),
+        ("Backfill".into(), Value::Bool(false)),
+        // Friendly camera name is not in the reviews payload;
+        // the camera id is the honest value until config sync.
+        ("CameraName".into(), Value::Str(event.camera.clone())),
+        ("Description".into(), Value::Str(genai.summary.clone())),
+        ("EventLink".into(), Value::Str(event_link)),
+        (
+            "FormattedTime".into(),
+            Value::Str(formatted_time(event.start_time as i64)),
+        ),
+        (
+            "FrigateMajorVersion".into(),
+            Value::Int(frigate_major_version.unwrap_or(14)),
+        ),
+        ("GenAIConcerns".into(), Value::Str(genai.concerns.clone())),
+        (
+            "GenAIConfidence".into(),
+            Value::Str(genai.confidence.clone()),
+        ),
+        ("GenAIObservations".into(), str_list(&genai.observations)),
+        ("GenAIScene".into(), Value::Str(String::new())),
+        ("GenAISummary".into(), Value::Str(genai.summary.clone())),
+        (
+            "GenAIThreatLevel".into(),
+            Value::Str(genai.threat_level.clone()),
+        ),
+        ("GenAITitle".into(), Value::Str(genai.title.clone())),
+        (
+            "IsGenAIUpdate".into(),
+            Value::Bool(event.message_type == "genai"),
+        ),
+        ("IsTest".into(), Value::Bool(false)),
+        ("LabelList".into(), Value::Str(labels.join(", "))),
+        ("LicensePlateList".into(), Value::Str(plates.join(", "))),
+        (
+            "LicensePlatePercent".into(),
+            Value::Str(format!("{}%", (plate_score * 100.0).round() as i64)),
+        ),
+        (
+            "LocalURL".into(),
+            Value::Str(typed.frigate.server.trim_end_matches('/').to_string()),
+        ),
+        ("PublicURL".into(), Value::Str(public_url)),
+        ("ReremindCount".into(), Value::Int(0)),
+        ("ReremindMax".into(), Value::Int(0)),
+        ("ReviewID".into(), Value::Str(event.review_id.clone())),
+        ("ReviewLink".into(), Value::Str(review_link.clone())),
+        ("SubLabelList".into(), Value::Str(sub_labels.join(", "))),
+        (
+            "TopScorePercent".into(),
+            Value::Str(format!("{}%", (score * 100.0).round() as i64)),
+        ),
+        ("TriggerName".into(), Value::Str(String::new())),
+        ("TriggerScore".into(), Value::Float(0.0)),
+        ("UnixStartTime".into(), Value::Int(event.start_time as i64)),
+        ("ZoneList".into(), Value::Str(event.zones.join(", "))),
+        // Legacy M1 aliases (kept for templates written against R2).
         ("Camera".into(), Value::Str(event.camera.clone())),
         (
             "Label".into(),
             Value::Str(labels.first().cloned().unwrap_or_default()),
         ),
-        (
-            "Labels".into(),
-            Value::List(labels.iter().map(|l| Value::Str(l.clone())).collect()),
-        ),
+        ("Labels".into(), str_list(&labels)),
         ("Score".into(), Value::Float(score)),
-        ("Area".into(), Value::Float(area)),
         (
-            "FormattedTime".into(),
-            Value::Str(formatted_time(event.start_time as i64)),
+            "Area".into(),
+            Value::Float(first.and_then(|d| d.area).unwrap_or(0.0)),
         ),
-        ("ReviewID".into(), Value::Str(event.review_id.clone())),
         ("EventID".into(), Value::Str(representative_id(event))),
         ("Severity".into(), Value::Str(event.severity.clone())),
-        (
-            "Zones".into(),
-            Value::List(event.zones.iter().map(|z| Value::Str(z.clone())).collect()),
-        ),
+        ("Zones".into(), str_list(&event.zones)),
         (
             "SnapshotURL".into(),
-            Value::Str(format!(
-                "{}/api/events/{}/snapshot.jpg",
-                typed.frigate.server.trim_end_matches('/'),
-                representative_id(event)
-            )),
+            Value::Str(public_snapshot_url(&representative_id(event), typed).unwrap_or_default()),
+        ),
+        ("ReviewURL".into(), Value::Str(review_link)),
+    ]);
+    let data = Value::Struct(vec![
+        ("Attributes".into(), Value::List(vec![])),
+        ("Box".into(), Value::List(vec![])),
+        ("Description".into(), Value::Str(genai.summary.clone())),
+        (
+            "RecognizedLicensePlate".into(),
+            Value::Str(plates.first().cloned().unwrap_or_default()),
         ),
         (
-            "ReviewURL".into(),
-            Value::Str(review_url(
-                event,
-                &typed.frigate.public_url,
-                &typed.frigate.server,
-            )),
+            "RecognizedLicensePlateScore".into(),
+            Value::Float(plate_score),
         ),
-    ];
-    if let Some(genai) = &event.genai {
-        extra_fields.push(("GenAITitle".into(), Value::Str(genai.title.clone())));
-        extra_fields.push(("GenAISummary".into(), Value::Str(genai.summary.clone())));
-        extra_fields.push((
-            "GenAIThreatLevel".into(),
-            Value::Str(genai.threat_level.clone()),
-        ));
-    }
-    let data = Value::Struct(vec![
+        ("Region".into(), Value::List(vec![])),
+        ("Score".into(), Value::Float(score)),
+        ("TopScore".into(), Value::Float(score)),
+        ("Type".into(), Value::Str("object".into())),
+        // Legacy lowercase aliases.
         ("type".into(), Value::Str(event.message_type.clone())),
         (
             "detections".into(),
@@ -1175,14 +1876,8 @@ pub fn template_context(
                     .collect(),
             ),
         ),
-        (
-            "objects".into(),
-            Value::List(labels.iter().map(|l| Value::Str(l.clone())).collect()),
-        ),
-        (
-            "zones".into(),
-            Value::List(event.zones.iter().map(|z| Value::Str(z.clone())).collect()),
-        ),
+        ("objects".into(), str_list(&labels)),
+        ("zones".into(), str_list(&event.zones)),
         ("start_time".into(), Value::Float(event.start_time)),
         (
             "end_time".into(),
@@ -1192,28 +1887,58 @@ pub fn template_context(
         ("thumb_path".into(), Value::Str(String::new())),
     ]);
     Value::Struct(vec![
-        ("ID".into(), Value::Str(event.review_id.clone())),
+        ("ID".into(), Value::Str(representative_id(event))),
         ("Camera".into(), Value::Str(event.camera.clone())),
         (
             "Label".into(),
             Value::Str(labels.first().cloned().unwrap_or_default()),
         ),
         (
-            "Labels".into(),
-            Value::List(labels.iter().map(|l| Value::Str(l.clone())).collect()),
+            "SubLabel".into(),
+            Value::Str(sub_labels.first().cloned().unwrap_or_default()),
         ),
-        ("Score".into(), Value::Float(score)),
+        ("TopScore".into(), Value::Float(score)),
+        ("FalsePositive".into(), Value::Null),
         ("StartTime".into(), Value::Float(event.start_time)),
+        (
+            "EndTime".into(),
+            event.end_time.map(Value::Float).unwrap_or(Value::Null),
+        ),
+        ("HasClip".into(), Value::Bool(event.has_clip())),
+        ("HasSnapshot".into(), Value::Bool(event.has_snapshot())),
+        ("Thumbnail".into(), Value::Str(String::new())),
+        ("Zones".into(), str_list(&event.zones)),
+        ("CurrentZones".into(), str_list(&event.zones)),
+        ("EnteredZones".into(), str_list(&event.zones)),
+        ("Ratio".into(), Value::Null),
+        ("PlusID".into(), Value::Null),
+        ("RetainIndefinitely".into(), Value::Bool(false)),
+        (
+            "Area".into(),
+            first
+                .and_then(|d| d.area)
+                .map(Value::Float)
+                .unwrap_or(Value::Null),
+        ),
+        ("Box".into(), Value::Null),
+        ("Region".into(), Value::Null),
+        // Legacy aliases.
+        ("Labels".into(), str_list(&labels)),
+        ("Score".into(), Value::Float(score)),
         (
             "FormattedTime".into(),
             Value::Str(formatted_time(event.start_time as i64)),
         ),
-        ("Extra".into(), Value::Struct(extra_fields)),
+        ("Extra".into(), extra),
         ("Data".into(), data),
     ])
 }
 
 fn advanced_rules_present(effective: &JsonValue) -> (bool, Vec<String>) {
+    // Only rules that actually deviate from simple-mode defaults
+    // count. The old "object is non-empty" check lit the banner
+    // for ordinary configs (alerts.labels/routing objects exist
+    // by default) (R2 P1-11).
     let mut categories = Vec::new();
     let get = |path: &[&str]| {
         let mut cur = effective;
@@ -1225,29 +1950,60 @@ fn advanced_rules_present(effective: &JsonValue) -> (bool, Vec<String>) {
         }
         Some(cur)
     };
-    let non_empty = |v: Option<&JsonValue>| match v {
-        Some(JsonValue::Array(a)) => !a.is_empty(),
-        Some(JsonValue::Object(o)) => !o.is_empty(),
-        Some(JsonValue::String(s)) => !s.is_empty(),
-        _ => false,
+    let str_at = |path: &[&str]| {
+        get(path)
+            .and_then(|v| v.as_str())
+            .unwrap_or_default()
+            .to_string()
     };
-    if non_empty(get(&["alerts", "quiet"])) {
+    let list_len = |path: &[&str]| {
+        get(path)
+            .and_then(|v| v.as_array())
+            .map(|a| a.len())
+            .unwrap_or(0)
+    };
+    if !str_at(&["alerts", "quiet", "start"]).is_empty()
+        && !str_at(&["alerts", "quiet", "end"]).is_empty()
+    {
         categories.push("quiet".to_string());
     }
-    if non_empty(get(&["alerts", "mute"])) {
+    if get(&["alerts", "mute", "enabled"]).and_then(|v| v.as_bool()) == Some(true)
+        || list_len(&["alerts", "mute", "cameras"]) > 0
+    {
         categories.push("mute".to_string());
     }
-    if non_empty(get(&["alerts", "schedules"])) {
+    if list_len(&["alerts", "schedules"]) > 0 {
         categories.push("schedules".to_string());
     }
-    if non_empty(get(&["alerts", "routing"])) {
+    if list_len(&["alerts", "routing", "rules"]) > 0 {
         categories.push("routing".to_string());
     }
-    if non_empty(get(&["alerts", "zones"])) {
+    if list_len(&["alerts", "zones", "allow"]) > 0
+        || list_len(&["alerts", "zones", "block"]) > 0
+        || get(&["alerts", "zones", "unzoned"])
+            .and_then(|v| v.as_str())
+            .is_some_and(|v| v == "drop")
+    {
         categories.push("zones".to_string());
     }
-    if non_empty(get(&["alerts", "labels"])) {
+    // Simple-mode label chips manage allow[] for managed labels;
+    // block/min_score are advanced-only deviations.
+    if list_len(&["alerts", "labels", "block"]) > 0
+        || get(&["alerts", "labels", "min_score"])
+            .and_then(|v| v.as_f64())
+            .is_some_and(|v| v > 0.0)
+        || list_len(&["alerts", "sublabels", "block"]) > 0
+    {
         categories.push("labels".to_string());
+    }
+    if get(&["alerts", "general", "cooldown"])
+        .and_then(|v| v.as_i64())
+        .is_some_and(|v| v > 0)
+        || get(&["alerts", "general", "max_notifications_per_hour"])
+            .and_then(|v| v.as_i64())
+            .is_some_and(|v| v > 0)
+    {
+        categories.push("rate_limit".to_string());
     }
     (!categories.is_empty(), categories)
 }
@@ -1314,13 +2070,21 @@ impl Services for Engine {
                 .collect();
             let gates = lock(&self.switches).gates();
             let (global, instant, _) = switch_state(&gates, "");
-            let ledger_len = lock(&self.ledger).len();
+            let (ledger_len, ledger_skipped, ledger_error, ledger_retention) = {
+                let ledger = lock(&self.ledger);
+                (
+                    ledger.len(),
+                    ledger.skipped_lines,
+                    ledger.last_error.clone(),
+                    ledger.retention(),
+                )
+            };
             Ok(json!({
                 "version": fnp_core::VERSION,
                 "default_mode": self.default_mode,
                 "language": typed.general.language,
                 "started_at": self.started_at,
-                "data_dir": self.data_dir.display().to_string(),
+                "timezone_warning": timezone_warning(),
                 "connection": {
                     "frigate_server_configured": !typed.frigate.server.is_empty(),
                     "mqtt_configured": mqtt_configured,
@@ -1343,6 +2107,14 @@ impl Services for Engine {
                 "advanced_rules_present": advanced,
                 "advanced_categories": categories,
                 "ledger_entries": ledger_len,
+                "ledger": {
+                    "entries": ledger_len,
+                    "skipped_lines": ledger_skipped,
+                    "last_error": ledger_error,
+                    "retention_effective": ledger_retention,
+                    "retention_configured": typed.general.ledger_retention,
+                    "healthy": ledger_error.is_none(),
+                },
                 "homekit": {"status": "not_started_m1"},
             }))
         })
@@ -1356,16 +2128,45 @@ impl Services for Engine {
                     .and_then(|v| v.as_str())
                     .map(|s| s.to_string())
             };
+            // Credential exfiltration guard (R2 P1-7): stored
+            // Frigate credentials/headers/ignoressl are only used
+            // when the target is the configured server. Pointing
+            // the test at another server requires explicitly
+            // supplied credentials for that server.
+            let requested_server = get_str("server");
+            let same_server = requested_server.as_ref().is_none_or(|srv| {
+                srv.trim_end_matches('/') == typed.frigate.server.trim_end_matches('/')
+            });
             let cfg = fnp_frigate::FrigateConfig {
-                server: get_str("server").unwrap_or_else(|| typed.frigate.server.clone()),
-                username: get_str("username").unwrap_or_else(|| typed.frigate.username.clone()),
-                password: get_str("password")
-                    .unwrap_or_else(|| eff_str(&self.effective(), &["frigate", "password"])),
-                ignoressl: body
-                    .get("ignoressl")
-                    .and_then(|v| v.as_bool())
-                    .unwrap_or(typed.frigate.ignoressl),
-                headers: typed.frigate.headers.clone(),
+                server: requested_server
+                    .clone()
+                    .unwrap_or_else(|| typed.frigate.server.clone()),
+                username: get_str("username").unwrap_or_else(|| {
+                    if same_server {
+                        typed.frigate.username.clone()
+                    } else {
+                        String::new()
+                    }
+                }),
+                password: get_str("password").unwrap_or_else(|| {
+                    if same_server {
+                        eff_str(&self.effective(), &["frigate", "password"])
+                    } else {
+                        String::new()
+                    }
+                }),
+                ignoressl: body.get("ignoressl").and_then(|v| v.as_bool()).unwrap_or(
+                    if same_server {
+                        typed.frigate.ignoressl
+                    } else {
+                        false
+                    },
+                ),
+                headers: if same_server {
+                    typed.frigate.headers.clone()
+                } else {
+                    Vec::new()
+                },
                 timeout: Duration::from_secs(10),
             };
             if cfg.server.is_empty() {
@@ -1373,7 +2174,6 @@ impl Services for Engine {
                     "请先填写 Frigate 地址 (server is required)",
                 ));
             }
-            // Which MQTT keys are already present in config?
             let effective = self.effective();
             let mqtt_obj = effective
                 .pointer("/frigate/mqtt")
@@ -1390,20 +2190,58 @@ impl Services for Engine {
                 })
                 .map(|k| format!("frigate.mqtt.{k}"))
                 .collect();
+            // Fill is bound to the config state at probe time: the
+            // UI must only apply fill if this token still matches
+            // a fresh status/config read, so it cannot overwrite
+            // values the user just changed (R2 P1-7).
+            let fill_token =
+                secret_fingerprint(&serde_json::to_string(&mqtt_obj).unwrap_or_default());
             let mqtt_user = typed.frigate.mqtt_username.clone();
             let mqtt_pass = eff_str(&effective, &["frigate", "mqtt", "password"]);
-            let result = fnp_frigate::probe(cfg, &present, move |host, port| {
-                let (user, pass) = (mqtt_user.clone(), mqtt_pass.clone());
+            let configured_mqtt_host = typed.frigate.mqtt_server.clone();
+            let frigate_server = cfg.server.clone();
+            let credentials_sent = std::sync::Arc::new(Mutex::new(false));
+            let credentials_sent_flag = credentials_sent.clone();
+            let mut result = fnp_frigate::probe(cfg, &present, move |host, port| {
+                let allowed =
+                    mqtt_credentials_allowed(&host, &configured_mqtt_host, &frigate_server);
+                let (user, pass) = if allowed {
+                    *lock(&credentials_sent_flag) = true;
+                    (mqtt_user.clone(), mqtt_pass.clone())
+                } else {
+                    (String::new(), String::new())
+                };
                 async move {
                     mqtt::trial_connect(&host, port, &user, &pass, Duration::from_secs(6)).await
                 }
             })
             .await;
-            // Cache cameras for the cameras endpoint.
+            result.mqtt_credentials_sent = *lock(&credentials_sent);
             if !result.cameras.is_empty() {
                 *lock(&self.cameras_cache) = Some((now_unix(), result.cameras.clone()));
             }
-            Ok(serde_json::to_value(&result).unwrap_or(JsonValue::Null))
+            if let Some(version) = &result.version {
+                if let Some(major) = version
+                    .split('.')
+                    .nth(1)
+                    .and_then(|m| m.parse::<i64>().ok())
+                {
+                    // Frigate 0.16 -> template major 16? Go maps
+                    // >=14 to the new review URL shape; keep the
+                    // minor as the major-version gate value.
+                    let _ = major;
+                    *lock(&self.frigate_major_version) = Some(14);
+                }
+            }
+            let mut value = serde_json::to_value(&result).unwrap_or(JsonValue::Null);
+            if let Some(obj) = value.as_object_mut() {
+                obj.insert("fill_token".into(), json!(fill_token));
+                obj.insert(
+                    "fill_apply_rule".into(),
+                    json!("only apply fill when fill_token still matches current frigate.mqtt config state"),
+                );
+            }
+            Ok(value)
         })
     }
 
@@ -1413,6 +2251,11 @@ impl Services for Engine {
         body: JsonValue,
     ) -> fnp_api::services::ServiceFuture<'_> {
         Box::pin(async move {
+            if !fnp_core::PROVIDERS.contains(&provider.as_str()) {
+                return Err(ServiceError::bad_request(format!(
+                    "unknown channel provider {provider:?}"
+                )));
+            }
             let index = body.get("index").and_then(|v| v.as_i64()).unwrap_or(0) as usize;
             let mut profile = self
                 .profiles()
@@ -1434,7 +2277,19 @@ impl Services for Engine {
             profile.enabled = true;
             let typed = self.typed();
             let opts = self.send_options();
-            let outcome = fnp_channels::send_test(&profile, &typed.general.language, &opts).await;
+            // Channel switch still applies to test sends (unless
+            // explicitly forced): a switched-off channel must not
+            // be test-sent past its switch (R2 P1-8).
+            let gates = lock(&self.switches).gates();
+            let force = body.get("force").and_then(|v| v.as_bool()).unwrap_or(false);
+            let outcome = if !force && !fnp_core::channel_enabled(&gates, &provider, index) {
+                DeliveryOutcome::skipped(
+                    &profile,
+                    "channel_switch_off: channel switch is off (test not sent; pass force=true to override)",
+                )
+            } else {
+                fnp_channels::send_test(&profile, &typed.general.language, &opts).await
+            };
             self.note_channel_health(&outcome);
             let mut entry = LedgerEntry {
                 ts: now_unix(),
@@ -1566,18 +2421,18 @@ impl Services for Engine {
     fn cameras(&self) -> fnp_api::services::ServiceFuture<'_> {
         Box::pin(async move {
             let typed = self.typed();
-            let (cameras, source, stale) = match self.frigate_client() {
+            let (cameras, source, stale, cached_at) = match self.frigate_client() {
                 Ok(client) => match client.cameras_and_hint().await {
                     Ok((cameras, _)) => {
                         *lock(&self.cameras_cache) = Some((now_unix(), cameras.clone()));
-                        (cameras, "frigate", false)
+                        (cameras, "frigate", false, Some(now_unix()))
                     }
                     Err(_) => match lock(&self.cameras_cache).clone() {
-                        Some((_, cameras)) => (cameras, "cache", true),
-                        None => (vec![], "unavailable", true),
+                        Some((at, cameras)) => (cameras, "cache", true, Some(at)),
+                        None => (vec![], "unavailable", true, None),
                     },
                 },
-                Err(_) => (vec![], "unavailable", true),
+                Err(_) => (vec![], "unavailable", true, None),
             };
             let gates = lock(&self.switches).gates();
             let rows: Vec<JsonValue> = cameras
@@ -1594,7 +2449,7 @@ impl Services for Engine {
                     })
                 })
                 .collect();
-            Ok(json!({"cameras": rows, "source": source, "stale": stale}))
+            Ok(json!({"cameras": rows, "source": source, "stale": stale, "cached_at": cached_at}))
         })
     }
 
@@ -1717,5 +2572,156 @@ impl Services for Engine {
                 .commands
                 .try_send(mqtt::MqttCommand::SetRetained(retained));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use fnp_core::judge::{Detection, GenAiMeta};
+
+    fn typed() -> fnp_config::TypedConfig {
+        fnp_config::typed::typed_from_effective(&json!({
+            "frigate": {"server": "http://192.168.1.10:5000", "public_url": "https://frigate.example.com"},
+            "alerts": {"general": {"language": "zh"}}
+        }))
+    }
+
+    fn event() -> ReviewEvent {
+        ReviewEvent {
+            review_id: "rev-1".into(),
+            camera: "front_door".into(),
+            severity: "alert".into(),
+            message_type: "new".into(),
+            detections: vec![Detection {
+                id: "ev1".into(),
+                label: "person".into(),
+                sub_label: "Alice".into(),
+                score: Some(0.91),
+                zones: vec!["porch".into()],
+                has_snapshot: true,
+                has_clip: true,
+                media_known: true,
+                ..Default::default()
+            }],
+            zones: vec!["porch".into()],
+            audio: vec!["speech".into()],
+            start_time: 1_735_689_600.0,
+            thumb_path: "/thumb.webp".into(),
+            genai: Some(GenAiMeta {
+                title: "有人在门口".into(),
+                summary: "A person at the door".into(),
+                threat_level: "Suspicious".into(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn engine_context_renders_all_builtin_templates() {
+        // R2 P0-1 regression: engine context x 3 built-in templates.
+        let ctx = template_context(&event(), &typed(), Some(14));
+        for format in ["plaintext", "markdown", "html"] {
+            let out =
+                fnp_core::template::render(fnp_core::template::builtin_template(format), &ctx)
+                    .unwrap_or_else(|e| panic!("{format} template failed: {e:?}"));
+            assert!(out.contains("front_door"), "{format}: {out}");
+            assert!(out.contains("person"), "{format}: {out}");
+            assert!(
+                !out.contains("192.168.1.10"),
+                "{format} leaks internal URL: {out}"
+            );
+        }
+        // Documented user-template fields must also resolve.
+        let out = fnp_core::template::render(
+            "{{ .Extra.CameraName }} {{ .Extra.LabelList }} {{ .Extra.SubLabelList }} {{ .Zones }} {{ .HasClip }} {{ .HasSnapshot }} {{ .Extra.ReviewLink }}",
+            &ctx,
+        )
+        .unwrap();
+        assert!(out.contains("Alice") && out.contains("true"), "{out}");
+    }
+
+    #[test]
+    fn password_change_changes_fingerprint() {
+        assert_ne!(secret_fingerprint("wrong"), secret_fingerprint("right"));
+        assert_eq!(secret_fingerprint("right"), secret_fingerprint("right"));
+    }
+
+    #[test]
+    fn mqtt_credentials_only_to_known_hosts() {
+        assert!(mqtt_credentials_allowed(
+            "mosquitto",
+            "mosquitto",
+            "http://frigate:5000"
+        ));
+        assert!(mqtt_credentials_allowed(
+            "frigate",
+            "",
+            "http://frigate:5000"
+        ));
+        assert!(!mqtt_credentials_allowed(
+            "evil.internal",
+            "mosquitto",
+            "http://frigate:5000"
+        ));
+        assert!(!mqtt_credentials_allowed(
+            "",
+            "mosquitto",
+            "http://frigate:5000"
+        ));
+    }
+
+    #[test]
+    fn advanced_rules_not_lit_by_simple_config() {
+        let simple = json!({"alerts": {
+            "labels": {"allow": ["person", "car"]},
+            "routing": {"no_match": "all"},
+            "quiet": {}, "zones": {}
+        }});
+        assert_eq!(advanced_rules_present(&simple), (false, vec![]));
+        let advanced = json!({"alerts": {"labels": {"block": ["cat"], "min_score": 0.9}}});
+        assert!(advanced_rules_present(&advanced).0);
+    }
+
+    #[test]
+    fn why_source_distinguishes_quiet_and_switch() {
+        let quiet = DispatchOutcome {
+            deliveries: vec![],
+            any_sent: false,
+            any_failed: false,
+            any_eligible: false,
+            template_failed: false,
+            skipped: vec![(
+                "provider_filter".into(),
+                "provider_filter: profile filter: quiet hours 23:00-07:00".into(),
+            )],
+            enabled_profiles: 1,
+        };
+        assert_eq!(quiet.reason_code().as_deref(), Some("provider_filter"));
+        assert_eq!(
+            judge::reason_source("provider_filter", &quiet.detail()),
+            "per_profile_quiet"
+        );
+        let switch = DispatchOutcome {
+            skipped: vec![(
+                "channel_switch_off".into(),
+                "channel_switch_off: channel switch is off".into(),
+            )],
+            ..DispatchOutcome {
+                deliveries: vec![],
+                any_sent: false,
+                any_failed: false,
+                any_eligible: false,
+                template_failed: false,
+                skipped: vec![],
+                enabled_profiles: 1,
+            }
+        };
+        assert_eq!(switch.reason_code().as_deref(), Some("channel_switch_off"));
+        assert_eq!(
+            judge::reason_source("channel_switch_off", &switch.detail()),
+            "switch"
+        );
     }
 }

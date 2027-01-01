@@ -1,18 +1,254 @@
 [
-  {"id":"send-person","go":"send","m1":"send","classification":"match","event":{"camera":"front","labels":["person"],"severity":"alert","has_snapshot":true},"config":{}},
-  {"id":"label-blocked","go":"suppress:label_blocked","m1":"suppress:label_blocked","classification":"match","event":{"camera":"front","labels":["cat"],"severity":"alert","has_snapshot":true},"config":{"labels_block":["cat"]}},
-  {"id":"camera-excluded","go":"suppress:camera_excluded","m1":"suppress:camera_excluded","classification":"match","event":{"camera":"front","labels":["person"],"severity":"alert","has_snapshot":true},"config":{"camera_excluded":true}},
-  {"id":"global-off","go":"suppress:global_switch_off","m1":"suppress:global_switch_off","classification":"match","event":{"camera":"front","labels":["person"],"severity":"alert","has_snapshot":true},"config":{"global_enabled":false}},
-  {"id":"instant-off","go":"suppress:instant_switch_off","m1":"suppress:instant_switch_off","classification":"match","event":{"camera":"front","labels":["person"],"severity":"alert","has_snapshot":true},"config":{"instant_enabled":false}},
-  {"id":"camera-switch-off","go":"suppress:camera_switch_off","m1":"suppress:camera_switch_off","classification":"match","event":{"camera":"front","labels":["person"],"severity":"alert","has_snapshot":true},"config":{"camera_enabled":false}},
-  {"id":"detection-only","go":"suppress:detection_only","m1":"suppress:detection_only","classification":"match","event":{"camera":"front","labels":["person"],"severity":"detection","has_snapshot":true},"config":{}},
-  {"id":"quiet-global","go":"suppress:quiet_hours","m1":"send","classification":"approved_m1_scope: global/per-profile quiet lands in M2 advanced funnel; M1 minimal surface sends and the difference is recorded, not hidden","event":{"camera":"front","labels":["person"],"severity":"alert","has_snapshot":true},"config":{}},
-  {"id":"mute-active","go":"suppress:muted","m1":"send","classification":"approved_m1_scope: mute lands in M2","event":{"camera":"front","labels":["person"],"severity":"alert","has_snapshot":true},"config":{}},
-  {"id":"cooldown","go":"suppress:cooldown","m1":"send","classification":"approved_m1_scope: cooldown lands in M2","event":{"camera":"front","labels":["person"],"severity":"alert","has_snapshot":true},"config":{}},
-  {"id":"visit-merge","go":"suppress:visit_merged","m1":"send","classification":"approved_m1_scope: visit merge lands in M2","event":{"camera":"front","labels":["person"],"severity":"alert","has_snapshot":true},"config":{}},
-  {"id":"routing-no-match","go":"suppress:routing_no_match","m1":"send","classification":"approved_m1_scope: routing lands in M2; M1 sends to all eligible profiles","event":{"camera":"front","labels":["person"],"severity":"alert","has_snapshot":true},"config":{}},
-  {"id":"hourly-cap","go":"suppress:hourly_cap","m1":"send","classification":"approved_m1_scope: hourly cap lands in M2","event":{"camera":"front","labels":["person"],"severity":"alert","has_snapshot":true},"config":{}},
-  {"id":"summary-counting","go":"digest counts sent only","m1":"summary counts raw events incl. blocked","classification":"approved_semantic_change: SPEC §1.3 scheduled summary counting replaces Go stats digest semantics","event":{"camera":"front","labels":["person"],"severity":"alert","has_snapshot":true},"config":{}},
-  {"id":"smtp-sleep","go":"smtp sleeps 5s before send","m1":"no sleep","classification":"approved_semantic_change: Go hard-coded 5s SMTP sleep not replicated; revisit in M2 channel parity","event":{"camera":"front","labels":["person"],"severity":"alert","has_snapshot":true},"config":{}},
-  {"id":"genai-update","go":"edit/update original message where supported","m1":"send update message","classification":"approved_m1_scope: GenAI in-place edit lands with M2 channel parity; M1 sends an update message","event":{"camera":"front","labels":["person"],"severity":"alert","has_snapshot":true},"config":{}}
+ {
+  "id": "send-person",
+  "go": "send",
+  "m1": "send",
+  "classification": "match",
+  "event": {
+   "camera": "front",
+   "labels": [
+    "person"
+   ],
+   "severity": "alert",
+   "has_snapshot": true
+  },
+  "config": {}
+ },
+ {
+  "id": "label-blocked",
+  "go": "suppress:label_blocked",
+  "m1": "suppress:label_blocked",
+  "classification": "match",
+  "event": {
+   "camera": "front",
+   "labels": [
+    "cat"
+   ],
+   "severity": "alert",
+   "has_snapshot": true
+  },
+  "config": {
+   "labels_block": [
+    "cat"
+   ]
+  }
+ },
+ {
+  "id": "camera-excluded",
+  "go": "suppress:camera_excluded",
+  "m1": "suppress:camera_excluded",
+  "classification": "match",
+  "event": {
+   "camera": "front",
+   "labels": [
+    "person"
+   ],
+   "severity": "alert",
+   "has_snapshot": true
+  },
+  "config": {
+   "camera_excluded": true
+  }
+ },
+ {
+  "id": "global-off",
+  "go": "suppress:global_switch_off",
+  "m1": "suppress:global_switch_off",
+  "classification": "match",
+  "event": {
+   "camera": "front",
+   "labels": [
+    "person"
+   ],
+   "severity": "alert",
+   "has_snapshot": true
+  },
+  "config": {
+   "global_enabled": false
+  }
+ },
+ {
+  "id": "instant-off",
+  "go": "suppress:instant_switch_off",
+  "m1": "suppress:instant_switch_off",
+  "classification": "match",
+  "event": {
+   "camera": "front",
+   "labels": [
+    "person"
+   ],
+   "severity": "alert",
+   "has_snapshot": true
+  },
+  "config": {
+   "instant_enabled": false
+  }
+ },
+ {
+  "id": "camera-switch-off",
+  "go": "suppress:camera_switch_off",
+  "m1": "suppress:camera_switch_off",
+  "classification": "match",
+  "event": {
+   "camera": "front",
+   "labels": [
+    "person"
+   ],
+   "severity": "alert",
+   "has_snapshot": true
+  },
+  "config": {
+   "camera_enabled": false
+  }
+ },
+ {
+  "id": "detection-only",
+  "go": "suppress:detection_only",
+  "m1": "suppress:detection_only",
+  "classification": "match",
+  "event": {
+   "camera": "front",
+   "labels": [
+    "person"
+   ],
+   "severity": "detection",
+   "has_snapshot": true
+  },
+  "config": {}
+ },
+ {
+  "id": "quiet-global",
+  "go": "suppress:quiet_global",
+  "m1": "send",
+  "classification": "approved_m1_scope: global/per-profile quiet lands in M2 advanced funnel; M1 minimal surface sends and the difference is recorded, not hidden",
+  "event": {
+   "camera": "front",
+   "labels": [
+    "person"
+   ],
+   "severity": "alert",
+   "has_snapshot": true
+  },
+  "config": {}
+ },
+ {
+  "id": "mute-active",
+  "go": "suppress:muted_global",
+  "m1": "send",
+  "classification": "approved_m1_scope: mute lands in M2",
+  "event": {
+   "camera": "front",
+   "labels": [
+    "person"
+   ],
+   "severity": "alert",
+   "has_snapshot": true
+  },
+  "config": {}
+ },
+ {
+  "id": "cooldown",
+  "go": "suppress:cooldown",
+  "m1": "send",
+  "classification": "approved_m1_scope: cooldown lands in M2",
+  "event": {
+   "camera": "front",
+   "labels": [
+    "person"
+   ],
+   "severity": "alert",
+   "has_snapshot": true
+  },
+  "config": {}
+ },
+ {
+  "id": "visit-merge",
+  "go": "suppress:visit_merged",
+  "m1": "send",
+  "classification": "approved_m1_scope: visit merge lands in M2",
+  "event": {
+   "camera": "front",
+   "labels": [
+    "person"
+   ],
+   "severity": "alert",
+   "has_snapshot": true
+  },
+  "config": {}
+ },
+ {
+  "id": "routing-no-match",
+  "go": "suppress:routing_no_target",
+  "m1": "send",
+  "classification": "approved_m1_scope: routing lands in M2; M1 sends to all eligible profiles",
+  "event": {
+   "camera": "front",
+   "labels": [
+    "person"
+   ],
+   "severity": "alert",
+   "has_snapshot": true
+  },
+  "config": {}
+ },
+ {
+  "id": "hourly-cap",
+  "go": "suppress:hourly_cap",
+  "m1": "send",
+  "classification": "approved_m1_scope: hourly cap lands in M2",
+  "event": {
+   "camera": "front",
+   "labels": [
+    "person"
+   ],
+   "severity": "alert",
+   "has_snapshot": true
+  },
+  "config": {}
+ },
+ {
+  "id": "summary-counting",
+  "go": "digest counts sent only",
+  "m1": "summary counts raw events incl. blocked",
+  "classification": "approved_semantic_change: SPEC §1.3 scheduled summary counting replaces Go stats digest semantics",
+  "event": {
+   "camera": "front",
+   "labels": [
+    "person"
+   ],
+   "severity": "alert",
+   "has_snapshot": true
+  },
+  "config": {}
+ },
+ {
+  "id": "smtp-sleep",
+  "go": "smtp sleeps 5s before send",
+  "m1": "no sleep",
+  "classification": "approved_semantic_change: Go hard-coded 5s SMTP sleep not replicated; revisit in M2 channel parity",
+  "event": {
+   "camera": "front",
+   "labels": [
+    "person"
+   ],
+   "severity": "alert",
+   "has_snapshot": true
+  },
+  "config": {}
+ },
+ {
+  "id": "genai-update",
+  "go": "edit/update original message where supported",
+  "m1": "send update message",
+  "classification": "approved_m1_scope: GenAI in-place edit lands with M2 channel parity; M1 sends an update message",
+  "event": {
+   "camera": "front",
+   "labels": [
+    "person"
+   ],
+   "severity": "alert",
+   "has_snapshot": true
+  },
+  "config": {}
+ }
 ]
