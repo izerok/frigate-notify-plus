@@ -1,0 +1,15 @@
+[package]
+name = "fnp-runtime"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+fnp-core.workspace = true
+fnp-config.workspace = true
+fnp-store.workspace = true
+fnp-api.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+axum.workspace = true

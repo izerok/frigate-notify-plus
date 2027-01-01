@@ -1,0 +1,52 @@
+# Cut-face hits: events mode + webapi polling + matrix/smtp-longtail/unsupported channels.
+app:
+  mode: events
+  api:
+    enabled: true
+    port: 8000
+  internal:
+    http:
+      timeout: 10
+      attempts: 6
+frigate:
+  server: http://frigate:5000
+  webapi:
+    enabled: true
+    interval: 30
+  mqtt:
+    enabled: false
+alerts:
+  general:
+    notify_once: true
+    ask_genai_enabled: true
+    stats_digest:
+      enabled: true
+      frequency: weekly
+      time: 09:30
+      weekday: 1
+      targets:
+      - provider: matrix
+        index: 0
+  matrix:
+  - enabled: true
+    server: https://matrix.example.com
+    username: bot
+    password: sample
+    roomid: '!room:example.com'
+  smtp:
+  - enabled: true
+    server: smtp.example.com
+    port: 587
+    authtype: xoauth2
+    from: a@example.com
+    recipient: b@example.com
+  pushover:
+  - enabled: true
+    token: sample
+    userkey: sample
+  telegram:
+  - enabled: true
+    token: sample
+    chatid: 123
+monitor:
+  enabled: false

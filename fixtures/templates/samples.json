@@ -1,0 +1,482 @@
+[
+ {
+  "id": "default-plaintext",
+  "category": "default",
+  "template": "Detection at {{ .Extra.FormattedTime }}\nCamera: {{ .Extra.CameraName }}\n{{ if ge (len .Extra.LabelList) 1 }}Label(s): {{ .Extra.LabelList }} {{ end }}\n{{ if ge (len .Extra.SubLabelList) 1 }}Sublabel(s): {{ .Extra.SubLabelList }} {{ end }}\n{{ if ge (len .Extra.LicensePlateList) 1 }}License Plate(s): {{ .Extra.LicensePlateList }} {{ end }}\n{{ if ge (len .Extra.Audio) 1 }}Audio: {{ .Extra.Audio }} {{ end }}\n{{ if ge (len .Zones) 1 }}Zone(s): {{ .Extra.ZoneList }}\n{{ end }}{{ if ge (len .Extra.GenAITitle) 1 }}\n{{ .Extra.GenAITitle }}\n{{ end }}{{ if ge (len .Extra.GenAISummary) 1 }}{{ .Extra.GenAISummary }}\n{{ end }}{{ if ge (len .Extra.GenAIThreatLevel) 1 }}Threat Level: {{ .Extra.GenAIThreatLevel }}\n{{ end }}{{ if ge (len .Extra.GenAIConcerns) 1 }}Concerns: {{ .Extra.GenAIConcerns }}\n{{ end }}\nLinks:\n{{if ge .Extra.FrigateMajorVersion 14 }} - Camera: {{ .Extra.PublicURL }}/#{{ .Camera }}{{else}} - Camera: {{ .Extra.PublicURL }}/cameras/{{ .Camera }}{{end}}\n{{if ne .Extra.ReviewLink \"\"}} - Review Event: {{ .Extra.ReviewLink }}{{ else }}{{ if .HasClip }} - Event Clip: {{ .Extra.EventLink }}{{ end }}{{ end }}\n\n{{ if not .HasSnapshot }}No snapshot available.{{end}}\n",
+  "note": "templates/plaintext.template verbatim"
+ },
+ {
+  "id": "default-markdown",
+  "category": "default",
+  "template": "Detection at {{ .Extra.FormattedTime }}  \nCamera: {{ .Extra.CameraName }}  \n{{ if ge (len .Extra.LabelList) 1 }}Label(s): {{ .Extra.LabelList }} {{ end }}\n{{ if ge (len .Extra.SubLabelList) 1 }}Sublabel(s): {{ .Extra.SubLabelList }} {{ end }}\n{{ if ge (len .Extra.LicensePlateList) 1 }}License Plate(s): {{ .Extra.LicensePlateList }} {{ end }}\n{{ if ge (len .Extra.Audio) 1 }}Audio: {{ .Extra.Audio }} {{ end }}\n{{ if ge (len .Zones) 1 }}Zone(s): {{ .Extra.ZoneList }}\n{{ end }}{{ if ge (len .Extra.GenAITitle) 1 }}\n**{{ .Extra.GenAITitle }}**\n{{ end }}{{ if ge (len .Extra.GenAISummary) 1 }}{{ .Extra.GenAISummary }}\n{{ end }}{{ if ge (len .Extra.GenAIThreatLevel) 1 }}Threat Level: {{ .Extra.GenAIThreatLevel }}\n{{ end }}{{ if ge (len .Extra.GenAIConcerns) 1 }}Concerns: {{ .Extra.GenAIConcerns }}\n{{ end }}\nLinks: [Camera]({{if ge .Extra.FrigateMajorVersion 14 }}{{ .Extra.PublicURL }}/#{{ .Camera }}{{ else }}{{ .Extra.PublicURL }}/cameras/{{ .Camera }}{{ end }}){{if ne .Extra.ReviewLink \"\" }} | [Review Event]({{ .Extra.ReviewLink }}){{else}}{{ if .HasClip }} | [Event Clip]({{ .Extra.EventLink }}){{ end }}{{ end }}\n\n{{ if not .HasSnapshot }}No snapshot available.  {{end}}\n\n",
+  "note": "templates/markdown.template verbatim"
+ },
+ {
+  "id": "default-html",
+  "category": "default",
+  "template": "Detection at {{ .Extra.FormattedTime }}<br />\nCamera: {{ .Extra.CameraName }}<br />\n{{ if ge (len .Extra.LabelList) 1 }}Label(s): {{ .Extra.LabelList }}<br />{{ end }}\n{{ if ge (len .Extra.SubLabelList) 1 }}Sublabel(s): {{ .Extra.SubLabelList }}<br />{{ end }}\n{{ if ge (len .Extra.LicensePlateList) 1 }}License Plate(s): {{ .Extra.LicensePlateList }}<br />{{ end }}\n{{ if ge (len .Extra.Audio) 1 }}Audio: {{ .Extra.Audio }}<br />{{ end }}\n{{ if ge (len .Zones) 1 }}Zone(s): {{ .Extra.ZoneList }}\n{{ end }}{{ if ge (len .Extra.GenAITitle) 1 }}<br />\n<b>{{ .Extra.GenAITitle }}</b><br />\n{{ end }}{{ if ge (len .Extra.GenAISummary) 1 }}{{ .Extra.GenAISummary }}<br />\n{{ end }}{{ if ge (len .Extra.GenAIThreatLevel) 1 }}Threat Level: {{ .Extra.GenAIThreatLevel }}<br />\n{{ end }}{{ if ge (len .Extra.GenAIConcerns) 1 }}Concerns: {{ .Extra.GenAIConcerns }}<br />\n{{ end }}\n<br />\nLinks: <a href=\"{{if ge .Extra.FrigateMajorVersion 14 }}{{ .Extra.PublicURL }}/#{{ .Camera }}{{ else }}{{ .Extra.PublicURL }}/cameras/{{ .Camera }}{{ end }}\">Camera</a>{{ if ne .Extra.ReviewLink \"\" }} | <a href=\"{{ .Extra.ReviewLink }}\">Review Event</a>{{ else }}{{ if .HasClip }} | <a href=\"{{ .Extra.EventLink }}\">Event Clip</a> <br />{{ end }}{{ end }}\n{{ if not .HasSnapshot }}<br /><br />No snapshot available.\n{{ end }}",
+  "note": "templates/html.template verbatim"
+ },
+ {
+  "id": "docs-discord-single",
+  "category": "docs",
+  "template": "Looks like {{ .Camera }} spotted a {{ .Label }}!!",
+  "note": ""
+ },
+ {
+  "id": "docs-discord-multiline",
+  "category": "docs",
+  "template": "{{ .Camera }} spotted something!\nThe camera seems to think it found a {{ .Label }} 🤔\n",
+  "note": ""
+ },
+ {
+  "id": "docs-title",
+  "category": "docs",
+  "template": "Frigate - {{ .Camera }} detected {{ .Label }}",
+  "note": ""
+ },
+ {
+  "id": "docs-header-env-getenv",
+  "category": "docs",
+  "template": "Basic {{ env.Getenv \"FN_NTFY_AUTH_BASIC\" }}",
+  "note": "docs example; env is a func in code, not a namespace"
+ },
+ {
+  "id": "docs-header-priority",
+  "category": "docs",
+  "template": "{{ if ge (len .Zones ) 1 }} 4{{ else }} 3{{ end }}",
+  "note": ""
+ },
+ {
+  "id": "docs-header-tags",
+  "category": "docs",
+  "template": "{{ if ge (len .Zones ) 1 }} rotating_light, {{ end }}walking",
+  "note": ""
+ },
+ {
+  "id": "docs-env",
+  "category": "docs",
+  "template": "Basic {{ env \"FN_AUTH_BASIC\" }}",
+  "note": ""
+ },
+ {
+  "id": "docs-range-observations",
+  "category": "docs",
+  "template": "{{ range .Extra.GenAIObservations }}- {{ . }}\n{{ end }}",
+  "note": ""
+ },
+ {
+  "id": "typ-simple-vars",
+  "category": "typical",
+  "template": "{{ .Extra.CameraName }}: {{ .Label }} ({{ .Extra.TopScorePercent }}) at {{ .Extra.FormattedTime }}",
+  "note": ""
+ },
+ {
+  "id": "typ-if-sublabel",
+  "category": "typical",
+  "template": "{{ .Label }}{{ if .SubLabel }} ({{ .SubLabel }}){{ end }} on {{ .Camera }}",
+  "note": ""
+ },
+ {
+  "id": "typ-threat-emoji",
+  "category": "typical",
+  "template": "{{ if eq .Extra.GenAIThreatLevel \"Critical\" }}🚨{{ else if eq .Extra.GenAIThreatLevel \"Suspicious\" }}⚠️{{ else }}ℹ️{{ end }} {{ .Extra.GenAITitle }}",
+  "note": ""
+ },
+ {
+  "id": "typ-range-zones-index",
+  "category": "typical",
+  "template": "{{ range $i, $z := .Zones }}{{ if $i }}, {{ end }}{{ $z }}{{ end }}",
+  "note": ""
+ },
+ {
+  "id": "typ-range-observations",
+  "category": "typical",
+  "template": "{{ if .Extra.GenAIObservations }}Timeline:\n{{ range .Extra.GenAIObservations }}• {{ . }}\n{{ end }}{{ end }}",
+  "note": ""
+ },
+ {
+  "id": "typ-printf-score",
+  "category": "typical",
+  "template": "{{ printf \"%s %.0f%%\" .Label (printf \"%v\" .TopScore) }}",
+  "note": ""
+ },
+ {
+  "id": "typ-printf-float",
+  "category": "typical",
+  "template": "{{ printf \"score=%.2f cam=%s\" .TopScore .Camera }}",
+  "note": ""
+ },
+ {
+  "id": "typ-pipeline-printf",
+  "category": "typical",
+  "template": "{{ .Label | printf \"%s spotted!\" }}",
+  "note": ""
+ },
+ {
+  "id": "typ-and-or-not",
+  "category": "typical",
+  "template": "{{ if and .HasClip (not .HasSnapshot) }}clip only{{ else if or .HasClip .HasSnapshot }}media ok{{ else }}no media{{ end }}",
+  "note": ""
+ },
+ {
+  "id": "typ-or-default",
+  "category": "typical",
+  "template": "{{ or .SubLabel \"unknown\" }} / {{ or .Extra.Description .Label }}",
+  "note": ""
+ },
+ {
+  "id": "typ-var-decl",
+  "category": "typical",
+  "template": "{{ $cam := .Extra.CameraName }}{{ $cam }} — {{ $cam }} again",
+  "note": ""
+ },
+ {
+  "id": "typ-with-extra",
+  "category": "typical",
+  "template": "{{ with .Extra }}{{ .CameraName }} {{ .GenAIThreatLevel }}{{ end }}",
+  "note": ""
+ },
+ {
+  "id": "typ-index-zone",
+  "category": "typical",
+  "template": "{{ if .Zones }}first zone: {{ index .Zones 0 }}{{ end }}",
+  "note": ""
+ },
+ {
+  "id": "typ-float-compare",
+  "category": "typical",
+  "template": "{{ if gt .TopScore 0.9 }}high confidence{{ else }}low{{ end }}",
+  "note": ""
+ },
+ {
+  "id": "typ-len-string",
+  "category": "typical",
+  "template": "{{ if ge (len .Extra.GenAISummary) 1 }}summary: {{ .Extra.GenAISummary }}{{ end }}",
+  "note": ""
+ },
+ {
+  "id": "typ-env-header",
+  "category": "typical",
+  "template": "Bearer {{ env \"FN_TOKEN\" }}",
+  "note": ""
+ },
+ {
+  "id": "typ-env-nonfn",
+  "category": "typical",
+  "template": "{{ env \"HOME\" }}",
+  "note": "non-FN_ prefix must return empty"
+ },
+ {
+  "id": "typ-nested-data",
+  "category": "typical",
+  "template": "{{ .Data.RecognizedLicensePlate }} {{ .Extra.LicensePlatePercent }}",
+  "note": ""
+ },
+ {
+  "id": "typ-range-attributes",
+  "category": "typical",
+  "template": "{{ range .Data.Attributes }}{{ .Label }};{{ end }}",
+  "note": ""
+ },
+ {
+  "id": "typ-webhook-json",
+  "category": "typical",
+  "template": "{\"camera\":\"{{ .Camera }}\",\"label\":\"{{ .Label }}\",\"score\":{{ .TopScore }},\"zones\":\"{{ .Extra.ZoneList }}\"}",
+  "note": "webhook template is JSON text rendered then sent; no JSON escaping in text/template"
+ },
+ {
+  "id": "typ-html-passthrough",
+  "category": "typical",
+  "template": "<b>{{ .Camera }}</b> {{ .Extra.GenAISummary }}",
+  "note": "text/template: no HTML escaping"
+ },
+ {
+  "id": "typ-root-in-range",
+  "category": "typical",
+  "template": "{{ range .Zones }}{{ $.Camera }}:{{ . }} {{ end }}",
+  "note": ""
+ },
+ {
+  "id": "typ-eq-multi",
+  "category": "typical",
+  "template": "{{ if eq .Label \"person\" \"car\" }}vehicle-or-person{{ else }}other{{ end }}",
+  "note": ""
+ },
+ {
+  "id": "typ-ne-empty",
+  "category": "typical",
+  "template": "{{ if ne .Extra.ReviewLink \"\" }}review{{ else }}event{{ end }}",
+  "note": ""
+ },
+ {
+  "id": "edge-trim-markers",
+  "category": "edge",
+  "template": "A  \n{{- .Camera -}}  \nB",
+  "note": ""
+ },
+ {
+  "id": "edge-comment",
+  "category": "edge",
+  "template": "{{/* note */}}{{ .Camera }}",
+  "note": ""
+ },
+ {
+  "id": "edge-raw-string",
+  "category": "edge",
+  "template": "{{ printf `%s\\n` .Camera }}",
+  "note": ""
+ },
+ {
+  "id": "edge-slice-print",
+  "category": "edge",
+  "template": "zones={{ .Zones }} obs={{ .Extra.GenAIObservations }}",
+  "note": ""
+ },
+ {
+  "id": "edge-float-print",
+  "category": "edge",
+  "template": "start={{ .StartTime }} score={{ .TopScore }} trig={{ .Extra.TriggerScore }}",
+  "note": ""
+ },
+ {
+  "id": "edge-nil-interface",
+  "category": "edge",
+  "template": "end={{ .EndTime }} area={{ .Area }}",
+  "note": ""
+ },
+ {
+  "id": "edge-map-access",
+  "category": "edge",
+  "template": "{{ .Area }}",
+  "note": "Area is interface{}; ctx-full gives a map"
+ },
+ {
+  "id": "edge-bool-int-print",
+  "category": "edge",
+  "template": "clip={{ .HasClip }} ver={{ .Extra.FrigateMajorVersion }} unix={{ .Extra.UnixStartTime }}",
+  "note": ""
+ },
+ {
+  "id": "edge-assign",
+  "category": "edge",
+  "template": "{{ $x := .Label }}{{ $x = .Camera }}{{ $x }}",
+  "note": ""
+ },
+ {
+  "id": "edge-range-else",
+  "category": "edge",
+  "template": "{{ range .Zones }}{{ . }}{{ else }}no zones{{ end }}",
+  "note": ""
+ },
+ {
+  "id": "edge-with-else",
+  "category": "edge",
+  "template": "{{ with .SubLabel }}{{ . }}{{ else }}no sublabel{{ end }}",
+  "note": ""
+ },
+ {
+  "id": "edge-len-unicode",
+  "category": "edge",
+  "template": "{{ len .Extra.GenAITitle }}",
+  "note": "Go len(string)=bytes, not chars"
+ },
+ {
+  "id": "edge-printf-q",
+  "category": "edge",
+  "template": "{{ printf \"%q\" .Extra.GenAISummary }}",
+  "note": ""
+ },
+ {
+  "id": "edge-and-value",
+  "category": "edge",
+  "template": "{{ and .HasClip .HasSnapshot }} {{ or .SubLabel .Label }}",
+  "note": "and/or return operand values, not booleans"
+ },
+ {
+  "id": "edge-paren-pipeline",
+  "category": "edge",
+  "template": "{{ if ge (len .Zones) 2 }}multi{{ else }}single{{ end }}",
+  "note": ""
+ },
+ {
+  "id": "edge-char-literal",
+  "category": "edge",
+  "template": "{{ printf \"%c\" 65 }}",
+  "note": ""
+ },
+ {
+  "id": "edge-negative-compare",
+  "category": "edge",
+  "template": "{{ if lt .Extra.TriggerScore -0.5 }}neg{{ else }}nonneg{{ end }}",
+  "note": ""
+ },
+ {
+  "id": "bad-missing-field",
+  "category": "invalid-in-go",
+  "template": "{{ .Extra.Nope }}",
+  "note": ""
+ },
+ {
+  "id": "bad-sprig-upper",
+  "category": "invalid-in-go",
+  "template": "{{ .Camera | upper }}",
+  "note": "no sprig in this app"
+ },
+ {
+  "id": "bad-unknown-func",
+  "category": "invalid-in-go",
+  "template": "{{ now }}",
+  "note": ""
+ },
+ {
+  "id": "bad-define-template",
+  "category": "invalid-in-go",
+  "template": "{{ define \"x\" }}{{ .Camera }}{{ end }}{{ template \"x\" . }}",
+  "note": ""
+ },
+ {
+  "id": "bad-eq-int-float",
+  "category": "invalid-in-go",
+  "template": "{{ if eq .Extra.FrigateMajorVersion 14.0 }}v14{{ end }}",
+  "note": ""
+ },
+ {
+  "id": "bad-index-oob",
+  "category": "invalid-in-go",
+  "template": "{{ index .Zones 9 }}",
+  "note": ""
+ },
+ {
+  "id": "bad-unclosed",
+  "category": "invalid-in-go",
+  "template": "{{ .Camera ",
+  "note": ""
+ },
+ {
+  "id": "bad-range-string",
+  "category": "invalid-in-go",
+  "template": "{{ range .Camera }}{{ . }}{{ end }}",
+  "note": ""
+ },
+ {
+  "id": "long-range-one-var",
+  "category": "longtail",
+  "template": "{{ range $z := .Zones }}{{ $z }};{{ end }}",
+  "note": ""
+ },
+ {
+  "id": "long-struct-print",
+  "category": "longtail",
+  "template": "{{ .Extra }}",
+  "note": ""
+ },
+ {
+  "id": "long-map-missing-key",
+  "category": "longtail",
+  "template": "{{ .Area.nope }}",
+  "note": ""
+ },
+ {
+  "id": "long-index-map",
+  "category": "longtail",
+  "template": "{{ index .Area \"kind\" }}",
+  "note": ""
+ },
+ {
+  "id": "long-html-func",
+  "category": "longtail",
+  "template": "{{ html .Extra.GenAISummary }}",
+  "note": ""
+ },
+ {
+  "id": "long-urlquery-func",
+  "category": "longtail",
+  "template": "{{ urlquery .Camera }}",
+  "note": ""
+ },
+ {
+  "id": "long-slice-func",
+  "category": "longtail",
+  "template": "{{ slice .Zones }}",
+  "note": ""
+ },
+ {
+  "id": "long-js-func",
+  "category": "longtail",
+  "template": "{{ js .Camera }}",
+  "note": ""
+ },
+ {
+  "id": "long-call-env",
+  "category": "longtail",
+  "template": "{{ call env \"FN_TOKEN\" }}",
+  "note": ""
+ },
+ {
+  "id": "long-block",
+  "category": "longtail",
+  "template": "{{ block \"b\" . }}{{ .Camera }}{{ end }}",
+  "note": ""
+ },
+ {
+  "id": "conv-simple",
+  "category": "converted-ref",
+  "template": "{{ .Camera }} spotted {{ .Label }}",
+  "note": "Go reference for hand-converted Jinja"
+ },
+ {
+  "id": "conv-default-cond",
+  "category": "converted-ref",
+  "template": "{{ if ge (len .Zones) 1 }}zones: {{ .Extra.ZoneList }}{{ end }}",
+  "note": "Go reference for hand-converted Jinja"
+ },
+ {
+  "id": "conv-slice-print",
+  "category": "converted-ref",
+  "template": "zones={{ .Zones }}",
+  "note": "Go reference for hand-converted Jinja"
+ },
+ {
+  "id": "conv-float-print",
+  "category": "converted-ref",
+  "template": "start={{ .StartTime }} score={{ .TopScore }}",
+  "note": "Go reference for hand-converted Jinja"
+ },
+ {
+  "id": "conv-len-unicode",
+  "category": "converted-ref",
+  "template": "{{ len .Extra.GenAITitle }}",
+  "note": "Go reference for hand-converted Jinja"
+ },
+ {
+  "id": "conv-or-default",
+  "category": "converted-ref",
+  "template": "{{ or .SubLabel \"unknown\" }}",
+  "note": "Go reference for hand-converted Jinja"
+ },
+ {
+  "id": "conv-range",
+  "category": "converted-ref",
+  "template": "{{ range .Zones }}{{ . }};{{ end }}",
+  "note": "Go reference for hand-converted Jinja"
+ },
+ {
+  "id": "conv-nil",
+  "category": "converted-ref",
+  "template": "end={{ .EndTime }}",
+  "note": "Go reference for hand-converted Jinja"
+ },
+ {
+  "id": "conv-printf",
+  "category": "converted-ref",
+  "template": "{{ printf \"%.2f\" .TopScore }}",
+  "note": "Go reference for hand-converted Jinja"
+ },
+ {
+  "id": "conv-missing-field",
+  "category": "converted-ref",
+  "template": "{{ .Extra.Nope }}",
+  "note": "Go reference for hand-converted Jinja"
+ }
+]

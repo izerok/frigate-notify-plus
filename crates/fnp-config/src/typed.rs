@@ -1,0 +1,463 @@
+//! Typed view over the effective config DOM (file + env overrides).
+//! Only the M1 surface is modelled field-by-field; every other known
+//! field stays in the DOM and round-trips untouched (SPEC §5.4 R1).
+//! Pointer-field semantics from Go are kept as `Option<T>` where the
+//! distinction unset-vs-explicit matters.
+
+use serde::Serialize;
+use serde_json::{Map, Value};
+
+#[derive(Debug, Clone, Serialize)]
+pub struct TypedConfig {
+    pub mode: String,
+    pub api_enabled: bool,
+    pub api_port: u16,
+    pub frigate: Frigate,
+    pub general: General,
+    pub labels_allow: Vec<String>,
+    pub labels_block: Vec<String>,
+    pub labels_min_score: f64,
+    pub quiet_start: String,
+    pub quiet_end: String,
+    pub cameras_exclude: Vec<String>,
+    pub controls_mqtt_enabled: bool,
+    pub controls_topic_prefix: String,
+    pub controls_homekit_enabled: bool,
+    pub routing_no_match: String,
+    pub routing_rules: usize,
+    pub profiles: Vec<Profile>,
+    pub monitor_enabled: bool,
+    pub monitor_interval: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Frigate {
+    pub server: String,
+    pub ignoressl: bool,
+    pub public_url: String,
+    pub username: String,
+    /// Secret: presence only, never the value, in any serialized view.
+    pub password_set: bool,
+    pub webapi_enabled: bool,
+    pub mqtt_enabled: bool,
+    pub mqtt_server: String,
+    pub mqtt_port: u16,
+    pub mqtt_clientid: String,
+    pub mqtt_username: String,
+    pub mqtt_password_set: bool,
+    pub mqtt_topic_prefix: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct General {
+    pub cooldown: i64,
+    pub max_notifications_per_hour: i64,
+    pub visit_merge: String,
+    pub title: String,
+    pub language: String,
+    pub nosnap: String,
+    pub attach_snapshot: bool,
+    pub notify_once: bool,
+    pub history_retention: Option<i64>,
+    pub ledger_retention: i64,
+    pub stats_digest: Option<StatsDigest>,
+    /// Effective scheduled summaries: the new array if present, else a
+    /// task derived from legacy `stats_digest` (marked `legacy_derived`).
+    pub scheduled_summaries: Vec<ScheduledSummary>,
+    pub genai_enabled: bool,
+    pub genai_schedules_enabled: usize,
+    pub ask_genai_enabled: Option<bool>,
+    pub metrics_enabled: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct StatsDigest {
+    pub enabled: bool,
+    pub frequency: String,
+    pub time: String,
+    pub weekday: i64,
+    pub targets: Vec<Target>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct Target {
+    pub provider: String,
+    pub index: i64,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct ScheduledSummary {
+    pub id: String,
+    pub enabled: bool,
+    pub times: Vec<String>,
+    pub repeat_type: String,
+    pub weekdays: Vec<i64>,
+    pub content_counts: bool,
+    pub content_snapshots: bool,
+    pub content_heartbeat: bool,
+    pub targets: Vec<Target>,
+    pub simple_managed: bool,
+    /// True when derived from legacy `stats_digest` and not yet written
+    /// as a `scheduled_summaries[]` entry (MAPPING §2.6 rule 2).
+    pub legacy_derived: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Profile {
+    pub provider: String,
+    pub index: usize,
+    pub enabled: bool,
+    pub m1_supported: bool,
+    pub title: String,
+    pub send_after_genai: bool,
+    pub has_filters: bool,
+    pub fallback: Option<Target>,
+    /// Non-secret profile fields verbatim; secrets appear as
+    /// `{"set": bool}` markers only.
+    pub fields: Map<String, Value>,
+}
+
+pub(crate) fn get<'a>(v: &'a Value, path: &[&str]) -> Option<&'a Value> {
+    let mut cur = v;
+    for p in path {
+        cur = cur.get(*p)?;
+    }
+    Some(cur)
+}
+pub(crate) fn s(v: &Value, path: &[&str]) -> String {
+    get(v, path)
+        .and_then(|x| x.as_str())
+        .unwrap_or_default()
+        .to_string()
+}
+pub(crate) fn b(v: &Value, path: &[&str], default: bool) -> bool {
+    get(v, path).and_then(|x| x.as_bool()).unwrap_or(default)
+}
+pub(crate) fn i(v: &Value, path: &[&str], default: i64) -> i64 {
+    get(v, path).and_then(|x| x.as_i64()).unwrap_or(default)
+}
+pub(crate) fn opt_i(v: &Value, path: &[&str]) -> Option<i64> {
+    get(v, path).and_then(|x| x.as_i64())
+}
+pub(crate) fn opt_b(v: &Value, path: &[&str]) -> Option<bool> {
+    get(v, path).and_then(|x| x.as_bool())
+}
+pub(crate) fn str_list(v: Option<&Value>) -> Vec<String> {
+    v.and_then(|x| x.as_array())
+        .map(|a| {
+            a.iter()
+                .filter_map(|x| x.as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+pub(crate) fn targets(v: Option<&Value>) -> Vec<Target> {
+    v.and_then(|x| x.as_array())
+        .map(|a| {
+            a.iter()
+                .map(|t| Target {
+                    provider: t
+                        .get("provider")
+                        .and_then(|x| x.as_str())
+                        .unwrap_or_default()
+                        .to_string(),
+                    index: t.get("index").and_then(|x| x.as_i64()).unwrap_or(-1),
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Secret-bearing leaf names anywhere in the config (MAPPING §4.2.3).
+pub fn is_secret_leaf(leaf: &str) -> bool {
+    matches!(
+        leaf,
+        "password" | "token" | "device_key" | "webhook" | "userkey"
+    )
+}
+
+pub fn typed_from_effective(v: &Value) -> TypedConfig {
+    let mode = {
+        let m = s(v, &["app", "mode"]);
+        if m.is_empty() { "reviews".into() } else { m }
+    };
+    let language = {
+        let l = s(v, &["alerts", "general", "language"]);
+        if l.is_empty() { "zh".into() } else { l }
+    };
+    let history_retention = opt_i(v, &["alerts", "general", "history_retention"]);
+    let ledger_retention = opt_i(v, &["alerts", "general", "ledger_retention"])
+        .or(history_retention)
+        .unwrap_or(2000);
+    let stats_digest = get(v, &["alerts", "general", "stats_digest"])
+        .filter(|x| x.is_object())
+        .map(|d| StatsDigest {
+            enabled: d.get("enabled").and_then(|x| x.as_bool()).unwrap_or(false),
+            frequency: {
+                let f = d.get("frequency").and_then(|x| x.as_str()).unwrap_or("");
+                if f.is_empty() {
+                    "daily".into()
+                } else {
+                    f.into()
+                }
+            },
+            time: {
+                let t = d.get("time").and_then(|x| x.as_str()).unwrap_or("");
+                if t.is_empty() {
+                    "08:00".into()
+                } else {
+                    t.into()
+                }
+            },
+            weekday: d.get("weekday").and_then(|x| x.as_i64()).unwrap_or(1),
+            targets: targets(d.get("targets")),
+        });
+    let scheduled_summaries = parse_scheduled_summaries(v, &stats_digest);
+    let genai_schedules_enabled = get(v, &["alerts", "general", "genai", "schedules"])
+        .and_then(|x| x.as_array())
+        .map(|a| {
+            a.iter()
+                .filter(|sch| sch.get("enabled").and_then(|x| x.as_bool()).unwrap_or(true))
+                .count()
+        })
+        .unwrap_or(0);
+    let mut profiles = Vec::new();
+    for provider in fnp_core::PROVIDERS {
+        if let Some(arr) = get(v, &["alerts", provider]).and_then(|x| x.as_array()) {
+            for (index, p) in arr.iter().enumerate() {
+                profiles.push(profile_from(provider, index, p));
+            }
+        }
+    }
+    TypedConfig {
+        mode,
+        api_enabled: b(v, &["app", "api", "enabled"], true),
+        api_port: i(v, &["app", "api", "port"], 8000).clamp(0, 65535) as u16,
+        frigate: Frigate {
+            server: s(v, &["frigate", "server"]),
+            ignoressl: b(v, &["frigate", "ignoressl"], false),
+            public_url: s(v, &["frigate", "public_url"]),
+            username: s(v, &["frigate", "username"]),
+            password_set: !s(v, &["frigate", "password"]).is_empty(),
+            webapi_enabled: b(v, &["frigate", "webapi", "enabled"], false),
+            mqtt_enabled: b(v, &["frigate", "mqtt", "enabled"], false),
+            mqtt_server: normalize_mqtt_server(&s(v, &["frigate", "mqtt", "server"])),
+            mqtt_port: i(v, &["frigate", "mqtt", "port"], 1883).clamp(0, 65535) as u16,
+            mqtt_clientid: {
+                let c = s(v, &["frigate", "mqtt", "clientid"]);
+                if c.is_empty() {
+                    "frigate-notify-plus".into()
+                } else {
+                    c
+                }
+            },
+            mqtt_username: s(v, &["frigate", "mqtt", "username"]),
+            mqtt_password_set: !s(v, &["frigate", "mqtt", "password"]).is_empty(),
+            mqtt_topic_prefix: {
+                let t = s(v, &["frigate", "mqtt", "topic_prefix"]);
+                if t.is_empty() { "frigate".into() } else { t }
+            },
+        },
+        general: General {
+            cooldown: i(v, &["alerts", "general", "cooldown"], 0),
+            max_notifications_per_hour: i(
+                v,
+                &["alerts", "general", "max_notifications_per_hour"],
+                0,
+            ),
+            visit_merge: s(v, &["alerts", "general", "visit_merge"]),
+            title: {
+                let t = s(v, &["alerts", "general", "title"]);
+                if t.is_empty() {
+                    "Frigate Alert".into()
+                } else {
+                    t
+                }
+            },
+            language,
+            nosnap: {
+                let n = s(v, &["alerts", "general", "nosnap"]);
+                if n.is_empty() { "allow".into() } else { n }
+            },
+            attach_snapshot: b(v, &["alerts", "general", "attach_snapshot"], true),
+            notify_once: b(v, &["alerts", "general", "notify_once"], false),
+            history_retention,
+            ledger_retention,
+            stats_digest,
+            scheduled_summaries,
+            genai_enabled: b(v, &["alerts", "general", "genai", "enabled"], true),
+            genai_schedules_enabled,
+            ask_genai_enabled: opt_b(v, &["alerts", "general", "ask_genai_enabled"]),
+            metrics_enabled: opt_b(v, &["alerts", "general", "metrics_enabled"]),
+        },
+        labels_allow: str_list(get(v, &["alerts", "labels", "allow"])),
+        labels_block: str_list(get(v, &["alerts", "labels", "block"])),
+        labels_min_score: get(v, &["alerts", "labels", "min_score"])
+            .and_then(|x| x.as_f64())
+            .unwrap_or(0.0),
+        quiet_start: s(v, &["alerts", "quiet", "start"]),
+        quiet_end: s(v, &["alerts", "quiet", "end"]),
+        cameras_exclude: str_list(get(v, &["frigate", "cameras", "exclude"])),
+        controls_mqtt_enabled: b(v, &["alerts", "controls", "mqtt_enabled"], true),
+        controls_topic_prefix: {
+            let t = s(v, &["alerts", "controls", "topic_prefix"]);
+            if t.is_empty() {
+                "frigate-notify-plus".into()
+            } else {
+                t
+            }
+        },
+        controls_homekit_enabled: b(v, &["alerts", "controls", "homekit_enabled"], true),
+        routing_no_match: {
+            let n = s(v, &["alerts", "routing", "no_match"]);
+            if n.is_empty() { "all".into() } else { n }
+        },
+        routing_rules: get(v, &["alerts", "routing", "rules"])
+            .and_then(|x| x.as_array())
+            .map(|a| a.len())
+            .unwrap_or(0),
+        profiles,
+        monitor_enabled: b(v, &["monitor", "enabled"], false),
+        monitor_interval: i(v, &["monitor", "interval"], 60),
+    }
+}
+
+fn parse_scheduled_summaries(v: &Value, legacy: &Option<StatsDigest>) -> Vec<ScheduledSummary> {
+    if let Some(arr) =
+        get(v, &["alerts", "general", "scheduled_summaries"]).and_then(|x| x.as_array())
+    {
+        return arr
+            .iter()
+            .map(|t| ScheduledSummary {
+                id: t
+                    .get("id")
+                    .and_then(|x| x.as_str())
+                    .unwrap_or_default()
+                    .to_string(),
+                enabled: t.get("enabled").and_then(|x| x.as_bool()).unwrap_or(false),
+                times: str_list(t.get("times")),
+                repeat_type: t
+                    .get("repeat")
+                    .and_then(|r| r.get("type"))
+                    .and_then(|x| x.as_str())
+                    .unwrap_or("daily")
+                    .to_string(),
+                weekdays: t
+                    .get("repeat")
+                    .and_then(|r| r.get("weekdays"))
+                    .and_then(|x| x.as_array())
+                    .map(|a| a.iter().filter_map(|x| x.as_i64()).collect())
+                    .unwrap_or_default(),
+                content_counts: t
+                    .get("content")
+                    .and_then(|c| c.get("counts"))
+                    .and_then(|x| x.as_bool())
+                    .unwrap_or(true),
+                content_snapshots: t
+                    .get("content")
+                    .and_then(|c| c.get("snapshots"))
+                    .and_then(|x| x.as_bool())
+                    .unwrap_or(false),
+                content_heartbeat: t
+                    .get("content")
+                    .and_then(|c| c.get("heartbeat"))
+                    .and_then(|x| x.as_bool())
+                    .unwrap_or(true),
+                targets: targets(t.get("targets")),
+                simple_managed: t
+                    .get("simple_managed")
+                    .and_then(|x| x.as_bool())
+                    .unwrap_or(false),
+                legacy_derived: false,
+            })
+            .collect();
+    }
+    // Legacy conversion (MAPPING §2.6 rule 2): heartbeat=true is locked by
+    // the Go behaviour of sending even when the count is zero.
+    match legacy {
+        Some(d) => vec![ScheduledSummary {
+            id: "legacy-stats-digest".into(),
+            enabled: d.enabled,
+            times: vec![d.time.clone()],
+            repeat_type: if d.frequency == "weekly" {
+                "custom".into()
+            } else {
+                "daily".into()
+            },
+            weekdays: if d.frequency == "weekly" {
+                vec![d.weekday]
+            } else {
+                vec![]
+            },
+            content_counts: true,
+            content_snapshots: false,
+            content_heartbeat: true,
+            targets: d.targets.clone(),
+            simple_managed: true,
+            legacy_derived: true,
+        }],
+        None => vec![],
+    }
+}
+
+fn profile_from(provider: &str, index: usize, p: &Value) -> Profile {
+    let mut fields = Map::new();
+    if let Some(obj) = p.as_object() {
+        for (k, val) in obj {
+            if is_secret_leaf(k) {
+                let set = val.as_str().map(|x| !x.is_empty()).unwrap_or(false);
+                fields.insert(k.clone(), serde_json::json!({ "set": set }));
+            } else {
+                fields.insert(k.clone(), val.clone());
+            }
+        }
+    }
+    Profile {
+        provider: provider.to_string(),
+        index,
+        enabled: p.get("enabled").and_then(|x| x.as_bool()).unwrap_or(false),
+        m1_supported: fnp_core::is_m1_supported(provider),
+        title: p
+            .get("title")
+            .and_then(|x| x.as_str())
+            .unwrap_or_default()
+            .to_string(),
+        send_after_genai: p
+            .get("send_after_genai")
+            .and_then(|x| x.as_bool())
+            .unwrap_or(false),
+        has_filters: p
+            .get("filters")
+            .map(|f| f.as_object().map(|o| !o.is_empty()).unwrap_or(false))
+            .unwrap_or(false),
+        fallback: p.get("fallback").filter(|f| f.is_object()).map(|f| Target {
+            provider: f
+                .get("provider")
+                .and_then(|x| x.as_str())
+                .unwrap_or_default()
+                .to_string(),
+            index: f.get("index").and_then(|x| x.as_i64()).unwrap_or(0),
+        }),
+        fields,
+    }
+}
+
+/// Go validate normalises the MQTT server by stripping scheme, path and
+/// an embedded port. Normalize (typed view) and validate stay separate:
+/// this never rewrites the file (SPEC §3.2).
+pub fn normalize_mqtt_server(raw: &str) -> String {
+    let mut s = raw.trim();
+    if let Some(rest) = s.split("://").nth(1) {
+        s = rest;
+    }
+    let s = s.split('/').next().unwrap_or(s);
+    // Strip embedded :port for non-IPv6 hosts.
+    if !s.starts_with('[') {
+        if let Some((host, port)) = s.rsplit_once(':') {
+            if port.chars().all(|c| c.is_ascii_digit()) && !port.is_empty() {
+                return host.to_string();
+            }
+        }
+    }
+    s.to_string()
+}

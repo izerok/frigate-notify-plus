@@ -1,0 +1,45 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/fnp-core",
+    "crates/fnp-config",
+    "crates/fnp-store",
+    "crates/fnp-frigate",
+    "crates/fnp-channels",
+    "crates/fnp-homekit",
+    "crates/fnp-homekit-hap",
+    "crates/fnp-api",
+    "crates/fnp-runtime",
+    "crates/fnp-bin",
+]
+
+[workspace.package]
+version = "1.0.0-rs.1"
+edition = "2024"
+license = "MIT"
+rust-version = "1.85"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+noyalib = { version = "=0.0.65", features = ["compat-serde-yaml"] }
+axum = "0.8"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time"] }
+tower = { version = "0.5", features = ["util"] }
+sha2 = "0.10"
+hmac = "0.12"
+base64 = "0.22"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+fnp-core = { path = "crates/fnp-core" }
+fnp-config = { path = "crates/fnp-config" }
+fnp-store = { path = "crates/fnp-store" }
+fnp-frigate = { path = "crates/fnp-frigate" }
+fnp-channels = { path = "crates/fnp-channels" }
+fnp-homekit = { path = "crates/fnp-homekit" }
+fnp-homekit-hap = { path = "crates/fnp-homekit-hap" }
+fnp-api = { path = "crates/fnp-api" }
+fnp-runtime = { path = "crates/fnp-runtime" }
+
+[profile.release]
+opt-level = 2

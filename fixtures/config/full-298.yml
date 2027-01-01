@@ -1,0 +1,630 @@
+# Synthetic full-surface fixture generated from AUDIT-GO section 2 (298 field rows).
+# All credentials are samples. Unknown keys (future_*) must round-trip.
+app:
+  mode: reviews
+  api:
+    enabled: true
+    port: 8000
+  internal:
+    http:
+      timeout: 10
+      attempts: 6
+frigate:
+  server: https://example.com
+  ignoressl: true
+  public_url: https://example.com
+  username: sample-username
+  password: sample-password
+  headers:
+  - X-Sample: '1'
+  startup_check:
+    attempts: 5
+    interval: 30
+  webapi:
+    enabled: false
+    interval: 30
+    testmode: true
+  mqtt:
+    enabled: true
+    server: https://example.com
+    port: 1883
+    clientid: frigate-notify-plus
+    username: sample-username
+    password: sample-password
+    topic_prefix: frigate
+  cameras:
+    exclude:
+    - test_cam_01
+alerts:
+  general:
+    cooldown: 0
+    max_notifications_per_hour: 0
+    visit_merge: balanced
+    camera_cooldown:
+      front_door: 60
+    title: Frigate Alert
+    language: zh
+    timeformat: sample-timeformat
+    nosnap: allow
+    snap_bbox: true
+    snap_timestamp: true
+    snap_crop: true
+    snap_hires: true
+    max_snap_retry: 10
+    notify_once: false
+    notify_detections: true
+    recheck_delay: 0
+    audio_only: allow
+    history_retention: 100
+    ledger_retention: 1
+    stats_digest:
+      enabled: true
+      frequency: daily
+      time: 08:00
+      weekday: 1
+      targets:
+      - provider: telegram
+        index: 0
+    incident_grouping:
+      enabled: true
+      window_seconds: 180
+      labels:
+      - sample
+    silence_recap:
+      enabled: true
+    disconnect_alerts:
+      enabled: true
+      threshold_minutes: 5
+      frigate: true
+      mqtt: true
+      cameras: true
+      targets:
+      - provider: telegram
+        index: 0
+      reminder_minutes: 0
+    delivery_retry:
+      enabled: true
+      max_age_hours: 6
+      max_entries: 100
+    mqtt_backfill:
+      enabled: true
+    genai:
+      enabled: true
+      update_notif: true
+      summary_idle_time: 300
+      wait_timeout_seconds: 120
+      schedules:
+      - enabled: true
+        time: 08:00
+        window: today
+        prompt: sample-prompt
+        targets:
+        - provider: bark
+          index: -1
+        include_ledger: true
+        include_transcription: true
+        fallback: stats
+    threat_priority:
+      ntfy_normal: 3
+      ntfy_suspicious: 4
+      ntfy_critical: 5
+      gotify_normal: 5
+      gotify_suspicious: 8
+      gotify_critical: 10
+      pushover_normal: 0
+      pushover_suspicious: 1
+      pushover_critical: 2
+      telegram_silent_normal: true
+      telegram_silent_suspicious: true
+      telegram_silent_critical: true
+    threat_reremind:
+      enabled: true
+      interval_minutes: 10
+      max_reminders: 2
+    proxy:
+      url: https://example.com
+      no_proxy:
+      - 127.0.0.1/32
+    update_check_enabled: true
+    ask_genai_enabled: false
+    metrics_enabled: true
+    attach_snapshot: true
+    scheduled_summaries:
+    - id: simple-digest
+      enabled: false
+      times:
+      - 08:00
+      repeat:
+        type: daily
+        weekdays: []
+      content:
+        counts: true
+        snapshots: false
+        heartbeat: true
+      targets: []
+      simple_managed: true
+    future_knob: keep-me
+  quiet:
+    start: '23:00'
+    end: 07:00
+  zones:
+    unzoned: allow
+    allow:
+    - person
+    - car
+    block:
+    - sample
+  labels:
+    min_score: 0.5
+    allow:
+    - person
+    - car
+    block:
+    - sample
+  sublabels:
+    min_score: 0.5
+    allow:
+    - person
+    - car
+    block:
+    - sample
+  license_plate:
+    enabled: true
+    allow:
+    - person
+    - car
+    block:
+    - sample
+  apprise_api:
+  - filters:
+      cameras:
+      - front_door
+      zones:
+      - porch
+      quiet: {}
+      labels:
+      - sample
+      sublabels:
+      - sample
+      min_score:
+        person: 0.7
+    enabled: true
+    title: Frigate Alert
+    template: '{{ .Extra.CameraName }} {{ .Label }}'
+    fallback:
+      provider: telegram
+      index: 0
+    send_after_genai: true
+    server: https://example.com
+    token: sample-token
+    tags:
+    - alerts
+    urls:
+    - tgram://sample
+    ignoressl: true
+    proxy: https://example.com
+  bark:
+  - filters:
+      cameras:
+      - front_door
+      zones:
+      - porch
+      quiet: {}
+      labels:
+      - sample
+      sublabels:
+      - sample
+      min_score:
+        person: 0.7
+    enabled: true
+    title: Frigate Alert
+    template: '{{ .Extra.CameraName }} {{ .Label }}'
+    fallback:
+      provider: telegram
+      index: 0
+    send_after_genai: true
+    server: https://example.com
+    device_key: sample-device_key
+    sound: pushover
+    badge: 0
+    icon: sample-icon
+    url: https://example.com
+    group: sample-group
+    level: active
+    update_in_place: true
+    ack_action: update
+    proxy: https://example.com
+  discord:
+  - filters:
+      cameras:
+      - front_door
+      zones:
+      - porch
+      quiet: {}
+      labels:
+      - sample
+      sublabels:
+      - sample
+      min_score:
+        person: 0.7
+    enabled: true
+    title: Frigate Alert
+    template: '{{ .Extra.CameraName }} {{ .Label }}'
+    fallback:
+      provider: telegram
+      index: 0
+    send_after_genai: true
+    webhook: https://example.com/hook
+    disable_embed: true
+    proxy: https://example.com
+  gotify:
+  - filters:
+      cameras:
+      - front_door
+      zones:
+      - porch
+      quiet: {}
+      labels:
+      - sample
+      sublabels:
+      - sample
+      min_score:
+        person: 0.7
+    enabled: true
+    title: Frigate Alert
+    template: '{{ .Extra.CameraName }} {{ .Label }}'
+    fallback:
+      provider: telegram
+      index: 0
+    send_after_genai: true
+    server: https://example.com
+    token: sample-token
+    ignoressl: true
+    priority: 0
+    actions_enabled: true
+    action_buttons:
+    - ack
+    - snooze
+    proxy: https://example.com
+  matrix:
+  - filters:
+      cameras:
+      - front_door
+      zones:
+      - porch
+      quiet: {}
+      labels:
+      - sample
+      sublabels:
+      - sample
+      min_score:
+        person: 0.7
+    enabled: true
+    title: Frigate Alert
+    template: '{{ .Extra.CameraName }} {{ .Label }}'
+    fallback:
+      provider: telegram
+      index: 0
+    send_after_genai: true
+    server: https://example.com
+    username: sample-username
+    password: sample-password
+    roomid: '!room:example.com'
+    ignoressl: true
+    proxy: https://example.com
+  mattermost:
+  - filters:
+      cameras:
+      - front_door
+      zones:
+      - porch
+      quiet: {}
+      labels:
+      - sample
+      sublabels:
+      - sample
+      min_score:
+        person: 0.7
+    enabled: true
+    title: Frigate Alert
+    template: '{{ .Extra.CameraName }} {{ .Label }}'
+    fallback:
+      provider: telegram
+      index: 0
+    send_after_genai: true
+    webhook: https://example.com/hook
+    channel: sample-channel
+    priority: standard
+    username: sample-username
+    ignoressl: true
+    headers:
+    - X-Sample: '1'
+    proxy: https://example.com
+  ntfy:
+  - filters:
+      cameras:
+      - front_door
+      zones:
+      - porch
+      quiet: {}
+      labels:
+      - sample
+      sublabels:
+      - sample
+      min_score:
+        person: 0.7
+    enabled: true
+    title: Frigate Alert
+    template: '{{ .Extra.CameraName }} {{ .Label }}'
+    fallback:
+      provider: telegram
+      index: 0
+    send_after_genai: true
+    server: https://example.com
+    topic: sample-topic
+    actions_enabled: true
+    action_buttons:
+    - ack
+    - snooze
+    ignoressl: true
+    headers:
+    - X-Sample: '1'
+    proxy: https://example.com
+  pushover:
+  - filters:
+      cameras:
+      - front_door
+      zones:
+      - porch
+      quiet: {}
+      labels:
+      - sample
+      sublabels:
+      - sample
+      min_score:
+        person: 0.7
+    enabled: true
+    title: Frigate Alert
+    template: '{{ .Extra.CameraName }} {{ .Label }}'
+    fallback:
+      provider: telegram
+      index: 0
+    send_after_genai: true
+    token: sample-token
+    userkey: sample-userkey
+    devices: sample-devices
+    sound: pushover
+    priority: 0
+    retry: 0
+    expire: 0
+    ttl: 0
+    proxy: https://example.com
+  signal:
+  - filters:
+      cameras:
+      - front_door
+      zones:
+      - porch
+      quiet: {}
+      labels:
+      - sample
+      sublabels:
+      - sample
+      min_score:
+        person: 0.7
+    enabled: true
+    title: Frigate Alert
+    template: '{{ .Extra.CameraName }} {{ .Label }}'
+    fallback:
+      provider: telegram
+      index: 0
+    send_after_genai: true
+    server: https://example.com
+    account: '+15550000000'
+    recipients:
+    - '+15550000001'
+    ignoressl: true
+    proxy: https://example.com
+  smtp:
+  - filters:
+      cameras:
+      - front_door
+      zones:
+      - porch
+      quiet: {}
+      labels:
+      - sample
+      sublabels:
+      - sample
+      min_score:
+        person: 0.7
+    enabled: true
+    title: Frigate Alert
+    template: '{{ .Extra.CameraName }} {{ .Label }}'
+    fallback:
+      provider: telegram
+      index: 0
+    send_after_genai: true
+    server: smtp.example.com
+    port: 25
+    tls: true
+    authtype: plain
+    user: sample-user
+    password: sample-password
+    from: alerts@example.com
+    recipient: me@example.com
+    thread: day
+    ignoressl: true
+    msguuid: true
+    proxy: https://example.com
+  telegram:
+  - filters:
+      cameras:
+      - front_door
+      zones:
+      - porch
+      quiet: {}
+      labels:
+      - sample
+      sublabels:
+      - sample
+      min_score:
+        person: 0.7
+    enabled: true
+    title: Frigate Alert
+    template: '{{ .Extra.CameraName }} {{ .Label }}'
+    fallback:
+      provider: telegram
+      index: 0
+    send_after_genai: true
+    chatid: -1001234567890
+    message_thread_id: 0
+    token: sample-token
+    send_clip: true
+    send_clip_after_snapshot: true
+    clip_max_size: 50
+    clip_transcode: true
+    clip_transcode_height: 720
+    clip_transcode_bitrate: 1000
+    clip_transcode_timeout: 120
+    clip_transcode_vaapi_device: sample-clip_transcode_vaapi_device
+    proxy: https://example.com
+    action_buttons:
+    - ack
+    - snooze
+    buttons_enabled: true
+    future_profile_key: 42
+  - filters:
+      cameras:
+      - front_door
+      zones:
+      - porch
+      quiet: {}
+      labels:
+      - sample
+      sublabels:
+      - sample
+      min_score:
+        person: 0.7
+    enabled: true
+    title: second
+    template: '{{ .Extra.CameraName }} {{ .Label }}'
+    fallback:
+      provider: telegram
+      index: 0
+    send_after_genai: true
+    chatid: -100999
+    message_thread_id: 0
+    token: sample-token
+    send_clip: true
+    send_clip_after_snapshot: true
+    clip_max_size: 50
+    clip_transcode: true
+    clip_transcode_height: 720
+    clip_transcode_bitrate: 1000
+    clip_transcode_timeout: 120
+    clip_transcode_vaapi_device: sample-clip_transcode_vaapi_device
+    proxy: https://example.com
+    action_buttons:
+    - ack
+    - snooze
+    buttons_enabled: true
+  webhook:
+  - filters:
+      cameras:
+      - front_door
+      zones:
+      - porch
+      quiet: {}
+      labels:
+      - sample
+      sublabels:
+      - sample
+      min_score:
+        person: 0.7
+    enabled: true
+    title: Frigate Alert
+    template: '{{ .Extra.CameraName }} {{ .Label }}'
+    fallback:
+      provider: telegram
+      index: 0
+    send_after_genai: true
+    server: https://example.com
+    ignoressl: true
+    method: POST
+    params:
+    - X-Sample: '1'
+    headers:
+    - X-Sample: '1'
+    proxy: https://example.com
+  actions:
+    callback_base_url: https://example.com
+  feedback:
+    enabled: true
+    min_samples: 5
+    window_days: 14
+  routing:
+    no_match: all
+    semantic_triggers:
+      enabled: true
+    rules:
+    - name: sample-rule
+      enabled: true
+      cameras:
+      - front_door
+      labels:
+      - sample
+      zones:
+      - porch
+      sublabels:
+      - sample
+      min_threat: -1
+      max_threat: 1
+      triggers:
+      - person_at_door
+      min_trigger_score: 0.5
+      targets:
+      - provider: telegram
+        index: 0
+    escalation:
+    - min_threat: 1
+      targets:
+      - provider: ntfy
+        index: 0
+  controls:
+    mqtt_enabled: true
+    topic_prefix: frigate-notify-plus
+    homekit_enabled: true
+  profiles:
+    enabled: true
+  signals:
+    classification:
+    - camera: front_door
+      model: sample-model
+      states:
+      - open
+      cooldown_seconds: 0
+      targets:
+      - provider: gotify
+        index: 0
+    audio:
+    - camera: front_door
+      types:
+      - bark
+      cooldown_seconds: 300
+      targets:
+      - provider: gotify
+        index: 0
+monitor:
+  enabled: true
+  url: https://example.com
+  interval: 60
+  ignoressl: true
+future_feature:
+  enabled: true
+  ratio: 0.75
+  note: 08:00
+  tags:
+  - alpha
+  - beta
+  nothing: null

@@ -1,0 +1,68 @@
+{
+  "version": 1,
+  "next_camera_aid": 11,
+  "next_custom_aid": 104,
+  "switches": {
+    "global": {
+      "name": "全局通知",
+      "type": "global",
+      "target": {
+        "kind": "all",
+        "id": ""
+      },
+      "enabled": true,
+      "updated_at": "2027-01-01T00:00:00Z",
+      "aid": 2
+    },
+    "camera_front_door": {
+      "name": "Front Door",
+      "type": "camera",
+      "target": {
+        "kind": "camera",
+        "id": "front_door"
+      },
+      "enabled": false,
+      "updated_at": "2027-01-01T00:00:00Z",
+      "aid": 10
+    },
+    "night_mode": {
+      "name": "Night Mode",
+      "type": "custom",
+      "target": {
+        "kind": "all",
+        "id": ""
+      },
+      "enabled": true,
+      "updated_at": "2027-01-01T00:00:00Z",
+      "aid": 100
+    },
+    "porch": {
+      "name": "Porch",
+      "type": "custom",
+      "target": {
+        "kind": "all",
+        "id": ""
+      },
+      "enabled": true,
+      "updated_at": "2027-01-01T00:00:00Z",
+      "aid": 103,
+      "homekit_hidden": true
+    }
+  },
+  "scenes": {
+    "away": {
+      "name": "Away",
+      "actions": [],
+      "aid": 101,
+      "updated_at": "2027-01-01T00:00:00Z"
+    }
+  },
+  "sensors": {
+    "front_door": {
+      "enabled": true,
+      "aid": 102,
+      "updated_at": "2027-01-01T00:00:00Z"
+    }
+  },
+  "motion_reset_seconds": 30
+}

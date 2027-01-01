@@ -1,0 +1,16 @@
+[package]
+name = "fnp-bin"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "frigate-notify-plus"
+path = "src/main.rs"
+
+[dependencies]
+fnp-runtime.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
