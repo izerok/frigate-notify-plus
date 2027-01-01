@@ -198,6 +198,27 @@ pub fn timezone_warning() -> Option<String> {
     }
 }
 
+/// Server timezone as the simple UI must name it (MAPPING §2.6:
+/// scheduled times follow the server system timezone, not the
+/// browser's). `label` is an IANA name when TZ provides one,
+/// otherwise the current UTC offset of the host local zone.
+pub fn server_timezone() -> JsonValue {
+    let now = now_unix();
+    let local = local_now(now);
+    let _ = local;
+    match tz_choice() {
+        TzChoice::Iana(tz) => json!({"label": tz.name(), "source": "tz_env"}),
+        TzChoice::Fixed(offset) => {
+            json!({"label": format!("UTC{offset}"), "source": "tz_env"})
+        }
+        TzChoice::Local => {
+            use chrono::Offset;
+            let offset = chrono::Local::now().offset().fix();
+            json!({"label": format!("UTC{offset}"), "source": "host_local"})
+        }
+    }
+}
+
 pub fn local_now(unix: i64) -> LocalNow {
     use chrono::{Datelike, TimeZone, Timelike};
     let dt = chrono::DateTime::from_timestamp(unix, 0).unwrap_or_else(chrono::Utc::now);
@@ -1934,12 +1955,49 @@ pub fn template_context(
     ])
 }
 
-fn advanced_rules_present(effective: &JsonValue) -> (bool, Vec<String>) {
-    // Only rules that actually deviate from simple-mode defaults
-    // count. The old "object is non-empty" check lit the banner
-    // for ordinary configs (alerts.labels/routing objects exist
-    // by default) (R2 P1-11).
-    let mut categories = Vec::new();
+/// One advanced-rule category with its count and member names, for
+/// the simple banner + advanced placeholder (SPEC §5.4: category
+/// counts and names, not just category labels). `names` are stable
+/// identifiers (switch slugs, camera ids, provider#index); the UI
+/// renders them next to the localised category name.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AdvancedCategory {
+    pub category: String,
+    pub count: usize,
+    pub names: Vec<String>,
+}
+
+fn push_cat(cats: &mut Vec<AdvancedCategory>, category: &str, names: Vec<String>) {
+    if names.is_empty() {
+        return;
+    }
+    if let Some(existing) = cats.iter_mut().find(|c| c.category == category) {
+        for n in names {
+            if !existing.names.contains(&n) {
+                existing.names.push(n);
+            }
+        }
+        existing.count = existing.names.len();
+    } else {
+        cats.push(AdvancedCategory {
+            category: category.to_string(),
+            count: names.len(),
+            names,
+        });
+    }
+}
+
+/// Config-side advanced deviations (R3 P1-3): every advanced-only
+/// setting that changes what simple mode would otherwise do counts,
+/// including camera exclude, per-profile filters/backup channel,
+/// GenAI scheduled summaries, extra/unsupported enabled profiles
+/// and nosnap=drop — not only quiet/mute/routing/zones/labels.
+fn advanced_inventory(
+    effective: &JsonValue,
+    typed: &fnp_config::TypedConfig,
+    gates: &[fnp_core::SwitchGate],
+) -> Vec<AdvancedCategory> {
+    let mut cats: Vec<AdvancedCategory> = Vec::new();
     let get = |path: &[&str]| {
         let mut cur = effective;
         for key in path {
@@ -1956,56 +2014,192 @@ fn advanced_rules_present(effective: &JsonValue) -> (bool, Vec<String>) {
             .unwrap_or_default()
             .to_string()
     };
-    let list_len = |path: &[&str]| {
+    let list = |path: &[&str]| -> Vec<JsonValue> {
         get(path)
             .and_then(|v| v.as_array())
-            .map(|a| a.len())
-            .unwrap_or(0)
+            .cloned()
+            .unwrap_or_default()
+    };
+    let names_of = |items: &[JsonValue], key: &str| -> Vec<String> {
+        items
+            .iter()
+            .filter_map(|x| x.get(key).and_then(|v| v.as_str()).map(str::to_string))
+            .collect()
     };
     if !str_at(&["alerts", "quiet", "start"]).is_empty()
         && !str_at(&["alerts", "quiet", "end"]).is_empty()
     {
-        categories.push("quiet".to_string());
+        push_cat(
+            &mut cats,
+            "quiet",
+            vec![format!(
+                "{}-{}",
+                str_at(&["alerts", "quiet", "start"]),
+                str_at(&["alerts", "quiet", "end"])
+            )],
+        );
     }
+    // Per-profile quiet lives inside profile filters; name the profile.
+    let mut quiet_profiles: Vec<String> = Vec::new();
+    let mut filter_profiles: Vec<String> = Vec::new();
+    let mut backup_profiles: Vec<String> = Vec::new();
+    let mut extra_profiles: Vec<String> = Vec::new();
+    let mut unsupported_enabled: Vec<String> = Vec::new();
+    for p in &typed.profiles {
+        let key = format!("{}#{}", p.provider, p.index);
+        if p.has_filters {
+            // Quiet inside filters is detected from the raw DOM below.
+            filter_profiles.push(key.clone());
+        }
+        if p.fallback.is_some() {
+            backup_profiles.push(key.clone());
+        }
+        if p.index > 0 && p.enabled {
+            extra_profiles.push(key.clone());
+        }
+        if p.enabled && !p.m1_supported {
+            unsupported_enabled.push(key);
+        }
+    }
+    for provider in fnp_core::PROVIDERS {
+        for (idx, prof) in list(&["alerts", provider]).iter().enumerate() {
+            let has_quiet = prof
+                .get("filters")
+                .and_then(|f| f.get("quiet"))
+                .map(|q| {
+                    q.get("start")
+                        .and_then(|v| v.as_str())
+                        .is_some_and(|v| !v.is_empty())
+                        && q.get("end")
+                            .and_then(|v| v.as_str())
+                            .is_some_and(|v| !v.is_empty())
+                })
+                .unwrap_or(false);
+            if has_quiet {
+                quiet_profiles.push(format!("{provider}#{idx}"));
+            }
+        }
+    }
+    push_cat(&mut cats, "quiet", quiet_profiles);
     if get(&["alerts", "mute", "enabled"]).and_then(|v| v.as_bool()) == Some(true)
-        || list_len(&["alerts", "mute", "cameras"]) > 0
+        || !list(&["alerts", "mute", "cameras"]).is_empty()
     {
-        categories.push("mute".to_string());
+        let mut names: Vec<String> = list(&["alerts", "mute", "cameras"])
+            .iter()
+            .filter_map(|v| v.as_str().map(str::to_string))
+            .collect();
+        if names.is_empty() {
+            names.push("all".to_string());
+        }
+        push_cat(&mut cats, "mute", names);
     }
-    if list_len(&["alerts", "schedules"]) > 0 {
-        categories.push("schedules".to_string());
+    let schedules = list(&["alerts", "schedules"]);
+    if !schedules.is_empty() {
+        let mut names = names_of(&schedules, "name");
+        if names.is_empty() {
+            names = (0..schedules.len())
+                .map(|i| format!("#{}", i + 1))
+                .collect();
+        }
+        push_cat(&mut cats, "schedules", names);
     }
-    if list_len(&["alerts", "routing", "rules"]) > 0 {
-        categories.push("routing".to_string());
+    let routing = list(&["alerts", "routing", "rules"]);
+    if !routing.is_empty() {
+        let mut names = names_of(&routing, "name");
+        if names.is_empty() {
+            names = (0..routing.len()).map(|i| format!("#{}", i + 1)).collect();
+        }
+        push_cat(&mut cats, "routing", names);
     }
-    if list_len(&["alerts", "zones", "allow"]) > 0
-        || list_len(&["alerts", "zones", "block"]) > 0
-        || get(&["alerts", "zones", "unzoned"])
-            .and_then(|v| v.as_str())
-            .is_some_and(|v| v == "drop")
+    let mut zone_names: Vec<String> = Vec::new();
+    for key in ["allow", "block"] {
+        for v in list(&["alerts", "zones", key]) {
+            if let Some(z) = v.as_str() {
+                zone_names.push(z.to_string());
+            }
+        }
+    }
+    if get(&["alerts", "zones", "unzoned"])
+        .and_then(|v| v.as_str())
+        .is_some_and(|v| v == "drop")
     {
-        categories.push("zones".to_string());
+        zone_names.push("unzoned".to_string());
     }
-    // Simple-mode label chips manage allow[] for managed labels;
-    // block/min_score are advanced-only deviations.
-    if list_len(&["alerts", "labels", "block"]) > 0
-        || get(&["alerts", "labels", "min_score"])
-            .and_then(|v| v.as_f64())
-            .is_some_and(|v| v > 0.0)
-        || list_len(&["alerts", "sublabels", "block"]) > 0
+    push_cat(&mut cats, "zones", zone_names);
+    let mut label_names: Vec<String> = Vec::new();
+    for v in list(&["alerts", "labels", "block"]) {
+        if let Some(z) = v.as_str() {
+            label_names.push(z.to_string());
+        }
+    }
+    if get(&["alerts", "labels", "min_score"])
+        .and_then(|v| v.as_f64())
+        .is_some_and(|v| v > 0.0)
     {
-        categories.push("labels".to_string());
+        label_names.push("min_score".to_string());
     }
+    for v in list(&["alerts", "sublabels", "block"]) {
+        if let Some(z) = v.as_str() {
+            label_names.push(z.to_string());
+        }
+    }
+    push_cat(&mut cats, "labels", label_names);
+    let mut rate_names = Vec::new();
     if get(&["alerts", "general", "cooldown"])
         .and_then(|v| v.as_i64())
         .is_some_and(|v| v > 0)
-        || get(&["alerts", "general", "max_notifications_per_hour"])
-            .and_then(|v| v.as_i64())
-            .is_some_and(|v| v > 0)
     {
-        categories.push("rate_limit".to_string());
+        rate_names.push("cooldown".to_string());
     }
-    (!categories.is_empty(), categories)
+    if get(&["alerts", "general", "max_notifications_per_hour"])
+        .and_then(|v| v.as_i64())
+        .is_some_and(|v| v > 0)
+    {
+        rate_names.push("hourly_cap".to_string());
+    }
+    push_cat(&mut cats, "rate_limit", rate_names);
+    // R3 P1-3 additions.
+    push_cat(&mut cats, "exclude", typed.cameras_exclude.clone());
+    if typed.general.nosnap == "drop" {
+        push_cat(&mut cats, "nosnap", vec!["drop".to_string()]);
+    }
+    push_cat(&mut cats, "channels", filter_profiles);
+    push_cat(&mut cats, "channels", backup_profiles);
+    push_cat(&mut cats, "channels", extra_profiles);
+    push_cat(&mut cats, "channels", unsupported_enabled);
+    if typed.general.genai_schedules_enabled > 0 {
+        let names = (0..typed.general.genai_schedules_enabled)
+            .map(|i| format!("#{}", i + 1))
+            .collect();
+        push_cat(&mut cats, "genai", names);
+    }
+    // Switch-side: global off, and any non-canonical switch that is
+    // off. The canonical instant entity and per-camera switches are
+    // simple-mode controls, so their off state is not an advanced
+    // rule; everything else (scheduled/channel/custom/all) is.
+    let mut switch_names: Vec<String> = Vec::new();
+    for g in gates {
+        if g.enabled {
+            continue;
+        }
+        let simple_owned =
+            g.slug == fnp_core::INSTANT_NOTIFY_SLUG || g.kind == Some(fnp_core::TargetKind::Camera);
+        if !simple_owned {
+            switch_names.push(g.slug.clone());
+        }
+    }
+    push_cat(&mut cats, "switches", switch_names);
+    cats
+}
+
+#[cfg(test)]
+fn advanced_rules_present(effective: &JsonValue) -> (bool, Vec<String>) {
+    // Config-only view kept for unit tests; status uses the full
+    // inventory (typed + gates) so banner and placeholder agree.
+    let typed = fnp_config::typed::typed_from_effective(effective);
+    let cats = advanced_inventory(effective, &typed, &[]);
+    let names: Vec<String> = cats.iter().map(|c| c.category.clone()).collect();
+    (!names.is_empty(), names)
 }
 
 fn record_view(row: &JsonValue) -> JsonValue {
@@ -2018,7 +2212,7 @@ fn record_view(row: &JsonValue) -> JsonValue {
             .unwrap_or_default()
             .to_string();
         let detail = row.get("detail").and_then(|v| v.as_str());
-        let (zh, en) = judge::reason_text(&code);
+        let (zh, en) = judge::reason_text_for(&code, detail.unwrap_or(""));
         if let Some(obj) = value.as_object_mut() {
             obj.insert(
                 "why_not_pushed".into(),
@@ -2046,7 +2240,14 @@ impl Services for Engine {
             };
             let mqtt_configured =
                 typed.frigate.mqtt_enabled && !typed.frigate.mqtt_server.is_empty();
-            let (advanced, categories) = advanced_rules_present(&self.effective());
+            let gates = lock(&self.switches).gates();
+            let inventory = advanced_inventory(&self.effective(), &typed, &gates);
+            let advanced = !inventory.is_empty();
+            let categories: Vec<String> = inventory.iter().map(|c| c.category.clone()).collect();
+            let advanced_details: Vec<JsonValue> = inventory
+                .iter()
+                .map(|c| json!({"category": c.category, "count": c.count, "names": c.names}))
+                .collect();
             let profiles = self.profiles();
             let health_map = lock(&self.channel_health);
             let channels: Vec<JsonValue> = profiles
@@ -2068,7 +2269,6 @@ impl Services for Engine {
                     })
                 })
                 .collect();
-            let gates = lock(&self.switches).gates();
             let (global, instant, _) = switch_state(&gates, "");
             let (ledger_len, ledger_skipped, ledger_error, ledger_retention) = {
                 let ledger = lock(&self.ledger);
@@ -2085,6 +2285,7 @@ impl Services for Engine {
                 "language": typed.general.language,
                 "started_at": self.started_at,
                 "timezone_warning": timezone_warning(),
+                "server_timezone": server_timezone(),
                 "connection": {
                     "frigate_server_configured": !typed.frigate.server.is_empty(),
                     "mqtt_configured": mqtt_configured,
@@ -2106,6 +2307,7 @@ impl Services for Engine {
                 },
                 "advanced_rules_present": advanced,
                 "advanced_categories": categories,
+                "advanced_details": advanced_details,
                 "ledger_entries": ledger_len,
                 "ledger": {
                     "entries": ledger_len,
@@ -2501,16 +2703,62 @@ impl Services for Engine {
         })
     }
 
-    fn run_summary(&self, task_id: String) -> fnp_api::services::ServiceFuture<'_> {
+    fn run_summary(
+        &self,
+        task_id: String,
+        body: JsonValue,
+    ) -> fnp_api::services::ServiceFuture<'_> {
         Box::pin(async move {
             let typed = self.typed();
-            let task = typed
+            let mut task = typed
                 .general
                 .scheduled_summaries
                 .iter()
                 .find(|t| t.id == task_id)
-                .cloned()
-                .ok_or_else(|| ServiceError::not_found("定时汇总不存在 (summary not found)"))?;
+                .cloned();
+            if task.is_none() {
+                // No simple task yet: the simple page may send one
+                // summary from its current form without saving a
+                // task first (MAPPING §2.6 dirty-only; no hidden
+                // create-on-send side effect).
+                if let Some(eph) = body.get("ephemeral") {
+                    let content = eph.get("content");
+                    let flag = |key: &str, default: bool| {
+                        content
+                            .and_then(|c| c.get(key))
+                            .and_then(|v| v.as_bool())
+                            .unwrap_or(default)
+                    };
+                    task = Some(fnp_config::typed::ScheduledSummary {
+                        id: task_id.clone(),
+                        enabled: true,
+                        times: vec![],
+                        repeat_type: "daily".to_string(),
+                        weekdays: vec![],
+                        content_counts: flag("counts", true),
+                        content_snapshots: flag("snapshots", false),
+                        content_heartbeat: flag("heartbeat", true),
+                        targets: vec![],
+                        simple_managed: true,
+                        legacy_derived: false,
+                    });
+                }
+            }
+            let mut task =
+                task.ok_or_else(|| ServiceError::not_found("定时汇总不存在 (summary not found)"))?;
+            // Form-current content wins for a manual send; the saved
+            // task and its last-fired window are untouched.
+            if let Some(content) = body.get("content") {
+                if let Some(v) = content.get("counts").and_then(|v| v.as_bool()) {
+                    task.content_counts = v;
+                }
+                if let Some(v) = content.get("snapshots").and_then(|v| v.as_bool()) {
+                    task.content_snapshots = v;
+                }
+                if let Some(v) = content.get("heartbeat").and_then(|v| v.as_bool()) {
+                    task.content_heartbeat = v;
+                }
+            }
             Ok(self.run_summary_task(&task, None, true).await)
         })
     }
@@ -2682,6 +2930,71 @@ mod tests {
         assert_eq!(advanced_rules_present(&simple), (false, vec![]));
         let advanced = json!({"alerts": {"labels": {"block": ["cat"], "min_score": 0.9}}});
         assert!(advanced_rules_present(&advanced).0);
+        // R3 P1-3: each previously-missed class lights the banner
+        // on its own, with names for the placeholder list.
+        for (cfg, cat) in [
+            (
+                json!({"frigate": {"cameras": {"exclude": ["living"]}}}),
+                "exclude",
+            ),
+            (json!({"alerts": {"general": {"nosnap": "drop"}}}), "nosnap"),
+            (
+                json!({"alerts": {"telegram": [
+                    {"enabled": true}, {"enabled": true}
+                ]}}),
+                "channels",
+            ),
+            (
+                json!({"alerts": {"matrix": [{"enabled": true}]}}),
+                "channels",
+            ),
+            (
+                json!({"alerts": {"bark": [{"enabled": true,
+                    "fallback": {"provider": "ntfy", "index": 0}}]}}),
+                "channels",
+            ),
+            (
+                json!({"alerts": {"general": {"genai": {"schedules": [
+                    {"enabled": true}
+                ]}}}}),
+                "genai",
+            ),
+        ] {
+            let typed = fnp_config::typed::typed_from_effective(&cfg);
+            let inv = advanced_inventory(&cfg, &typed, &[]);
+            assert!(
+                inv.iter()
+                    .any(|c| c.category == cat && c.count >= 1 && !c.names.is_empty()),
+                "{cat} missing in {inv:?} for {cfg}"
+            );
+        }
+        // Switch-side: global off counts; canonical instant off and
+        // a camera switch off are simple-owned and do not.
+        let gate = |slug: &str, kind: fnp_core::TargetKind, enabled: bool| fnp_core::SwitchGate {
+            slug: slug.to_string(),
+            kind: Some(kind),
+            target_id: String::new(),
+            enabled,
+        };
+        let typed = fnp_config::typed::typed_from_effective(&json!({}));
+        let inv = advanced_inventory(
+            &json!({}),
+            &typed,
+            &[
+                gate("global", fnp_core::TargetKind::All, false),
+                gate("instant_notify", fnp_core::TargetKind::Instant, false),
+                gate("camera_front", fnp_core::TargetKind::Camera, false),
+            ],
+        );
+        assert_eq!(inv.len(), 1, "{inv:?}");
+        assert_eq!(inv[0].category, "switches");
+        assert_eq!(inv[0].names, vec!["global".to_string()]);
+        let inv = advanced_inventory(
+            &json!({}),
+            &typed,
+            &[gate("instant_notify", fnp_core::TargetKind::Instant, false)],
+        );
+        assert!(inv.is_empty(), "{inv:?}");
     }
 
     #[test]

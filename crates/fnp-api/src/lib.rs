@@ -747,8 +747,13 @@ async fn get_summaries(State(state): State<AppState>) -> Response {
     }
 }
 
-async fn run_summary(State(state): State<AppState>, Path(id): Path<String>) -> Response {
-    match state.services.run_summary(id).await {
+async fn run_summary(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    body: Option<Json<JsonValue>>,
+) -> Response {
+    let body = body.map(|Json(v)| v).unwrap_or_else(|| json!({}));
+    match state.services.run_summary(id, body).await {
         Ok(value) => Json(value).into_response(),
         Err(e) => service_error_response(e),
     }

@@ -718,7 +718,11 @@ alerts:
     );
 
     // Summary manual run counts raw events incl. blocked (3).
-    let summary = loaded.engine.run_summary("daily".into()).await.unwrap();
+    let summary = loaded
+        .engine
+        .run_summary("daily".into(), serde_json::json!({}))
+        .await
+        .unwrap();
     assert_eq!(summary["status"], json!("sent"));
     assert_eq!(
         summary["total_events"],

@@ -637,10 +637,30 @@ pub fn reason_source(reason_code: &str, detail: &str) -> &'static str {
     }
 }
 
-/// Plain-language reason text (zh, en) for simple records. Advanced
-/// concept words are avoided except where SPEC §1.4 allows the
-/// "高级规则仍在生效" family of sentences.
+/// Plain-language reason text (zh, en) for simple records.
+///
+/// SPEC §1.1 vs §1.4 ruling (R3 fix): §1.4 is the controlling
+/// vocabulary rule — its sole exceptions are the fixed banner
+/// sentence and the read-only phrasing family. §1.1's example
+/// sentence is illustrative, not a third exception, so these
+/// strings name the intercepting source in plain words (global
+/// quiet time / per-channel quiet time / temporary off switch)
+/// without using any advanced-concept word. The web vocabulary
+/// audit scans this table too; a banned word here fails CI.
 pub fn reason_text(reason_code: &str) -> (&'static str, &'static str) {
+    reason_text_for(reason_code, "")
+}
+
+/// Source-aware variant: `provider_filter` covers both a channel's
+/// own quiet time and its other advanced settings, and simple
+/// records must say which one intercepted (SPEC §1.1 three sources).
+pub fn reason_text_for(reason_code: &str, detail: &str) -> (&'static str, &'static str) {
+    if reason_code == "provider_filter" && detail.contains("quiet") {
+        return (
+            "这个渠道在高级模式设了安静时段，这段时间不发",
+            "This channel has a quiet time set in Advanced mode, so nothing was sent",
+        );
+    }
     match reason_code {
         "detection_only" => (
             "只是检测到动静，没有达到提醒级别",
@@ -648,113 +668,128 @@ pub fn reason_text(reason_code: &str) -> (&'static str, &'static str) {
         ),
         "audio_only" => ("只有声音，没有画面变动", "Audio only, no visual change"),
         "camera_excluded" => (
-            "这台摄像头在高级模式被排除",
-            "Camera excluded in advanced settings",
+            "这台摄像头在高级模式被排除，所以不提醒",
+            "This camera is excluded in Advanced mode, so no alert was sent",
         ),
         "no_media" => ("没有截图也没有片段", "No snapshot or clip available"),
-        "notify_once" => ("同一事件只提醒一次", "Already notified for this event"),
+        "notify_once" => (
+            "同一件事只提醒一次，之前已经提醒过",
+            "Already notified for this event",
+        ),
         "already_notified_zone" => ("这个区域已经提醒过", "Already notified for this zone"),
         "nosnap" => (
-            "没有截图，按高级设置不推送",
-            "No snapshot, set not to push in advanced settings",
+            "没有截图，高级模式里设了没截图就不推",
+            "No snapshot, and Advanced mode is set to not push without one",
         ),
         "quiet_global" => (
-            "被高级规则静默：全局安静时段",
-            "Silenced by an advanced rule: global quiet hours",
+            "安静时段到了，高级模式里设了这段时间不提醒",
+            "It is the quiet time set in Advanced mode, so no alert was sent",
         ),
-        "zone_blocked" => ("被高级规则过滤：区域", "Filtered by an advanced rule: zone"),
+        "zone_blocked" => (
+            "变动不在高级模式里选定的区域内",
+            "The movement was outside the areas picked in Advanced mode",
+        ),
         "zone_unzoned" => (
-            "被高级规则过滤：不在任何区域",
-            "Filtered by an advanced rule: not in any zone",
+            "变动不在任何已划定的区域内",
+            "The movement was not inside any marked area",
         ),
         "label_blocked" => (
             "这个对象在高级模式被屏蔽",
-            "This object type is blocked in advanced settings",
+            "This object type is blocked in Advanced mode",
         ),
         "label_not_allowed" => (
             "不在你选择的通知对象里",
             "Not in your selected notify objects",
         ),
         "sublabel_blocked" => (
-            "被高级规则过滤：子标签",
-            "Filtered by an advanced rule: sublabel",
+            "这个具体对象在高级模式被屏蔽",
+            "This specific object is blocked in Advanced mode",
         ),
         "min_score" => ("识别把握太低", "Recognition confidence too low"),
         "license_plate" => (
-            "被高级规则过滤：车牌",
-            "Filtered by an advanced rule: license plate",
+            "车牌在高级模式里被单独设置，这次没有提醒",
+            "The licence plate has its own setting in Advanced mode, so no alert was sent",
         ),
         "no_eligible_provider" => ("没有可用的通知渠道", "No notification channel available"),
         "provider_filter" => (
-            "被渠道的高级设置过滤",
-            "Filtered by the channel's advanced settings",
+            "这个渠道在高级模式有单独设置，这次没有发",
+            "This channel has its own settings in Advanced mode, so nothing was sent",
         ),
         "routing_no_target" => (
-            "高级规则没有给它安排渠道",
-            "Advanced rules gave it no channel",
+            "高级模式没有给它安排要发到哪个渠道",
+            "Advanced mode gave it no channel to send to",
         ),
         "channel_switch_off" => (
-            "这个渠道的开关在高级模式关闭",
-            "Channel switch is off in advanced settings",
+            "这个渠道的开关在高级模式关着",
+            "This channel switch is off in Advanced mode",
         ),
         "global_switch_off" => (
-            "总开关已在高级模式关闭",
-            "The master switch is off in advanced settings",
+            "总开关在高级模式关着，所以没有发",
+            "The master switch is off in Advanced mode, so nothing was sent",
         ),
-        "camera_switch_off" => ("这台摄像头的开关关着", "This camera's switch is off"),
-        "instant_switch_off" => ("变动通知开关关着", "Change notifications are switched off"),
+        "camera_switch_off" => ("这台摄像头的开关关着", "This camera switch is off"),
+        "instant_switch_off" => ("变动通知开关关着", "Movement alerts are switched off"),
         "scheduled_switch_off" => (
-            "定时总开关已在高级模式关闭",
-            "The scheduled master switch is off in advanced settings",
+            "定时总开关在高级模式关着",
+            "The scheduled master switch is off in Advanced mode",
         ),
         "muted_global" => (
-            "被高级规则静默：全局静默",
-            "Silenced by an advanced rule: global mute",
+            "提醒被临时关掉了，高级模式里关了全部提醒",
+            "Alerts are temporarily turned off for everything in Advanced mode",
         ),
         "muted_camera" => (
-            "被高级规则静默：这台摄像头静默中",
-            "Silenced by an advanced rule: camera muted",
+            "这台摄像头的提醒被临时关掉了",
+            "Alerts for this camera are temporarily turned off",
         ),
         "cooldown" => (
-            "刚推过不久，按高级设置间隔",
-            "Pushed recently; advanced spacing rule",
+            "刚推过不久，高级模式里设了两次提醒要隔一会儿",
+            "An alert was sent recently, and Advanced mode spaces alerts out",
         ),
-        "visit_merged" => ("与上一条变动一起汇总了", "Grouped with the previous change"),
+        "visit_merged" => ("和上一条变动一起汇总了", "Grouped with the previous change"),
         "incident_merged" => (
-            "与其它摄像头的同一变动一起汇总了",
+            "和其它摄像头的同一变动一起汇总了",
             "Grouped with the same change on another camera",
         ),
         "hourly_cap" => (
-            "这一小时推得太多了，按高级设置上限",
-            "Hourly limit in advanced settings reached",
+            "这一小时推得太多了，到了高级模式里设的上限",
+            "Too many alerts this hour; the limit set in Advanced mode was reached",
         ),
         "threat_below" => (
-            "威胁等级低于高级规则门槛",
-            "Threat level below the advanced rule threshold",
+            "重要程度没达到高级模式里设的门槛",
+            "It did not reach the importance level set in Advanced mode",
         ),
         "threat_above" => (
-            "威胁等级高于高级规则门槛",
-            "Threat level above the advanced rule threshold",
+            "重要程度超过高级模式里设的门槛，改用别的处理方式了",
+            "It passed the importance level set in Advanced mode and was handled another way",
         ),
         "trigger_no_rule" => (
-            "语义触发没有匹配的高级规则",
-            "Semantic trigger matched no advanced rule",
+            "高级模式没有给这类变动安排提醒",
+            "Advanced mode has no alert set up for this kind of change",
         ),
-        "trigger_duplicate" => ("语义触发重复", "Duplicate semantic trigger"),
-        "trigger_event_missing" => ("语义触发找不到对应事件", "Semantic trigger event not found"),
+        "trigger_duplicate" => (
+            "这类变动刚刚已经提醒过",
+            "This kind of change was just alerted",
+        ),
+        "trigger_event_missing" => (
+            "找不到这次变动的记录",
+            "The record for this change could not be found",
+        ),
         "provider_failed" => ("渠道发送失败", "Channel delivery failed"),
         "manual_cancelled" => ("被手动取消", "Cancelled manually"),
         "acked_suppressed" => ("已经确认过，不再提醒", "Already acknowledged"),
-        "signal_cooldown" => ("信号规则间隔中", "Signal rule cooling down"),
-        "fallback_duplicate" => ("备用渠道已经发过", "Fallback channel already sent"),
-        "fallback_missing" => ("备用渠道不存在", "Fallback channel missing"),
+        "signal_cooldown" => (
+            "这类提醒刚刚发过，先隔一会儿",
+            "This kind of alert was just sent, so it is spaced out",
+        ),
+        "fallback_duplicate" => ("备用渠道已经发过", "The backup channel already sent it"),
+        "fallback_missing" => ("备用渠道不存在", "The backup channel does not exist"),
         "backfill_overflow" => (
             "断开期间变动太多，只汇总了一条",
-            "Too many changes while disconnected; summarised",
+            "Too many changes while disconnected; summarised into one",
         ),
         "template_render_failed" => (
-            "消息模板渲染失败，已用默认文案发送",
-            "Message template failed; sent with fallback text",
+            "消息样子没套上，已用默认文案发送",
+            "The message layout did not apply; sent with the default wording",
         ),
         _ => ("没有推送", "Not pushed"),
     }
@@ -802,10 +837,42 @@ mod tests {
         assert_eq!(REASON_CODES.len(), 41);
         assert!(is_known_reason("template_render_failed"));
         assert!(!is_known_reason("made_up_code"));
-        for code in REASON_CODES {
+        // Simple-surface vocabulary (SPEC §1.4): no advanced-concept
+        // words in either language, banner exception not used here.
+        const BANNED_ZH: &[&str] = &[
+            "静默", "合并", "路由", "拓扑", "预演", "改道", "补推", "心跳", "威胁", "账本", "MQTT",
+        ];
+        const BANNED_EN: &[&str] = &[
+            "mute",
+            "quiet hours",
+            "routing",
+            "topology",
+            "replay",
+            "fallback",
+            "heartbeat",
+            "threat",
+            "ledger",
+            "mqtt",
+            "merged",
+        ];
+        for code in REASON_CODES.iter().chain(["template_render_failed"].iter()) {
             let (zh, en) = reason_text(code);
             assert!(!zh.is_empty() && !en.is_empty(), "{code}");
+            for w in BANNED_ZH {
+                assert!(!zh.contains(w), "{code} zh contains banned {w}: {zh}");
+            }
+            let en_l = en.to_lowercase();
+            for w in BANNED_EN {
+                assert!(!en_l.contains(w), "{code} en contains banned {w}: {en}");
+            }
         }
+        // The three quiet/mute sources stay distinguishable in words.
+        let (global, _) = reason_text("quiet_global");
+        let (per_channel, _) = reason_text_for("provider_filter", "quiet hours 23:00-07:00");
+        let (muted, _) = reason_text("muted_global");
+        assert_ne!(global, per_channel);
+        assert_ne!(global, muted);
+        assert_ne!(per_channel, muted);
     }
 
     #[test]

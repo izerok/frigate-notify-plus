@@ -61,8 +61,10 @@ pub trait Services: Send + Sync {
     /// Reconcile camera switches from the server-side list only;
     /// any client-supplied ids are ignored (R1 debt, SPEC R2).
     fn reconcile_cameras(&self) -> ServiceFuture<'_>;
-    /// Run one scheduled summary now (立即发一次).
-    fn run_summary(&self, task_id: String) -> ServiceFuture<'_>;
+    /// Run one scheduled summary now (立即发一次). Body may carry
+    /// `content` overrides from the simple form, or an `ephemeral`
+    /// task when no simple task exists yet (send without saving).
+    fn run_summary(&self, task_id: String, body: JsonValue) -> ServiceFuture<'_>;
     /// Scheduled summary tasks + last-fired state.
     fn summaries(&self) -> ServiceFuture<'_>;
     /// Ledger记账 for config patches / switch changes
@@ -114,7 +116,7 @@ impl Services for NoopServices {
     fn reconcile_cameras(&self) -> ServiceFuture<'_> {
         Box::pin(async { Err(ServiceError::unavailable("engine not started")) })
     }
-    fn run_summary(&self, _task_id: String) -> ServiceFuture<'_> {
+    fn run_summary(&self, _task_id: String, _body: JsonValue) -> ServiceFuture<'_> {
         Box::pin(async { Err(ServiceError::unavailable("engine not started")) })
     }
     fn summaries(&self) -> ServiceFuture<'_> {

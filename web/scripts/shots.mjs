@@ -31,7 +31,7 @@ function seed(o = {}) {
   const lang = o.lang ?? 'zh';
   const healthy = o.healthy !== false;
   const profiles = o.noChannel ? [] : [
-    { provider: 'telegram', index: 0, enabled: true, m1_supported: true, title: '', has_filters: false, fallback: null, fields: { token: { set: true }, chatid: 123456214 } },
+    { provider: 'telegram', index: 0, enabled: true, m1_supported: true, title: '', has_filters: false, fallback: null, fields: { token: { set: true }, chatid: { set: true } } },
     { provider: 'bark', index: 0, enabled: true, m1_supported: true, title: '', has_filters: false, fallback: null, fields: { device_key: { set: true }, server: 'https://api.day.app' } },
     ...(o.moreEnabled ? [{ provider: 'matrix', index: 0, enabled: true, m1_supported: false, title: '', has_filters: false, fallback: null, fields: {} }] : []),
   ];
@@ -40,7 +40,8 @@ function seed(o = {}) {
     caps: { version: 'v1.0.0-rs.1', default_mode: o.defaultMode ?? 'simple', language: lang,
       auth: { enabled: !!o.passwordSet, authenticated: !o.login, password_set: !!o.passwordSet },
       channels: [], enabled_profiles: profiles.filter(p => p.enabled).map(p => `${p.provider}#0`) },
-    config: { version: 'tok1', config: { alerts: { general: { scheduled_summaries: [task] } } },
+    config: { version: 'tok1', config: { frigate: { server: o.noServer ? '' : 'http://192.168.1.10:5000' }, alerts: { general: { scheduled_summaries: [task] },
+        routing: { rules: o.referenced ? [{ name: 'night', targets: [{ provider: 'telegram', index: 0 }] }] : [] } } },
       typed: {
         frigate: { server: o.noServer ? '' : 'http://192.168.1.10:5000', username: '', password_set: false,
           public_url: '', webapi_enabled: false, mqtt_enabled: !o.noServer, mqtt_server: o.noServer ? '' : '192.168.1.10', mqtt_port: 1883,
@@ -49,7 +50,10 @@ function seed(o = {}) {
           scheduled_summaries: [task], genai_schedules_enabled: 0 },
         labels_allow: ['person', 'car'], labels_block: o.blocked ? ['package'] : [],
         cameras_exclude: o.excluded ? ['living'] : [], profiles,
-      }, env_managed: [] },
+      }, env_managed: o.envManaged
+        ? [{ var: 'FN_ALERTS__TELEGRAM__0__TOKEN', path: 'alerts.telegram[0].token' },
+           { var: 'FN_FRIGATE__SERVER', path: 'frigate.server' }]
+        : [] },
     status: { version: 'v1.0.0-rs.1', default_mode: 'simple', language: lang,
       connection: { frigate_server_configured: !o.noServer, mqtt_configured: true, healthy,
         mqtt: { state: healthy ? 'connected' : 'disconnected', disconnected_for_secs: healthy ? null : 720, subscriptions_confirmed: healthy } },
@@ -60,7 +64,16 @@ function seed(o = {}) {
           legacy_kind_conflict: !!o.instantConflict, other_instant_off: o.instantOtherOff ? ['night_off'] : [],
           global_enabled: !o.globalOff, scheduled_enabled: !o.scheduledGateOff },
         rows: o.instantOtherOff ? [{ slug: 'night_off', kind: 'instant', target_id: '', enabled: false }] : [] },
-      advanced_rules_present: o.advanced !== false, advanced_categories: o.advanced === false ? [] : ['quiet', 'labels'],
+      advanced_rules_present: o.advanced !== false,
+      advanced_categories: o.advanced === false ? [] : ['quiet', 'labels', 'exclude', 'channels', 'switches'],
+      advanced_details: o.advanced === false ? [] : [
+        { category: 'quiet', count: 2, names: ['23:00-07:00', 'telegram#0'] },
+        { category: 'labels', count: 1, names: ['package'] },
+        { category: 'exclude', count: 1, names: ['living'] },
+        { category: 'channels', count: 1, names: ['matrix#0'] },
+        { category: 'switches', count: 1, names: ['night_off'] },
+      ],
+      server_timezone: { label: 'Asia/Shanghai', source: 'tz_env' },
       ledger: { entries: 261, healthy: true } },
     controls: null, // filled below from status
     cameras: o.zeroCam ? { cameras: [], source: 'frigate', stale: false }
@@ -75,12 +88,16 @@ function seed(o = {}) {
       { id: 'r1', ts: now - 720, camera: 'front_door', title: lang === 'zh' ? '有人经过' : 'Person', decision: 'sent', thumbnail_available: true, thumbnail_url: '/api/v1/recent/r1/thumbnail' },
       { id: 'r2', ts: now - 3600, camera: 'garage', title: lang === 'zh' ? '车辆进出' : 'Car', decision: 'sent', thumbnail_available: true, thumbnail_url: '/api/v1/recent/r2/thumbnail' },
       { id: 'r3', ts: now - 7200, camera: 'front_door', title: lang === 'zh' ? '有人经过' : 'Person', decision: 'suppressed', thumbnail_available: true, thumbnail_url: '/api/v1/recent/r3/thumbnail',
-        why_not_pushed: { reason_code: 'quiet_hours', source: 'global_quiet', zh: '被高级规则静默：夜间静默', en: 'Silenced by an advanced rule: night quiet hours' } },
+        why_not_pushed: { reason_code: 'quiet_global', source: 'global_quiet', zh: '安静时段到了，高级模式里设了这段时间不提醒', en: 'It is the quiet time set in Advanced mode, so no alert was sent' } },
     ],
     probe: o.probeFail
       ? { reachable: false, version: null, cameras: [], fill: {}, human_form_needed: true, message: 'fail', failure: { code: 'network', message: 'timeout' } }
       : { reachable: true, version: '0.16.0', cameras: [{ id: 'front_door' }], fill: {}, human_form_needed: false, mqtt_trial_ok: true, message: 'ok' },
-    migration: { unknown_keys: [], unsupported_channels: o.moreEnabled ? ['matrix'] : [], notes: ['config read ok'] },
+    migration: { unknown_keys: ['alerts.custom_thing'], new_keys_present: [],
+      unsupported_enabled_profiles: o.moreEnabled ? ['matrix#0'] : [],
+      unsupported_profiles: o.moreEnabled ? ['matrix#0'] : [],
+      cut_face_hits: [{ code: 'matrix_e2ee', detail: 'raw', blocking_at_ga: false }],
+      env_managed: [], validation_errors: [], notes: [] },
   };
 }
 const thumbSvg = (c1, c2, label) => `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="220"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${c1}"/><stop offset="1" stop-color="${c2}"/></linearGradient></defs><rect width="320" height="220" fill="url(#g)"/><circle cx="250" cy="45" r="24" fill="#fde68a" opacity=".85"/><path d="M0 180 L90 110 L170 165 L240 105 L320 170 L320 220 L0 220Z" fill="#052e22" opacity=".75"/><rect x="128" y="92" width="52" height="86" rx="20" fill="#f8fafc" opacity=".9"/><circle cx="154" cy="76" r="17" fill="#fcd9b8"/><text x="14" y="205" font-family="sans-serif" font-size="15" fill="#fff">${label}</text></svg>`;
@@ -97,6 +114,10 @@ async function mock(page, o) {
       return route.fulfill({ status: 200, contentType: 'image/svg+xml', body: thumbSvg('#14532d', '#1e3a5f', p.includes('/r3/') ? 'front_door night' : 'front_door') });
     }
     if (route.request().method() !== 'GET') {
+      if (o.conflict && p.includes('/config/simple')) {
+        return json({ status: 'error', code: 'version_conflict',
+          message: 'config changed since it was read', paths: [] }, 409);
+      }
       if (p.includes('/connection/probe')) return json(s.probe);
       if (p.includes('/channels/')) return json({ status: 'sent', outcome: { detail: 'ok' } });
       if (p.includes('/controls/instant')) return json({ status: 'ok', changed: true, instant: s.status.switches.instant });
@@ -109,7 +130,9 @@ async function mock(page, o) {
     if (p.endsWith('/controls')) return json(s.controls);
     if (p.endsWith('/cameras')) return json(s.cameras);
     if (p.endsWith('/recent')) return json({ recent: s.recent });
-    if (p.endsWith('/records')) return json({ total: 23, records: Array.from({ length: 23 }, (_, i) => ({ id: 'x' + i, ts: now - i * 600, decision: 'sent' })) });
+    if (p.endsWith('/records')) return o.emptyRecent
+      ? json({ total: 0, records: [] })
+      : json({ total: 23, records: Array.from({ length: 23 }, (_, i) => ({ id: 'x' + i, ts: now - i * 600, decision: 'sent' })) });
     if (p.endsWith('/summaries')) return json({ summaries: [{ id: 'simple-digest', last_summary_at: now - 86400 }] });
     if (p.endsWith('/migration-report')) return json(s.migration);
     return json({ status: 'error', code: 'not_found' }, 404);
@@ -129,7 +152,7 @@ const shots = [
   ['07-channels', '/simple/channels', { moreEnabled: true }],
   ['08-push-scheduled-on', '/simple/push', { scheduledOn: true }],
   ['09-push-scheduled-off', '/simple/push', {}],
-  ['10-wizard-1', '/wizard/1', { noServer: true, noChannel: true, advanced: false, wizard: true, healthy: false }],
+  ['10-wizard-1', '/wizard/1', { noServer: true, noChannel: true, advanced: false, wizard: true, healthy: false, zeroCam: true }],
   ['11-wizard-2', '/wizard/2', { wizard: true }],
   ['12-wizard-3', '/wizard/3', { wizard: true }],
   ['13-wizard-4', '/wizard/4', { wizard: true }],
@@ -157,6 +180,36 @@ const shots = [
   }],
   ['31-home-privacy-thumb', '/simple/home', { attachOff: true }],
   ['32-cameras-unavailable', '/simple/cameras', { camUnavailable: true }],
+  ['33-channels-env-managed', '/simple/channels', { envManaged: true }],
+  ['34-connect-env-managed', '/simple/connect', { envManaged: true }],
+  ['35-conflict-modal', '/simple/connect', { conflict: true }, async (page) => {
+    await page.locator('#frigate-server').fill('http://192.168.1.99:5000');
+    await page.getByRole('button', { name: '保存', exact: true }).click();
+    await page.waitForTimeout(600);
+  }],
+  ['36-wizard-3-no-channel', '/wizard/3', { wizard: true, noChannel: true }, async (page) => {
+    await page.getByRole('button', { name: '下一步' }).click();
+    await page.waitForTimeout(400);
+  }],
+  ['37-settings-password', '/simple/home', { passwordSet: true }, async (page) => {
+    await page.getByRole('button', { name: '设置', exact: true }).click();
+    await page.waitForTimeout(400);
+  }],
+  ['38-home-other-instant-off', '/simple/home', { instantOtherOff: true }],
+  ['39-wizard-1-probe-fail', '/wizard/1', { wizard: true, noServer: true, noChannel: true, advanced: false, healthy: false, probeFail: true, zeroCam: true }, async (page) => {
+    await page.locator('#frigate-server').fill('http://192.168.1.10:5000');
+    await page.getByRole('button', { name: '下一步' }).click();
+    await page.waitForTimeout(600);
+  }],
+  ['40-migration-human', '/wizard/1', { wizard: true, moreEnabled: true }, async (page) => {
+    await page.getByRole('button', { name: /查看迁移报告/ }).click();
+    await page.waitForTimeout(500);
+  }],
+  ['41-channels-ntfy-masked', '/simple/channels', {}, async (page) => {
+    await page.getByRole('button', { name: /ntfy/ }).first().click();
+    await page.waitForTimeout(400);
+  }],
+  ['42-mobile-advanced', '/advanced', { mobile: true, moreEnabled: true }],
 ];
 for (const [name, path, opts, act] of shots) {
   const ctx = await browser.newContext({
