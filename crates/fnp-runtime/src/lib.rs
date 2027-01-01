@@ -175,6 +175,11 @@ pub fn load(options: &RuntimeOptions) -> Result<Loaded, String> {
 }
 
 pub async fn serve(options: RuntimeOptions) -> Result<(), String> {
+    // Single crypto provider (ring) for reqwest/lettre/rumqttc;
+    // reqwest is built rustls-no-provider, so install the process
+    // default before any TLS client is constructed.
+    #[allow(deprecated)] // ring chosen deliberately; see fnp-channels http.rs
+    let _ = rustls::crypto::ring::default_provider().install_default();
     let loaded = load(&options)?;
     // Engine runs regardless of the API toggle: MQTT ingest,
     // judgement, channels and summaries are the product core.

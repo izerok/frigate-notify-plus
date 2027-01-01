@@ -3,7 +3,7 @@ name: Docker Build & Publish
 on:
   workflow_dispatch:
   push:
-    tags: [ 'v*.*.*' ]
+    tags: [ 'v0.*.*' ]  # Go line only; Rust prerelease tags (v*-rs.*) must never trigger Go publish/latest (SPEC 4.5)
     branches: [ 'dev' ]
 
 env:

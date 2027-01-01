@@ -19,3 +19,4 @@ serde.workspace = true
 serde_json.workspace = true
 chrono.workspace = true
 chrono-tz.workspace = true
+rustls.workspace = true

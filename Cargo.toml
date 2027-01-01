@@ -37,11 +37,17 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 # reqwest rustls-only (no OpenSSL), lettre rustls. `no_proxy()` is set on
 # every client builder in code; the system-proxy feature is not enabled,
 # so env proxies can never be inherited silently.
-reqwest = { version = "0.13.6", default-features = false, features = ["rustls", "json", "multipart", "cookies", "socks", "http2", "query"] }
+reqwest = { version = "0.13.6", default-features = false, features = ["rustls-no-provider", "json", "multipart", "cookies", "socks", "http2", "query"] }
 rumqttc = { version = "=0.25.1", default-features = false, features = ["use-rustls"] }
 lettre = { version = "0.11", default-features = false, features = ["smtp-transport", "tokio1-rustls-tls", "builder", "hostname", "pool"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 chrono-tz = "0.10"
+# Single crypto provider (ring) across reqwest/lettre/rumqttc: the
+# default reqwest rustls feature pulls aws-lc-rs as a second provider
+# (~MBs, cmake/nasm in CI). webpki-roots embeds Mozilla roots so the
+# scratch image needs no system CA store (SPEC 4.5).
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+webpki-roots = "1"
 rust-embed = "8"
 fnp-core = { path = "crates/fnp-core" }
 fnp-config = { path = "crates/fnp-config" }
@@ -54,4 +60,8 @@ fnp-api = { path = "crates/fnp-api" }
 fnp-runtime = { path = "crates/fnp-runtime" }
 
 [profile.release]
-opt-level = 2
+# Size gates (SPEC 4.2): binary <=15MB, image <=25MB.
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+strip = true

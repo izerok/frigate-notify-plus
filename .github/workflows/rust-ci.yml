@@ -69,9 +69,17 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: test
         run: cargo test --workspace
-      - name: size gate (placeholder until M1 R4)
+      - name: size gates (binary <=15MB, frontend gzip <=400KB; image <=25MB in docker-rust)
         run: |
-          echo "Binary/image/frontend size budgets (SPEC 4.2) are enforced from R4;"
-          echo "R1 records the release binary size only."
-          cargo build --release -p fnp-bin
-          ls -lh target/release/frigate-notify-plus
+          cargo build --release --locked -p fnp-bin
+          BIN=target/release/frigate-notify-plus
+          strip "$BIN"
+          SIZE=$(stat -c%s "$BIN")
+          echo "binary size: $SIZE bytes (budget $((15*1024*1024)))"
+          test "$SIZE" -le $((15*1024*1024))
+          python3 - <<'PYEOF'
+          import glob, os, sys
+          total = sum(os.path.getsize(p) for p in glob.glob("web/dist/**/*.gz", recursive=True))
+          print(f"frontend gzip total: {total} bytes (budget {400*1024})")
+          sys.exit(1 if total > 400 * 1024 else 0)
+          PYEOF

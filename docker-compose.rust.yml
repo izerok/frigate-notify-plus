@@ -1,0 +1,20 @@
+# Rust prerelease (v1.0.0-rs.1) example — new installs / trial only.
+# This does NOT promise in-place upgrade of an existing Go install;
+# read docs/rust-prerelease.md first. `latest` remains the Go image.
+#
+# Before first start, make the data directory writable by the
+# non-root container user:
+#   mkdir -p ./data && sudo chown 65534:65534 ./data
+services:
+  frigate-notify-plus:
+    image: ghcr.io/izerok/frigate-notify-plus:v1.0.0-rs.1
+    # Docker Hub mirror: zerozzcc/frigate-notify-plus:v1.0.0-rs.1
+    container_name: frigate-notify-plus-rust
+    network_mode: host
+    environment:
+      # Timezone data is embedded (chrono-tz); TZ only selects it.
+      - TZ=Asia/Shanghai
+      - FN_DATA_DIR=/data
+    volumes:
+      - ./data:/data
+    restart: unless-stopped

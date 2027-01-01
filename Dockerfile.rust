@@ -1,0 +1,30 @@
+# Rust prerelease image (SPEC §4.5). The Go Dockerfile at the repo
+# root is intentionally left untouched on this branch: `latest`
+# stays Go until GA, and rollback is switching back to that image.
+#
+# The binary is built by .github/workflows/docker-rust.yml on native
+# amd64/arm64 runners as a musl static binary and staged under
+# release-bin/<arch>/ before buildx runs; this file only assembles
+# the scratch image. TLS roots are embedded in the binary
+# (webpki-roots) and timezone data is embedded too (chrono-tz), so
+# scratch needs no ca-certificates/tzdata layers.
+FROM scratch
+
+ARG TARGETARCH
+COPY release-bin/${TARGETARCH}/frigate-notify-plus /frigate-notify-plus
+
+ENV FN_DATA_DIR=/data \
+    HOME=/data
+
+# Non-root. The mounted /data directory must be writable by
+# 65534:65534 (see docker-compose.rust.yml / docs/rust-prerelease.md).
+USER 65534:65534
+
+EXPOSE 8000
+
+LABEL org.opencontainers.image.title="frigate-notify-plus (Rust prerelease)" \
+      org.opencontainers.image.description="Rust rewrite M1 simple-mode MVP prerelease; not an in-place upgrade for existing installs. latest remains the Go release until GA." \
+      org.opencontainers.image.source="https://github.com/izerok/frigate-notify-plus" \
+      org.opencontainers.image.licenses="MIT"
+
+ENTRYPOINT ["/frigate-notify-plus"]

@@ -6,6 +6,9 @@ English | [简体中文](README.zh-CN.md)
 
 [![GitHub Repo stars](https://img.shields.io/github/stars/izerok/frigate-notify-plus)](https://github.com/izerok/frigate-notify-plus) [![Latest tag](https://img.shields.io/github/v/tag/izerok/frigate-notify-plus)](https://github.com/izerok/frigate-notify-plus/releases) [![License: MIT](https://img.shields.io/github/license/izerok/frigate-notify-plus)](LICENSE) [![Go version](https://img.shields.io/github/go-mod/go-version/izerok/frigate-notify-plus)](go.mod)
 
+> **Rust prerelease preview (branch `rewrite/rust` only):** `v1.0.0-rs.1` is a simple-mode MVP for fresh installs and feedback — it does not promise in-place upgrade of existing installs, and `latest` remains the Go release until GA. Images: `ghcr.io/izerok/frigate-notify-plus:v1.0.0-rs.1` / `zerozzcc/frigate-notify-plus:v1.0.0-rs.1` (rolling tag `rust-edge`). Read [docs/rust-prerelease.md](docs/rust-prerelease.md) before trying it; rollback is switching back to the Go image with your original data directory.
+
+
 **Frigate detected something — the notification should say what happened.** Frigate Notify Plus is a notification sidecar for [Frigate](https://github.com/blakeblackshear/frigate) (0.18.x): GenAI event descriptions inside every notification, delivered to the 12 channels you already use; switches, scenes and motion sensors in HomeKit and MQTT; everything configured in the web console — no hand-written YAML, no Home Assistant required.
 
 ![Console overview (Carbon light)](docs/screenshots/en/dashboard.png)

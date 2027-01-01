@@ -7,6 +7,27 @@
 use fnp_core::failure::{Failure, FailureClass};
 use std::time::Duration;
 
+/// Embedded Mozilla roots (webpki-roots) + ring provider, so HTTPS
+/// works in the scratch image with no system CA store (SPEC §4.5).
+/// `None` only if rustls rejects the default protocol versions;
+/// callers then fall back to reqwest defaults rather than failing.
+// ring is chosen deliberately (single provider, size gate);
+// its lack of post-quantum groups is accepted for M1.
+#[allow(deprecated)]
+fn webpki_tls_config() -> Option<rustls::ClientConfig> {
+    let mut roots = rustls::RootCertStore::empty();
+    roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+    let mut config = rustls::ClientConfig::builder_with_provider(std::sync::Arc::new(
+        rustls::crypto::ring::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()
+    .ok()?
+    .with_root_certificates(roots)
+    .with_no_client_auth();
+    config.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
+    Some(config)
+}
+
 pub fn build_client(
     timeout: Duration,
     ignoressl: bool,
@@ -24,6 +45,8 @@ pub fn build_client(
         .user_agent(concat!("frigate-notify-plus/", env!("CARGO_PKG_VERSION")));
     if ignoressl {
         builder = builder.danger_accept_invalid_certs(true);
+    } else if let Some(tls) = webpki_tls_config() {
+        builder = builder.use_preconfigured_tls(tls);
     }
     if let Some(proxy_url) = proxy
         .map(str::trim)

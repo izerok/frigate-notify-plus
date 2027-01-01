@@ -2,7 +2,7 @@ name: Go Release
 
 on:
   push:
-    tags: [ 'v*.*.*' ]
+    tags: [ 'v0.*.*' ]  # Go line only; Rust prerelease tags (v*-rs.*) must never trigger Go publish/latest (SPEC 4.5)
 
 permissions:
   contents: write

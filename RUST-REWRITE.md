@@ -23,3 +23,11 @@ Run locally:
 cargo run -p fnp-bin -- --data-dir /path/to/data --port 8000
 # GET /api/capabilities, /api/v1/config, /api/v1/migration-report
 ```
+
+M1 R4 (prerelease): `Dockerfile.rust` (scratch, non-root, musl static
+binary staged by `.github/workflows/docker-rust.yml` from native
+amd64/arm64 runners), multi-arch images on GHCR + Docker Hub tagged
+`v1.0.0-rs.1` / `rust-edge` (never `latest`), GitHub prerelease tar
+assets with `sha256sums.txt`, size gates in CI. User-facing notes:
+`docs/rust-prerelease.md` (no in-place upgrade promise; rollback =
+Go image + original data dir).
