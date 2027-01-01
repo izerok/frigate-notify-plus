@@ -19,7 +19,10 @@ Six sources, all synthetic/desensitized, safe to commit:
    Read-only fidelity corpus: M1 code must leave it byte-identical.
 5. `templates/` — Go template corpus (80 samples × contexts) for the
    M2 template-compat gold standard; stored now, executed later.
-6. `connect-test/README.md` — mock inventory for R2 reuse.
+6. `connect-test/` — connection mocks vendored in-repo
+   (`mocks.py`, `mini_broker.py`, `run.sh`) for the R2 7/7 gate.
 
-Regeneration note: `full-298.yml` was generated from the audit table;
-if the schema table changes, regenerate rather than hand-editing.
+Regeneration note: `full-298.yml` was generated from the audit table
+by `xtask/gen_fixtures.py` (vendored; inputs are the M0 evidence
+tree, outputs include `xtask/registry-patterns.json`). If the schema
+table changes, regenerate rather than hand-editing.

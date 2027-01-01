@@ -168,12 +168,89 @@ pub(crate) fn targets(v: Option<&Value>) -> Vec<Target> {
         .unwrap_or_default()
 }
 
-/// Secret-bearing leaf names anywhere in the config (MAPPING §4.2.3).
+/// Secret-bearing leaf names anywhere in the config (MAPPING §4.2.3:
+/// GET never returns secret plaintext). This is deliberately broad:
+/// whole credential-bearing structures (`urls` embeds bot tokens,
+/// `headers`/`params` carry Authorization values, webhook `server`
+/// is a secret URL, ntfy `topic` is the only credential, signal
+/// `account`/`recipients` and matrix `roomid` / telegram `chatid`
+/// are private identifiers) are masked as one `{"set": bool}` marker,
+/// and any leaf whose name merely smells like a credential is masked
+/// too. Masking a harmless field costs a UI round-trip; leaking a
+/// credential to the LAN (default is no console password) does not
+/// get undone.
 pub fn is_secret_leaf(leaf: &str) -> bool {
+    let leaf = leaf.to_ascii_lowercase();
+    if matches!(
+        leaf.as_str(),
+        "password"
+            | "token"
+            | "device_key"
+            | "webhook"
+            | "userkey"
+            | "urls"
+            | "headers"
+            | "params"
+            | "topic"
+            | "account"
+            | "chatid"
+            | "roomid"
+            | "recipients"
+            | "proxy"
+            | "callback_base_url"
+            | "secret"
+            | "api_key"
+            | "apikey"
+            | "authorization"
+            | "cookie"
+            | "private_key"
+            | "client_secret"
+            | "actions_secret"
+    ) {
+        return true;
+    }
+    [
+        "password",
+        "passwd",
+        "token",
+        "secret",
+        "credential",
+        "api_key",
+        "apikey",
+        "private_key",
+        "auth_key",
+        "session_key",
+        "signing",
+    ]
+    .iter()
+    .any(|needle| leaf.contains(needle))
+}
+
+/// Path-aware secret check: some innocuous leaf names are credentials
+/// only in context (webhook `server` is the secret URL itself; bark
+/// click `url` templates routinely embed tokens).
+pub fn is_secret_path(path: &str, leaf: &str) -> bool {
+    if is_secret_leaf(leaf) {
+        return true;
+    }
+    let pattern = crate::pattern_of(path);
     matches!(
-        leaf,
-        "password" | "token" | "device_key" | "webhook" | "userkey"
+        pattern.as_str(),
+        "alerts.webhook[].server" | "alerts.bark[].url" | "frigate.headers"
     )
+}
+
+/// Whether a masked value counts as set: non-empty string, non-zero
+/// number, non-empty array/object, or `true`.
+pub fn secret_is_set(v: &Value) -> bool {
+    match v {
+        Value::String(s) => !s.is_empty(),
+        Value::Number(n) => n.as_f64().map(|f| f != 0.0).unwrap_or(false),
+        Value::Array(a) => !a.is_empty(),
+        Value::Object(m) => !m.is_empty(),
+        Value::Bool(b) => *b,
+        Value::Null => false,
+    }
 }
 
 pub fn typed_from_effective(v: &Value) -> TypedConfig {
@@ -401,17 +478,11 @@ fn parse_scheduled_summaries(v: &Value, legacy: &Option<StatsDigest>) -> Vec<Sch
 }
 
 fn profile_from(provider: &str, index: usize, p: &Value) -> Profile {
-    let mut fields = Map::new();
-    if let Some(obj) = p.as_object() {
-        for (k, val) in obj {
-            if is_secret_leaf(k) {
-                let set = val.as_str().map(|x| !x.is_empty()).unwrap_or(false);
-                fields.insert(k.clone(), serde_json::json!({ "set": set }));
-            } else {
-                fields.insert(k.clone(), val.clone());
-            }
-        }
-    }
+    // Same masking as the masked file DOM (path-aware, unknown string
+    // values masked conservatively) so the typed view can never leak
+    // what the file view hides.
+    let masked = crate::mask_secrets_at(p, &format!("alerts.{provider}[{index}]"));
+    let fields = masked.as_object().cloned().unwrap_or_default();
     Profile {
         provider: provider.to_string(),
         index,

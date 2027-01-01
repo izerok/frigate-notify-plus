@@ -21,7 +21,9 @@ rust-version = "1.85"
 
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", features = ["preserve_order"] }
+# arbitrary_precision: unknown numeric fields in switches.json (e.g. a
+# 30-digit integer) round-trip verbatim instead of decaying to f64.
+serde_json = { version = "1", features = ["preserve_order", "arbitrary_precision"] }
 noyalib = { version = "=0.0.65", features = ["compat-serde-yaml"] }
 axum = "0.8"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time"] }

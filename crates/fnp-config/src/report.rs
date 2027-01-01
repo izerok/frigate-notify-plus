@@ -24,6 +24,14 @@ pub struct MigrationReport {
     pub new_keys_present: Vec<String>,
     /// Enabled profiles whose provider cannot send in M1 (config kept).
     pub unsupported_enabled_profiles: Vec<String>,
+    /// All profiles (enabled or not) whose provider cannot send in M1.
+    pub unsupported_profiles: Vec<String>,
+    /// Paths where a YAML merge key was expanded at load.
+    pub merge_keys_expanded: Vec<String>,
+    pub yaml_warnings: Vec<String>,
+    pub env_warnings: Vec<String>,
+    /// Persisted DOM-fallback write history (survives restart).
+    pub dom_fallback_history: Vec<String>,
     pub cut_face_hits: Vec<CutFaceHit>,
     pub legacy_stats_digest_present: bool,
     pub legacy_stats_digest_derived_task: bool,
@@ -54,36 +62,85 @@ impl ConfigDoc {
                 blocking_at_ga: true,
             });
         }
-        if t.general.notify_once {
+        // Key-presence hits: the key existing at all is the migration
+        // fact, even when its value is false (the behaviour it used
+        // to control is gone either way).
+        let general = self.file.get("alerts").and_then(|a| a.get("general"));
+        if general
+            .map(|g| g.get("notify_once").is_some())
+            .unwrap_or(false)
+        {
             hits.push(CutFaceHit {
                 code: "notify_once_legacy".into(),
-                detail: "alerts.general.notify_once is read but no longer effective".into(),
+                detail: "alerts.general.notify_once is present but no longer effective".into(),
                 blocking_at_ga: false,
             });
         }
-        if t.general.ask_genai_enabled == Some(true) {
+        if general
+            .map(|g| g.get("ask_genai_enabled").is_some())
+            .unwrap_or(false)
+        {
             hits.push(CutFaceHit {
                 code: "ask_genai".into(),
-                detail: "ask-GenAI cut; structured ledger query remains".into(),
+                detail:
+                    "ask-GenAI cut; structured ledger query remains (ask_genai_enabled key present)"
+                        .into(),
+                blocking_at_ga: false,
+            });
+        }
+        if self
+            .file
+            .get("app")
+            .and_then(|a| a.get("internal"))
+            .and_then(|i| i.get("http"))
+            .is_some()
+        {
+            hits.push(CutFaceHit {
+                code: "app_internal_http".into(),
+                detail: "app.internal.http knobs are read but ignored (fixed values)".into(),
+                blocking_at_ga: false,
+            });
+        }
+        let mut theme_paths = Vec::new();
+        crate::collect_paths(&self.file, "", &mut |path| {
+            if path == "theme" || path.ends_with(".theme") {
+                theme_paths.push(path.to_string());
+            }
+        });
+        for path in theme_paths {
+            hits.push(CutFaceHit {
+                code: "legacy_theme".into(),
+                detail: format!(
+                    "{path}: old theme names converge to the sentinel-glass light/dark pair"
+                ),
                 blocking_at_ga: false,
             });
         }
         let mut unsupported = Vec::new();
+        let mut unsupported_all = Vec::new();
         for p in &t.profiles {
-            if p.enabled && !p.m1_supported {
-                unsupported.push(format!("{}#{}", p.provider, p.index));
+            if !p.m1_supported {
+                unsupported_all.push(format!("{}#{}", p.provider, p.index));
+                if p.enabled {
+                    unsupported.push(format!("{}#{}", p.provider, p.index));
+                }
             }
-            if p.provider == "matrix" && p.enabled {
+            // Cut-face profiles are reported per profile whether or
+            // not they are currently enabled (SPEC §3.3): enabling
+            // one later must not be the first time the user hears
+            // about the cut.
+            if p.provider == "matrix" {
                 hits.push(CutFaceHit {
                     code: "matrix_e2ee".into(),
                     detail: format!(
-                        "alerts.matrix[{}] enabled: E2EE cut, encrypted rooms unavailable, matrix.db abandoned",
-                        p.index
+                        "alerts.matrix[{}]{}: E2EE cut, encrypted rooms unavailable, matrix.db abandoned",
+                        p.index,
+                        if p.enabled { " enabled" } else { " (disabled)" }
                     ),
                     blocking_at_ga: false,
                 });
             }
-            if p.provider == "smtp" && p.enabled {
+            if p.provider == "smtp" {
                 let authtype = p
                     .fields
                     .get("authtype")
@@ -93,8 +150,9 @@ impl ConfigDoc {
                     hits.push(CutFaceHit {
                         code: "smtp_authtype_longtail".into(),
                         detail: format!(
-                            "alerts.smtp[{}] authtype={authtype} may be unsupported; change to plain/login or another channel",
-                            p.index
+                            "alerts.smtp[{}]{} authtype={authtype} may be unsupported; change to plain/login or another channel",
+                            p.index,
+                            if p.enabled { "" } else { " (disabled)" }
                         ),
                         blocking_at_ga: false,
                     });
@@ -118,6 +176,28 @@ impl ConfigDoc {
                     .to_string(),
             );
         }
+        if !self.merge_keys_expanded.is_empty() {
+            notes.push(format!(
+                "YAML merge keys expanded at load at: {}; the file keeps its << form until a DOM-fallback write emits the expanded form",
+                self.merge_keys_expanded.join(", ")
+            ));
+        }
+        for w in &self.yaml_warnings {
+            notes.push(format!("YAML fidelity warning: {w}"));
+        }
+        for w in &self.env_warnings {
+            notes.push(format!("env override ignored: {w}"));
+        }
+        if !self.dom_fallback_history.is_empty() {
+            notes.push(format!(
+                "{} past write(s) fell back from CST to DOM rewrite (comments may have been lost then); see dom_fallback_history",
+                self.dom_fallback_history.len()
+            ));
+        }
+        notes.push(
+            "known debt (R2): config patch / switch changes are not yet recorded in the ledger (MAPPING §4.2.9); changed_paths in the patch response is the interim record"
+                .to_string(),
+        );
         if !unsupported.is_empty() {
             notes.push(
                 "unsupported-in-M1 channels keep their config and are not sent to; \
@@ -131,6 +211,11 @@ impl ConfigDoc {
             unknown_keys: self.unknown_keys(),
             new_keys_present: self.new_keys_present(),
             unsupported_enabled_profiles: unsupported,
+            unsupported_profiles: unsupported_all,
+            merge_keys_expanded: self.merge_keys_expanded.clone(),
+            yaml_warnings: self.yaml_warnings.clone(),
+            env_warnings: self.env_warnings.clone(),
+            dom_fallback_history: self.dom_fallback_history.clone(),
             cut_face_hits: hits,
             legacy_stats_digest_present: legacy_present,
             legacy_stats_digest_derived_task: legacy_derived,

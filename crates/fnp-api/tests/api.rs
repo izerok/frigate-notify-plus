@@ -232,3 +232,87 @@ async fn auth_gate_login_flow() {
     .await;
     assert_eq!(status, StatusCode::OK);
 }
+
+#[tokio::test]
+async fn config_get_never_leaks_credential_classes() {
+    let app = app_with(
+        "alerts:\n  apprise_api:\n    - enabled: false\n      server: http://a:8000\n      urls: ['tgram://BOTSECRET/1']\n  webhook:\n    - enabled: false\n      server: https://hooks.example.com/SECRETPath\n      headers: [{Authorization: 'Bearer HOOKSECRET'}]\n  ntfy:\n    - enabled: false\n      server: https://ntfy.sh\n      topic: TOPICSECRET\n",
+        &fixture("switches/sample-data.json"),
+        "advanced",
+    );
+    let (status, body) = call(app, "GET", "/api/v1/config", None, vec![]).await;
+    assert_eq!(status, StatusCode::OK);
+    let text = body.to_string();
+    for secret in ["BOTSECRET", "SECRETPath", "HOOKSECRET", "TOPICSECRET"] {
+        assert!(!text.contains(secret), "{secret} leaked via GET config");
+    }
+}
+
+#[tokio::test]
+async fn csrf_origin_mismatch_rejected() {
+    let app = app_with(
+        "frigate:\n  server: http://f:5000\n",
+        &fixture("switches/sample-data.json"),
+        "simple",
+    );
+    // Cross-origin state change: 403 even with no password set.
+    let (status, _) = call(
+        app.clone(),
+        "POST",
+        "/api/v1/controls/instant",
+        Some(json!({"enabled": false})),
+        vec![
+            ("origin", "http://evil.example"),
+            ("host", "nas.local:8000"),
+        ],
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    // Same origin passes; no Origin (curl) passes.
+    let (status, _) = call(
+        app.clone(),
+        "POST",
+        "/api/v1/controls/instant",
+        Some(json!({"enabled": false})),
+        vec![
+            ("origin", "http://nas.local:8000"),
+            ("host", "nas.local:8000"),
+        ],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = call(
+        app,
+        "POST",
+        "/api/v1/controls/instant",
+        Some(json!({"enabled": true})),
+        vec![],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn reconcile_partial_failure_leaves_no_rows() {
+    let app = app_with(
+        "frigate:\n  server: http://f:5000\n",
+        &fixture("switches/sample-data.json"),
+        "advanced",
+    );
+    let (status, _) = call(
+        app.clone(),
+        "POST",
+        "/api/v1/controls/cameras/reconcile",
+        Some(json!({"camera_ids": ["good_cam", "bad cam!"]})),
+        vec![],
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (_, body) = call(app, "GET", "/api/v1/controls", None, vec![]).await;
+    assert!(
+        body["switches"]["switches"]
+            .get("camera_good_cam")
+            .is_none(),
+        "partial reconcile leaked into memory: {body}"
+    );
+}

@@ -65,6 +65,7 @@ pub const SMTP_AUTHTYPES: [&str; 12] = [
 
 pub fn validate(t: &TypedConfig, effective: &Json) -> Validation {
     let mut v = Validation::default();
+    validate_dom_types(&mut v, effective);
     let err = |v: &mut Validation, m: String| v.errors.push(m);
     let warn = |v: &mut Validation, m: String| v.warnings.push(m);
 
@@ -264,7 +265,8 @@ pub fn validate(t: &TypedConfig, effective: &Json) -> Validation {
     for p in &t.profiles {
         if p.enabled {
             any_enabled = true;
-            validate_profile(&mut v, p);
+            let raw = typed::get(effective, &["alerts", &p.provider]).and_then(|a| a.get(p.index));
+            validate_profile(&mut v, p, raw);
         }
         if let Some(fb) = &p.fallback {
             if !fnp_core::is_provider(&fb.provider) {
@@ -312,20 +314,23 @@ fn validate_targets(v: &mut Validation, targets: &[typed::Target], t: &TypedConf
     }
 }
 
-fn field_str<'a>(p: &'a typed::Profile, key: &str) -> &'a str {
-    p.fields.get(key).and_then(|x| x.as_str()).unwrap_or("")
+fn raw_str<'a>(raw: Option<&'a Json>, key: &str) -> &'a str {
+    raw.and_then(|r| r.get(key))
+        .and_then(|x| x.as_str())
+        .unwrap_or("")
 }
-fn field_set(p: &typed::Profile, key: &str) -> bool {
-    // Secrets are markers; plain fields are values.
-    match p.fields.get(key) {
-        Some(Json::Object(m)) => m.get("set").and_then(|x| x.as_bool()).unwrap_or(false),
+fn raw_set(raw: Option<&Json>, key: &str) -> bool {
+    match raw.and_then(|r| r.get(key)) {
         Some(Json::String(s)) => !s.is_empty(),
-        Some(_) => true,
-        None => false,
+        Some(Json::Array(a)) => !a.is_empty(),
+        Some(Json::Object(m)) => !m.is_empty(),
+        Some(Json::Number(n)) => n.as_f64().map(|f| f != 0.0).unwrap_or(false),
+        Some(Json::Bool(b)) => *b,
+        _ => false,
     }
 }
 
-fn validate_profile(v: &mut Validation, p: &typed::Profile) {
+fn validate_profile(v: &mut Validation, p: &typed::Profile, raw: Option<&Json>) {
     let who = format!("alerts.{}[{}]", p.provider, p.index);
     let mut need = |cond: bool, what: &str| {
         if !cond {
@@ -335,30 +340,36 @@ fn validate_profile(v: &mut Validation, p: &typed::Profile) {
     };
     match p.provider.as_str() {
         "telegram" => {
-            need(field_set(p, "token"), "token");
+            need(raw_set(raw, "token"), "token");
             need(
-                p.fields.get("chatid").and_then(|x| x.as_i64()).unwrap_or(0) != 0,
+                raw.and_then(|r| r.get("chatid"))
+                    .and_then(|x| x.as_i64())
+                    .unwrap_or(0)
+                    != 0,
                 "chatid",
             );
         }
-        "bark" => need(field_set(p, "device_key"), "device_key"),
+        "bark" => need(raw_set(raw, "device_key"), "device_key"),
         "ntfy" => {
-            need(is_http_url(field_str(p, "server")), "server URL");
-            need(!field_str(p, "topic").is_empty(), "topic");
+            need(is_http_url(raw_str(raw, "server")), "server URL");
+            need(!raw_str(raw, "topic").is_empty(), "topic");
         }
         "gotify" => {
-            need(is_http_url(field_str(p, "server")), "server URL");
-            need(field_set(p, "token"), "token");
+            need(is_http_url(raw_str(raw, "server")), "server URL");
+            need(raw_set(raw, "token"), "token");
         }
-        "discord" | "mattermost" => need(field_set(p, "webhook"), "webhook"),
+        "discord" | "mattermost" => need(raw_set(raw, "webhook"), "webhook"),
         "smtp" => {
-            need(!field_str(p, "server").is_empty(), "server");
-            let port = p.fields.get("port").and_then(|x| x.as_i64()).unwrap_or(25);
+            need(!raw_str(raw, "server").is_empty(), "server");
+            let port = raw
+                .and_then(|r| r.get("port"))
+                .and_then(|x| x.as_i64())
+                .unwrap_or(25);
             need((1..=65535).contains(&port), "port 1-65535");
-            need(field_str(p, "from").contains('@'), "from email");
-            need(field_str(p, "recipient").contains('@'), "recipient email");
+            need(raw_str(raw, "from").contains('@'), "from email");
+            need(raw_str(raw, "recipient").contains('@'), "recipient email");
             let authtype = {
-                let a = field_str(p, "authtype");
+                let a = raw_str(raw, "authtype");
                 if a.is_empty() { "plain" } else { a }
             };
             if !SMTP_AUTHTYPES.contains(&authtype) {
@@ -370,48 +381,421 @@ fn validate_profile(v: &mut Validation, p: &typed::Profile) {
                 ));
             }
         }
-        "webhook" => need(is_http_url(field_str(p, "server")), "server URL"),
+        "webhook" => need(is_http_url(raw_str(raw, "server")), "server URL"),
         "pushover" => {
-            need(field_set(p, "token"), "token");
-            need(field_set(p, "userkey"), "userkey");
+            need(raw_set(raw, "token"), "token");
+            need(raw_set(raw, "userkey"), "userkey");
         }
         "apprise_api" => {
-            need(is_http_url(field_str(p, "server")), "server URL");
-            let has_urls = p
-                .fields
-                .get("urls")
-                .and_then(|x| x.as_array())
-                .map(|a| !a.is_empty())
-                .unwrap_or(false);
-            let has_tags = p
-                .fields
-                .get("tags")
-                .and_then(|x| x.as_array())
-                .map(|a| !a.is_empty())
-                .unwrap_or(false);
-            need(has_urls || has_tags, "urls or tags");
+            need(is_http_url(raw_str(raw, "server")), "server URL");
+            need(raw_set(raw, "urls") || raw_set(raw, "tags"), "urls or tags");
         }
         "matrix" => {
-            need(!field_str(p, "server").is_empty(), "server");
-            need(!field_str(p, "username").is_empty(), "username");
-            need(field_set(p, "password"), "password");
-            need(!field_str(p, "roomid").is_empty(), "roomid");
+            need(!raw_str(raw, "server").is_empty(), "server");
+            need(!raw_str(raw, "username").is_empty(), "username");
+            need(raw_set(raw, "password"), "password");
+            need(!raw_str(raw, "roomid").is_empty(), "roomid");
             v.warnings.push(format!(
                 "{who} matrix E2EE is cut; encrypted rooms will not work (cut-face)"
             ));
         }
         "signal" => {
-            need(!field_str(p, "server").is_empty(), "server");
-            need(!field_str(p, "account").is_empty(), "account");
-            need(
-                p.fields
-                    .get("recipients")
-                    .and_then(|x| x.as_array())
-                    .map(|a| !a.is_empty())
-                    .unwrap_or(false),
-                "recipients",
-            );
+            need(!raw_str(raw, "server").is_empty(), "server");
+            need(!raw_str(raw, "account").is_empty(), "account");
+            need(raw_set(raw, "recipients"), "recipients");
         }
         _ => {}
+    }
+}
+
+/// DOM type checks for the modelled surface. The typed view defaults
+/// wrong-typed values away (`language: 123` reads as ""), so without
+/// this a patch could write a type the Go loader would reject and
+/// poison the rollback window. Null means unset everywhere (the
+/// example config is full of nulls) and is always allowed here;
+/// required-ness is validate_profile's job. Unknown keys are not
+/// type-checked: they round-trip as-is.
+fn validate_dom_types(v: &mut Validation, root: &Json) {
+    fn type_name(x: &Json) -> &'static str {
+        match x {
+            Json::Null => "null",
+            Json::Bool(_) => "bool",
+            Json::Number(_) => "number",
+            Json::String(_) => "string",
+            Json::Array(_) => "array",
+            Json::Object(_) => "object",
+        }
+    }
+    fn check(v: &mut Validation, root: &Json, path: &[&str], want: &str, ok: fn(&Json) -> bool) {
+        if let Some(x) = typed::get(root, path) {
+            if !x.is_null() && !ok(x) {
+                v.errors.push(format!(
+                    "{} must be {want}, got {}",
+                    path.join("."),
+                    type_name(x)
+                ));
+            }
+        }
+    }
+    let is_str = |x: &Json| x.is_string();
+    let is_bool = |x: &Json| x.is_boolean();
+    let is_int = |x: &Json| x.as_i64().is_some();
+    let is_port = |x: &Json| {
+        x.as_i64()
+            .map(|p| (1..=65535).contains(&p))
+            .unwrap_or(false)
+    };
+    let is_str_list = |x: &Json| {
+        x.as_array()
+            .map(|a| a.iter().all(|i| i.is_string()))
+            .unwrap_or(false)
+    };
+    let is_obj = |x: &Json| x.is_object();
+    let is_arr = |x: &Json| x.is_array();
+
+    for (path, want, ok) in [
+        (vec!["app", "mode"], "a string", is_str as fn(&Json) -> bool),
+        (vec!["app", "api", "enabled"], "a bool", is_bool),
+        (
+            vec!["app", "api", "port"],
+            "an integer port 1-65535",
+            is_port,
+        ),
+        (
+            vec!["app", "internal", "http", "timeout"],
+            "an integer",
+            is_int,
+        ),
+        (
+            vec!["app", "internal", "http", "attempts"],
+            "an integer",
+            is_int,
+        ),
+        (vec!["frigate", "server"], "a string", is_str),
+        (vec!["frigate", "ignoressl"], "a bool", is_bool),
+        (vec!["frigate", "public_url"], "a string", is_str),
+        (vec!["frigate", "username"], "a string", is_str),
+        (vec!["frigate", "password"], "a string", is_str),
+        (
+            vec!["frigate", "headers"],
+            "an array of header objects",
+            is_arr,
+        ),
+        (vec!["frigate", "webapi", "enabled"], "a bool", is_bool),
+        (vec!["frigate", "webapi", "interval"], "an integer", is_int),
+        (vec!["frigate", "mqtt", "enabled"], "a bool", is_bool),
+        (vec!["frigate", "mqtt", "server"], "a string", is_str),
+        (
+            vec!["frigate", "mqtt", "port"],
+            "an integer port 1-65535",
+            is_port,
+        ),
+        (vec!["frigate", "mqtt", "clientid"], "a string", is_str),
+        (vec!["frigate", "mqtt", "username"], "a string", is_str),
+        (vec!["frigate", "mqtt", "password"], "a string", is_str),
+        (vec!["frigate", "mqtt", "topic_prefix"], "a string", is_str),
+        (
+            vec!["frigate", "cameras", "exclude"],
+            "a list of strings",
+            is_str_list,
+        ),
+        (vec!["alerts", "general", "language"], "a string", is_str),
+        (vec!["alerts", "general", "title"], "a string", is_str),
+        (vec!["alerts", "general", "nosnap"], "a string", is_str),
+        (vec!["alerts", "general", "visit_merge"], "a string", is_str),
+        (
+            vec!["alerts", "general", "attach_snapshot"],
+            "a bool",
+            is_bool,
+        ),
+        (vec!["alerts", "general", "notify_once"], "a bool", is_bool),
+        (
+            vec!["alerts", "general", "ask_genai_enabled"],
+            "a bool",
+            is_bool,
+        ),
+        (
+            vec!["alerts", "general", "metrics_enabled"],
+            "a bool",
+            is_bool,
+        ),
+        (vec!["alerts", "general", "cooldown"], "an integer", is_int),
+        (
+            vec!["alerts", "general", "max_notifications_per_hour"],
+            "an integer",
+            is_int,
+        ),
+        (
+            vec!["alerts", "general", "history_retention"],
+            "an integer",
+            is_int,
+        ),
+        (
+            vec!["alerts", "general", "ledger_retention"],
+            "an integer",
+            is_int,
+        ),
+        (
+            vec!["alerts", "general", "stats_digest"],
+            "an object",
+            is_obj,
+        ),
+        (
+            vec!["alerts", "general", "scheduled_summaries"],
+            "an array of tasks",
+            is_arr,
+        ),
+        (
+            vec!["alerts", "labels", "allow"],
+            "a list of strings",
+            is_str_list,
+        ),
+        (
+            vec!["alerts", "labels", "block"],
+            "a list of strings",
+            is_str_list,
+        ),
+        (
+            vec!["alerts", "labels", "min_score"],
+            "a number 0-1",
+            (|x: &Json| {
+                x.as_f64()
+                    .map(|f| (0.0..=1.0).contains(&f))
+                    .unwrap_or(false)
+            }) as fn(&Json) -> bool,
+        ),
+        (vec!["alerts", "quiet", "start"], "a string", is_str),
+        (vec!["alerts", "quiet", "end"], "a string", is_str),
+        (
+            vec!["alerts", "controls", "mqtt_enabled"],
+            "a bool",
+            is_bool,
+        ),
+        (
+            vec!["alerts", "controls", "homekit_enabled"],
+            "a bool",
+            is_bool,
+        ),
+        (
+            vec!["alerts", "controls", "topic_prefix"],
+            "a string",
+            is_str,
+        ),
+        (vec!["alerts", "routing", "no_match"], "a string", is_str),
+        (vec!["alerts", "routing", "rules"], "an array", is_arr),
+        (vec!["monitor", "enabled"], "a bool", is_bool),
+        (vec!["monitor", "ignoressl"], "a bool", is_bool),
+        (vec!["monitor", "interval"], "an integer", is_int),
+        (vec!["monitor", "url"], "a string", is_str),
+    ] {
+        check(v, root, &path, want, ok);
+    }
+
+    // Scheduled summary task field types.
+    if let Some(tasks) =
+        typed::get(root, &["alerts", "general", "scheduled_summaries"]).and_then(|x| x.as_array())
+    {
+        for (i, task) in tasks.iter().enumerate() {
+            let who = format!("alerts.general.scheduled_summaries[{i}]");
+            if !task.is_object() {
+                v.errors.push(format!("{who} must be an object"));
+                continue;
+            }
+            for (field, want, ok) in [
+                ("id", "a string", is_str as fn(&Json) -> bool),
+                ("enabled", "a bool", is_bool),
+                ("times", "a list of strings", is_str_list),
+                ("repeat", "an object", is_obj),
+                ("content", "an object", is_obj),
+                ("targets", "an array", is_arr),
+                ("simple_managed", "a bool", is_bool),
+            ] {
+                if let Some(x) = task.get(field) {
+                    if !x.is_null() && !ok(x) {
+                        v.errors.push(format!(
+                            "{who}.{field} must be {want}, got {}",
+                            type_name(x)
+                        ));
+                    }
+                }
+            }
+            if let Some(repeat) = task.get("repeat") {
+                if let Some(x) = repeat.get("type") {
+                    if !x.is_null() && !x.is_string() {
+                        v.errors.push(format!("{who}.repeat.type must be a string"));
+                    }
+                }
+                if let Some(x) = repeat.get("weekdays") {
+                    let ok = x
+                        .as_array()
+                        .map(|a| a.iter().all(|d| d.as_i64().is_some()))
+                        .unwrap_or(false);
+                    if !x.is_null() && !ok {
+                        v.errors
+                            .push(format!("{who}.repeat.weekdays must be a list of integers"));
+                    }
+                }
+            }
+            if let Some(content) = task.get("content") {
+                for field in ["counts", "snapshots", "heartbeat"] {
+                    if let Some(x) = content.get(field) {
+                        if !x.is_null() && !x.is_boolean() {
+                            v.errors
+                                .push(format!("{who}.content.{field} must be a bool"));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Every targets[] row anywhere: provider string, index integer
+    // (a string index used to read as -1 = all profiles).
+    fn walk_targets(v: &mut Validation, node: &Json, path: &str) {
+        match node {
+            Json::Object(m) => {
+                for (k, val) in m {
+                    let child = if path.is_empty() {
+                        k.clone()
+                    } else {
+                        format!("{path}.{k}")
+                    };
+                    if k == "targets" {
+                        if let Some(rows) = val.as_array() {
+                            for (i, row) in rows.iter().enumerate() {
+                                if let Some(p) = row.get("provider") {
+                                    if !p.is_string() {
+                                        v.errors.push(format!(
+                                            "{child}[{i}].provider must be a string"
+                                        ));
+                                    }
+                                }
+                                if let Some(ix) = row.get("index") {
+                                    if ix.as_i64().is_none() {
+                                        v.errors
+                                            .push(format!("{child}[{i}].index must be an integer"));
+                                    }
+                                }
+                            }
+                        } else if !val.is_null() {
+                            v.errors.push(format!("{child} must be an array"));
+                        }
+                    }
+                    walk_targets(v, val, &child);
+                }
+            }
+            Json::Array(a) => {
+                for (i, val) in a.iter().enumerate() {
+                    walk_targets(v, val, &format!("{path}[{i}]"));
+                }
+            }
+            _ => {}
+        }
+    }
+    walk_targets(v, root, "");
+
+    // Profile arrays and their known field types (by leaf name).
+    const BOOL_FIELDS: &[&str] = &[
+        "enabled",
+        "send_after_genai",
+        "ignoressl",
+        "disable_embed",
+        "update_in_place",
+        "tls",
+    ];
+    const INT_FIELDS: &[&str] = &["port", "chatid", "badge"];
+    const STR_FIELDS: &[&str] = &[
+        "title",
+        "token",
+        "password",
+        "device_key",
+        "webhook",
+        "userkey",
+        "server",
+        "topic",
+        "account",
+        "roomid",
+        "username",
+        "from",
+        "recipient",
+        "authtype",
+        "template",
+        "group",
+        "sound",
+        "level",
+        "channel",
+        "method",
+        "ack_action",
+        "proxy",
+        "url",
+        "icon",
+    ];
+    const LIST_FIELDS: &[&str] = &["urls", "tags", "recipients"];
+    for provider in fnp_core::PROVIDERS {
+        let Some(node) = typed::get(root, &["alerts", provider]) else {
+            continue;
+        };
+        if node.is_null() {
+            continue;
+        }
+        // The stock example config writes some providers as a single
+        // mapping instead of a one-element array; accept that shape
+        // (type-check it as one profile) rather than rejecting a
+        // stock file. Patching into it by index is refused in patch.
+        let single;
+        let arr: &[Json] = match node.as_array() {
+            Some(a) => a,
+            None if node.is_object() => {
+                single = [node.clone()];
+                &single
+            }
+            None => {
+                v.errors
+                    .push(format!("alerts.{provider} must be an array of profiles"));
+                continue;
+            }
+        };
+        for (i, profile) in arr.iter().enumerate() {
+            let who = format!("alerts.{provider}[{i}]");
+            let Some(obj) = profile.as_object() else {
+                v.errors.push(format!("{who} must be an object"));
+                continue;
+            };
+            for (field, val) in obj {
+                if val.is_null() {
+                    continue;
+                }
+                let bad = if field == "priority" {
+                    // mattermost priority is a string, gotify/pushover int.
+                    if provider == "mattermost" {
+                        !val.is_string()
+                    } else {
+                        val.as_i64().is_none()
+                    }
+                } else if BOOL_FIELDS.contains(&field.as_str()) {
+                    !val.is_boolean()
+                } else if field == "port" {
+                    !is_port(val)
+                } else if INT_FIELDS.contains(&field.as_str()) {
+                    val.as_i64().is_none()
+                } else if STR_FIELDS.contains(&field.as_str()) {
+                    !val.is_string()
+                } else if LIST_FIELDS.contains(&field.as_str()) {
+                    !is_str_list(val)
+                } else if matches!(field.as_str(), "headers" | "params") {
+                    !val.is_array()
+                } else if matches!(field.as_str(), "filters" | "fallback") {
+                    !val.is_object()
+                } else {
+                    false
+                };
+                if bad {
+                    v.errors.push(format!(
+                        "{who}.{field} has the wrong type ({})",
+                        type_name(val)
+                    ));
+                }
+            }
+        }
     }
 }

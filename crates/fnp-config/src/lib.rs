@@ -33,6 +33,9 @@ pub enum ConfigError {
     Parse(String),
     Io(std::io::Error),
     NotMapping,
+    /// A `<<` whose value is not a mapping / sequence of mappings:
+    /// expansion would be guessing, so loading blocks with this
+    /// explicit migration error instead of silently misreading.
     MergeKey(String),
 }
 
@@ -45,7 +48,7 @@ impl std::fmt::Display for ConfigError {
             Self::MergeKey(p) => {
                 write!(
                     f,
-                    "YAML merge key << at {p} is not expanded; refusing to guess"
+                    "YAML merge key << at {p} does not hold a mapping (or sequence of mappings) and cannot be expanded; fix the config or inline the merged keys (migration blocked, nothing was changed)"
                 )
             }
         }
@@ -76,6 +79,20 @@ pub struct ConfigDoc {
     pub path: Option<PathBuf>,
     /// Set when the last write fell back from CST to DOM rewrite.
     pub last_write_fallback: Option<String>,
+    /// Paths where a YAML merge key `<<` was expanded at load
+    /// (migration report; the file itself is not rewritten).
+    pub merge_keys_expanded: Vec<String>,
+    /// YAML special forms (tags, .inf/.nan, anchors, non-string keys)
+    /// whose DOM view may lose fidelity on a DOM-fallback write.
+    pub yaml_warnings: Vec<String>,
+    /// Env overrides that were ignored (bad shape, secret-path
+    /// traversal, type conflict) — never silently dropped or applied
+    /// destructively.
+    pub env_warnings: Vec<String>,
+    /// Persisted DOM-fallback write history (sidecar next to the
+    /// config), so the migration report still names the fallback
+    /// after a restart (SPEC §6.3.1).
+    pub dom_fallback_history: Vec<String>,
 }
 
 impl ConfigDoc {
@@ -91,19 +108,35 @@ impl ConfigDoc {
         if !file.is_object() {
             return Err(ConfigError::NotMapping);
         }
-        if let Some(p) = find_merge_key(&file, "") {
-            return Err(ConfigError::MergeKey(p));
-        }
+        // Merge keys are expanded (explicit keys win, earlier mappings
+        // in a sequence win — YAML merge semantics) instead of
+        // refusing to start; only a non-mapping merge value blocks,
+        // with an explicit migration error. The file on disk keeps
+        // its `<<` until a patch write; CST writes preserve it, a
+        // DOM-fallback write emits the expanded form and says so.
+        let mut merge_keys_expanded = Vec::new();
+        let file = expand_merge_keys(file, "", &mut merge_keys_expanded)?;
+        let yaml_warnings = scan_yaml_special_forms(source);
         let mut effective = file.clone();
         let mut env_overrides = Vec::new();
+        let mut env_warnings = Vec::new();
         for (var, raw) in env {
-            if let Some((path, value)) = parse_env_var(var, raw) {
-                set_json_path(&mut effective, &split_dotted(&path), value.clone());
-                env_overrides.push(EnvOverride {
-                    var: var.clone(),
-                    path,
-                    value,
-                });
+            match parse_env_var_checked(var, raw) {
+                Ok(Some((path, value))) => {
+                    if try_set_json_path(&mut effective, &split_dotted(&path), value.clone()) {
+                        env_overrides.push(EnvOverride {
+                            var: var.clone(),
+                            path,
+                            value,
+                        });
+                    } else {
+                        env_warnings.push(format!(
+                            "{var} ignored: {path} conflicts with the config structure (would destroy an existing value)"
+                        ));
+                    }
+                }
+                Ok(None) => {}
+                Err(reason) => env_warnings.push(format!("{var} ignored: {reason}")),
             }
         }
         Ok(Self {
@@ -113,6 +146,10 @@ impl ConfigDoc {
             env_overrides,
             path: None,
             last_write_fallback: None,
+            merge_keys_expanded,
+            yaml_warnings,
+            env_warnings,
+            dom_fallback_history: Vec::new(),
         })
     }
 
@@ -124,6 +161,7 @@ impl ConfigDoc {
         };
         let mut doc = Self::load_str(&source, &collect_env())?;
         doc.path = Some(path.to_path_buf());
+        doc.dom_fallback_history = read_fallback_history(path);
         Ok(doc)
     }
 
@@ -143,7 +181,17 @@ impl ConfigDoc {
     }
 
     pub fn unknown_keys(&self) -> Vec<String> {
-        unknown_keys_of(&self.file)
+        // File keys plus env-only keys: an unknown FN_*__ override is
+        // just as unknown as an unknown file key and must be listed
+        // the same way (it is already in env_managed).
+        let mut out = unknown_keys_of(&self.file);
+        for k in unknown_keys_of(&self.effective) {
+            if !out.contains(&k) {
+                out.push(k);
+            }
+        }
+        out.sort();
+        out
     }
 
     pub fn new_keys_present(&self) -> Vec<String> {
@@ -219,27 +267,109 @@ pub fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// `FN_FRIGATE__MQTT__PORT=1884` -> (`frigate.mqtt.port`, 1884).
+/// `FN_FRIGATE__MQTT__PORT=1884` -> (`frigate.mqtt.port`, 1884);
+/// `FN_ALERTS__TELEGRAM__0__TOKEN=x` -> (`alerts.telegram[0].token`, "x")
+/// — numeric segments normalize to bracket form so env-managed paths
+/// compare equal to patch paths (a dotted `telegram.0.token` form let
+/// patches slip past the env-managed 409).
 /// `;` splits lists; `*headers*` parses `K: V;K2: V2` (Go processENV).
-/// Values pointing at `/run/secrets/...` are read from that file.
+/// Values pointing at `/run/secrets/<name>` are read from that file.
 /// `FN_CONFIGFILE`/`FN_DATA_DIR` locate files; they are not config keys.
+///
+/// Values are coerced by the *field's* known type, never by guessing
+/// from the text: a purely numeric token/password stays a string, a
+/// port becomes an integer, `enabled` a bool. Unknown leaves stay
+/// strings (the typed view ignores them; guessing int/bool is how a
+/// numeric secret silently stopped being a secret).
 pub fn parse_env_var(var: &str, raw: &str) -> Option<(String, Json)> {
-    let rest = var.strip_prefix("FN_")?;
+    parse_env_var_checked(var, raw).ok().flatten()
+}
+
+pub fn parse_env_var_checked(var: &str, raw: &str) -> Result<Option<(String, Json)>, String> {
+    let Some(rest) = var.strip_prefix("FN_") else {
+        return Ok(None);
+    };
     if matches!(rest, "CONFIGFILE" | "DATA_DIR") || !rest.contains("__") {
-        return None;
+        return Ok(None);
     }
-    let path = rest
-        .split("__")
-        .map(|p| p.to_lowercase())
-        .collect::<Vec<_>>()
-        .join(".");
-    let mut value = raw.to_string();
-    if value.starts_with("/run/secrets/") {
-        if let Ok(contents) = std::fs::read_to_string(&value) {
-            value = contents.trim_end_matches(['\n', '\r']).to_string();
+    let raw_segs: Vec<String> = rest.split("__").map(|p| p.to_lowercase()).collect();
+    if raw_segs.iter().any(|p| p.is_empty()) {
+        return Err("empty path segment".into());
+    }
+    if raw_segs[0].chars().all(|c| c.is_ascii_digit()) {
+        return Err("path must not start with an index".into());
+    }
+    // A profile field without its index (FN_ALERTS__TELEGRAM__TOKEN)
+    // would replace the whole profile array with an object and
+    // silently drop the channel. Refuse it loudly instead.
+    if raw_segs.len() >= 2
+        && raw_segs[0] == "alerts"
+        && fnp_core::is_provider(&raw_segs[1])
+        && !(raw_segs.len() >= 3 && raw_segs[2].chars().all(|c| c.is_ascii_digit()))
+    {
+        return Err(format!(
+            "profile env needs an index, e.g. FN_ALERTS__{}__0__{}",
+            raw_segs[1].to_uppercase(),
+            raw_segs
+                .get(2)
+                .map(|s| s.to_uppercase())
+                .unwrap_or_default()
+        ));
+    }
+    let mut path = String::new();
+    for seg in &raw_segs {
+        if seg.chars().all(|c| c.is_ascii_digit()) {
+            let idx: usize = seg.parse().map_err(|_| "index too large".to_string())?;
+            path.push_str(&format!("[{idx}]"));
+        } else {
+            if !path.is_empty() {
+                path.push('.');
+            }
+            path.push_str(seg);
         }
     }
-    let json = if path.contains("headers") {
+    // A scalar aimed at a known container (frigate.mqtt, alerts.general)
+    // would wipe the subtree; refuse.
+    let pattern = pattern_of(&path);
+    if is_container_pattern(&pattern) && !path.contains("headers") {
+        return Err(format!("{path} is a config section, not a value"));
+    }
+    let mut value = raw.to_string();
+    if let Some(name) = value.strip_prefix("/run/secrets/") {
+        // Only a plain file name under /run/secrets: no traversal out
+        // of the secrets directory via ../ or nested paths.
+        if name.is_empty()
+            || name.contains('/')
+            || name.contains('\\')
+            || name == "."
+            || name == ".."
+        {
+            return Err("secret path must be /run/secrets/<name>".into());
+        }
+        match std::fs::read_to_string(&value) {
+            Ok(contents) => {
+                value = contents.trim_end_matches(['\n', '\r']).to_string();
+            }
+            Err(e) => return Err(format!("cannot read secret file: {e}")),
+        }
+    }
+    let leaf = raw_segs.last().map(|s| s.as_str()).unwrap_or("");
+    let json = coerce_env_value(&path, leaf, &value);
+    Ok(Some((path, json)))
+}
+
+fn is_container_pattern(pattern: &str) -> bool {
+    let dot = format!("{pattern}.");
+    let idx = format!("{pattern}[]");
+    registry::KNOWN_PATTERNS
+        .iter()
+        .chain(registry::NEW_KEY_PATTERNS.iter())
+        .any(|p| p.starts_with(&dot) || p.starts_with(&idx))
+}
+
+/// Field-type coercion for env values (see parse_env_var docs).
+fn coerce_env_value(path: &str, leaf: &str, value: &str) -> Json {
+    if leaf == "headers" || path.contains(".headers") {
         let mut list = Vec::new();
         for part in value.split(';') {
             if let Some((k, v)) = part.split_once(':') {
@@ -248,43 +378,120 @@ pub fn parse_env_var(var: &str, raw: &str) -> Option<(String, Json)> {
                 list.push(Json::Object(m));
             }
         }
-        Json::Array(list)
-    } else if value.contains(';') {
-        Json::Array(
+        return Json::Array(list);
+    }
+    const BOOL_LEAVES: &[&str] = &[
+        "enabled",
+        "ignoressl",
+        "attach_snapshot",
+        "notify_once",
+        "ask_genai_enabled",
+        "metrics_enabled",
+        "mqtt_enabled",
+        "homekit_enabled",
+        "send_after_genai",
+        "disable_embed",
+        "update_in_place",
+        "testmode",
+        "counts",
+        "snapshots",
+        "heartbeat",
+        "simple_managed",
+    ];
+    const INT_LEAVES: &[&str] = &[
+        "port",
+        "chatid",
+        "index",
+        "weekday",
+        "badge",
+        "cooldown",
+        "max_notifications_per_hour",
+        "history_retention",
+        "ledger_retention",
+        "interval",
+        "timeout",
+        "attempts",
+    ];
+    const LIST_LEAVES: &[&str] = &[
+        "allow",
+        "block",
+        "exclude",
+        "urls",
+        "tags",
+        "recipients",
+        "cameras",
+        "zones",
+        "labels",
+        "sublabels",
+        "no_proxy",
+        "times",
+        "weekdays",
+    ];
+    if LIST_LEAVES.contains(&leaf) {
+        if value.is_empty() {
+            return Json::Array(vec![]);
+        }
+        return Json::Array(
             value
                 .split(';')
-                .map(|p| Json::String(p.to_string()))
+                .map(|p| {
+                    if leaf == "weekdays" {
+                        p.trim()
+                            .parse::<i64>()
+                            .map(Json::from)
+                            .unwrap_or_else(|_| Json::String(p.to_string()))
+                    } else {
+                        Json::String(p.to_string())
+                    }
+                })
                 .collect(),
-        )
-    } else if let Ok(b) = value.parse::<bool>() {
-        Json::Bool(b)
-    } else if let Ok(i) = value.parse::<i64>() {
-        Json::from(i)
-    } else if let Ok(f) = value.parse::<f64>() {
-        if value.chars().any(|c| c == '.' || c == 'e' || c == 'E') {
-            serde_json::Number::from_f64(f)
-                .map(Json::Number)
-                .unwrap_or(Json::String(value))
-        } else {
-            Json::String(value)
-        }
-    } else {
-        Json::String(value)
-    };
-    Some((path, json))
+        );
+    }
+    if BOOL_LEAVES.contains(&leaf) {
+        return match value {
+            "true" | "1" => Json::Bool(true),
+            "false" | "0" => Json::Bool(false),
+            // Leave the text: DOM type validation will name it instead
+            // of a guessed default silently taking over.
+            _ => Json::String(value.to_string()),
+        };
+    }
+    if INT_LEAVES.contains(&leaf) {
+        return value
+            .parse::<i64>()
+            .map(Json::from)
+            .unwrap_or_else(|_| Json::String(value.to_string()));
+    }
+    if leaf == "min_score" {
+        return value
+            .parse::<f64>()
+            .ok()
+            .and_then(serde_json::Number::from_f64)
+            .map(Json::Number)
+            .unwrap_or_else(|| Json::String(value.to_string()));
+    }
+    // Known string leaves and unknown leaves alike: the text as-is.
+    // A `;` in a string field is data (e.g. a password), not a list.
+    Json::String(value.to_string())
 }
 
 pub fn collect_env() -> Vec<(String, String)> {
     let mut out: Vec<(String, String)> = std::env::vars()
         .filter(|(k, _)| k.starts_with("FN_"))
         .collect();
-    // Docker secrets directory: FN_* files, env wins on duplicates.
+    // Docker secrets directory: FN_* files. Load order is
+    // env -> secrets (AUDIT), so a secrets file wins over the plain
+    // environment variable of the same name.
     if let Ok(entries) = std::fs::read_dir("/run/secrets") {
         for entry in entries.flatten() {
             let name = entry.file_name().to_string_lossy().to_string();
-            if name.starts_with("FN_") && !out.iter().any(|(k, _)| *k == name) {
+            if name.starts_with("FN_") {
                 if let Ok(contents) = std::fs::read_to_string(entry.path()) {
-                    out.push((name, contents.trim_end_matches(['\n', '\r']).to_string()));
+                    let value = contents.trim_end_matches(['\n', '\r']).to_string();
+                    match out.iter_mut().find(|(k, _)| *k == name) {
+                        Some(slot) => slot.1 = value,
+                        None => out.push((name, value)),
+                    }
                 }
             }
         }
@@ -423,11 +630,70 @@ pub fn set_json_path(v: &mut Json, segs: &[Seg], value: Json) {
     }
 }
 
+/// Like set_json_path but refuses to destroy an existing value whose
+/// shape conflicts with the path (array where a mapping is needed or
+/// vice versa). Env overrides use this: a malformed FN_* variable must
+/// be ignored with a warning, never silently replace a profile array
+/// with an object. Returns false on conflict, leaving `v` untouched
+/// along the conflicting branch.
+pub fn try_set_json_path(v: &mut Json, segs: &[Seg], value: Json) -> bool {
+    if segs.is_empty() {
+        *v = value;
+        return true;
+    }
+    match &segs[0] {
+        Seg::Key(k) => {
+            if v.is_null() {
+                *v = Json::Object(Map::new());
+            }
+            let Some(obj) = v.as_object_mut() else {
+                return false;
+            };
+            if segs.len() == 1 {
+                obj.insert(k.clone(), value);
+                true
+            } else {
+                let entry = obj.entry(k.clone()).or_insert(Json::Null);
+                try_set_json_path(entry, &segs[1..], value)
+            }
+        }
+        Seg::Idx(i) => {
+            if v.is_null() {
+                *v = Json::Array(Vec::new());
+            }
+            let Some(arr) = v.as_array_mut() else {
+                return false;
+            };
+            if *i > arr.len() {
+                return false;
+            }
+            if *i == arr.len() {
+                arr.push(Json::Null);
+            }
+            if segs.len() == 1 {
+                arr[*i] = value;
+                true
+            } else {
+                try_set_json_path(&mut arr[*i], &segs[1..], value)
+            }
+        }
+    }
+}
+
 pub fn remove_json_path(v: &mut Json, segs: &[Seg]) {
     if segs.len() == 1 {
-        if let Seg::Key(k) = &segs[0] {
-            if let Some(obj) = v.as_object_mut() {
-                obj.remove(k);
+        match &segs[0] {
+            Seg::Key(k) => {
+                if let Some(obj) = v.as_object_mut() {
+                    obj.remove(k);
+                }
+            }
+            Seg::Idx(i) => {
+                if let Some(arr) = v.as_array_mut() {
+                    if *i < arr.len() {
+                        arr.remove(*i);
+                    }
+                }
             }
         }
         return;
@@ -552,9 +818,19 @@ pub fn unknown_keys_of(file: &Json) -> Vec<String> {
         .collect()
 }
 
-fn find_merge_key(v: &Json, prefix: &str) -> Option<String> {
+/// Expand YAML merge keys in the DOM. Explicit keys win over merged
+/// ones; in a sequence of mappings earlier entries win (YAML merge
+/// semantics). A merge value that is not a mapping / sequence of
+/// mappings is a hard migration error, never a guess.
+fn expand_merge_keys(
+    v: Json,
+    prefix: &str,
+    expanded: &mut Vec<String>,
+) -> Result<Json, ConfigError> {
     match v {
         Json::Object(m) => {
+            let mut out = Map::new();
+            let mut merged: Vec<(String, Json)> = Vec::new();
             for (k, val) in m {
                 let path = if prefix.is_empty() {
                     k.clone()
@@ -562,37 +838,210 @@ fn find_merge_key(v: &Json, prefix: &str) -> Option<String> {
                     format!("{prefix}.{k}")
                 };
                 if k == "<<" {
-                    return Some(path);
-                }
-                if let Some(p) = find_merge_key(val, &path) {
-                    return Some(p);
+                    expanded.push(if prefix.is_empty() {
+                        "<<".to_string()
+                    } else {
+                        prefix.to_string()
+                    });
+                    let sources: Vec<Map<String, Json>> = match val {
+                        Json::Object(mm) => vec![mm],
+                        Json::Array(a) => {
+                            let mut v = Vec::new();
+                            for item in a {
+                                match item {
+                                    Json::Object(mm) => v.push(mm),
+                                    _ => return Err(ConfigError::MergeKey(path)),
+                                }
+                            }
+                            v
+                        }
+                        _ => return Err(ConfigError::MergeKey(path)),
+                    };
+                    for src in sources {
+                        for (mk, mv) in src {
+                            if !merged.iter().any(|(ek, _)| *ek == mk) {
+                                merged.push((mk, mv));
+                            }
+                        }
+                    }
+                } else {
+                    out.insert(k, expand_merge_keys(val, &path, expanded)?);
                 }
             }
-            None
+            // Merged keys fill only what explicit keys did not set;
+            // they are inserted first so explicit order stays visible
+            // after them in the DOM view.
+            let mut result = Map::new();
+            for (mk, mv) in merged {
+                if !out.contains_key(&mk) {
+                    let path = if prefix.is_empty() {
+                        mk.clone()
+                    } else {
+                        format!("{prefix}.{mk}")
+                    };
+                    result.insert(mk, expand_merge_keys(mv, &path, expanded)?);
+                }
+            }
+            for (k, val) in out {
+                result.insert(k, val);
+            }
+            Ok(Json::Object(result))
         }
-        Json::Array(a) => a
-            .iter()
-            .enumerate()
-            .find_map(|(i, val)| find_merge_key(val, &format!("{prefix}[{i}]"))),
-        _ => None,
+        Json::Array(a) => {
+            let mut out = Vec::new();
+            for (i, val) in a.into_iter().enumerate() {
+                out.push(expand_merge_keys(val, &format!("{prefix}[{i}]"), expanded)?);
+            }
+            Ok(Json::Array(out))
+        }
+        other => Ok(other),
     }
 }
 
+/// Heuristic source scan for YAML forms the DOM cannot faithfully
+/// re-emit (custom tags, .inf/.nan, anchors/aliases, non-string
+/// keys). CST writes preserve the original text; a DOM-fallback write
+/// may lose these, so they are named in the migration report and in
+/// the fallback reason instead of being silently rewritten.
+fn scan_yaml_special_forms(source: &str) -> Vec<String> {
+    let mut warnings: Vec<String> = Vec::new();
+    let mut push = |w: &str| {
+        if !warnings.iter().any(|x| x == w) {
+            warnings.push(w.to_string());
+        }
+    };
+    for line in source.lines() {
+        let trimmed = line.trim_start();
+        if trimmed.starts_with('#') {
+            continue;
+        }
+        if trimmed.contains("!!") || trimmed.contains("!<") {
+            push(
+                "custom YAML tag present: tag is dropped in the DOM view and lost on a DOM-fallback write",
+            );
+        }
+        for token in [".inf", "-.inf", "+.inf", ".nan"] {
+            if trimmed
+                .split(|c: char| c.is_whitespace() || c == ':' || c == ',' || c == ']')
+                .any(|t| t.eq_ignore_ascii_case(token))
+            {
+                push(
+                    ".inf/.nan value present: becomes null in the DOM view and on a DOM-fallback write",
+                );
+            }
+        }
+        // Anchor definition `&name` or alias `*name` as a value token.
+        for tok in trimmed.split_whitespace() {
+            let tok = tok.trim_end_matches([',', ']']);
+            if (tok.starts_with('&') || tok.starts_with('*'))
+                && tok.len() > 1
+                && tok[1..]
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+            {
+                push(
+                    "YAML anchor/alias present: DOM view holds the expanded value; a DOM-fallback write emits copies instead of the anchor",
+                );
+            }
+        }
+        // Non-string mapping key at line start: `true:`, `123:`, `1.5:`
+        if let Some((key, _)) = trimmed.split_once(':') {
+            let key = key.trim();
+            if matches!(key, "true" | "false" | "null" | "~")
+                || (!key.is_empty()
+                    && key
+                        .chars()
+                        .all(|c| c.is_ascii_digit() || c == '.' || c == '-')
+                    && key.chars().any(|c| c.is_ascii_digit()))
+            {
+                push(
+                    "non-string YAML key present: DOM view rewrites it as a string key on a DOM-fallback write",
+                );
+            }
+        }
+    }
+    warnings
+}
+
+fn fallback_history_path(config_path: &Path) -> PathBuf {
+    let name = config_path
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .to_string();
+    config_path.with_file_name(format!("{name}.dom-fallback.json"))
+}
+
+fn read_fallback_history(config_path: &Path) -> Vec<String> {
+    std::fs::read_to_string(fallback_history_path(config_path))
+        .ok()
+        .and_then(|text| serde_json::from_str::<Vec<String>>(&text).ok())
+        .unwrap_or_default()
+}
+
+/// Append one DOM-fallback event to the sidecar history (capped).
+pub fn record_fallback_history(config_path: &Path, entry: &str) -> Vec<String> {
+    let mut history = read_fallback_history(config_path);
+    history.push(entry.to_string());
+    if history.len() > 20 {
+        history.drain(..history.len() - 20);
+    }
+    if let Ok(text) = serde_json::to_string_pretty(&history) {
+        let _ = atomic_write_0600(
+            &fallback_history_path(config_path),
+            format!("{text}\n").as_bytes(),
+        );
+    }
+    history
+}
+
 pub fn mask_secrets(v: &Json) -> Json {
+    mask_secrets_at(v, "")
+}
+
+/// Masked DOM for API reads. Secret leaves/structures become
+/// `{"set": bool}` (typed::is_secret_path). String values under
+/// unknown keys are masked conservatively too: an unknown key can
+/// hold a credential (`x: SECRET` via an anchor), and GET must never
+/// return secret plaintext — the unknown-key *names* are still listed
+/// in the report, only their string values are hidden. Numbers,
+/// bools and structure under unknown keys stay visible.
+pub fn mask_secrets_at(v: &Json, path: &str) -> Json {
     match v {
         Json::Object(m) => {
             let mut out = Map::new();
             for (k, val) in m {
-                if typed::is_secret_leaf(k) {
-                    let set = val.as_str().map(|s| !s.is_empty()).unwrap_or(false);
-                    out.insert(k.clone(), serde_json::json!({ "set": set }));
+                let child = if path.is_empty() {
+                    k.clone()
                 } else {
-                    out.insert(k.clone(), mask_secrets(val));
+                    format!("{path}.{k}")
+                };
+                if typed::is_secret_path(&child, k)
+                    || (!is_known_pattern(&pattern_of(&child)) && val.is_string())
+                {
+                    out.insert(
+                        k.clone(),
+                        serde_json::json!({ "set": typed::secret_is_set(val) }),
+                    );
+                } else {
+                    out.insert(k.clone(), mask_secrets_at(val, &child));
                 }
             }
             Json::Object(out)
         }
-        Json::Array(a) => Json::Array(a.iter().map(mask_secrets).collect()),
+        Json::Array(a) => Json::Array(
+            a.iter()
+                .enumerate()
+                .map(|(i, val)| {
+                    let child = format!("{path}[{i}]");
+                    if !is_known_pattern(&pattern_of(&child)) && val.is_string() {
+                        serde_json::json!({ "set": typed::secret_is_set(val) })
+                    } else {
+                        mask_secrets_at(val, &child)
+                    }
+                })
+                .collect(),
+        ),
         other => other.clone(),
     }
 }
@@ -668,8 +1117,14 @@ pub fn atomic_write_0600(path: &Path, contents: &[u8]) -> std::io::Result<()> {
     use std::os::unix::fs::PermissionsExt;
     let dir = path.parent().unwrap_or_else(|| Path::new("."));
     std::fs::create_dir_all(dir)?;
+    static TMP_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let unique = TMP_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
     let tmp = dir.join(format!(
-        ".{}.tmp-{}",
+        ".{}.tmp-{}-{nanos}-{unique}",
         path.file_name().unwrap_or_default().to_string_lossy(),
         std::process::id()
     ));

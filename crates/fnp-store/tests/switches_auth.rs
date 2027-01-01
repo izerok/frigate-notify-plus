@@ -171,7 +171,7 @@ fn old_go_auth_hash_logs_in() {
     // Independently computed PBKDF2-HMAC-SHA256 (Python hashlib):
     // password "correct horse battery", salt 00..0f, 210k, 32-byte key.
     let text = r#"{"enabled":true,"salt":"AAECAwQFBgcICQoLDA0ODw==","hash":"dw2ytVjoFUq7i4rKsvzVGllX6G1aElZh/4uutezowes=","iterations":210000}"#;
-    let mut auth = AuthStore::load_str(text);
+    let mut auth = AuthStore::load_str(text).unwrap();
     assert!(auth.enabled());
     assert!(auth.verify("correct horse battery"));
     assert!(!auth.verify("wrong password"));
@@ -215,4 +215,171 @@ fn auth_set_change_disable_and_lockout() {
     assert!(auth.disable("bad-password").is_err());
     auth.disable("long-enough-2").unwrap();
     assert!(!auth.enabled());
+}
+
+#[test]
+fn p0_4_corrupt_auth_fails_closed() {
+    for text in [
+        "{corrupt",
+        "",
+        "   ",
+        "[]",
+        // enabled but hash/salt not usable
+        r#"{"enabled":true,"salt":"","hash":"","iterations":0}"#,
+        r#"{"enabled":true,"salt":"!!!","hash":"AAAA","iterations":210000}"#,
+        // iterations DoS bound
+        r#"{"enabled":true,"salt":"AAECAwQFBgcICQoLDA0ODw==","hash":"dw2ytVjoFUq7i4rKsvzVGllX6G1aElZh/4uutezowes=","iterations":999999999}"#,
+        // disabled but carrying credential material: ambiguous
+        r#"{"enabled":false,"salt":"AAECAwQFBgcICQoLDA0ODw==","hash":"dw2ytVjoFUq7i4rKsvzVGllX6G1aElZh/4uutezowes=","iterations":210000}"#,
+        // duplicate keys
+        r#"{"enabled":false,"enabled":true,"salt":"","hash":"","iterations":0}"#,
+        // missing fields
+        r#"{"enabled":false}"#,
+    ] {
+        assert!(
+            AuthStore::load_str(text).is_err(),
+            "corrupt auth must fail closed: {text}"
+        );
+    }
+    // The legitimate disabled shape still loads as no-password.
+    let auth =
+        AuthStore::load_str(r#"{"enabled":false,"salt":"","hash":"","iterations":0}"#).unwrap();
+    assert!(!auth.enabled());
+}
+
+#[test]
+fn auth_change_password_rate_limited_per_remote() {
+    // Low-iteration stored credential (1000 rounds) so the test is fast;
+    // password is "correct horse battery", salt 00..0f.
+    let text = r#"{"enabled":true,"salt":"AAECAwQFBgcICQoLDA0ODw==","hash":"AhaeZ02AwPxykuhhDI8XvhQN8GKvmqM+qF6qvs/98I0=","iterations":1000}"#;
+    let mut auth = AuthStore::load_str(text).unwrap();
+    for _ in 0..5 {
+        assert!(
+            auth.set_password_from(Some("wrong-password"), "long-enough-9", "1.2.3.4")
+                .is_err()
+        );
+    }
+    // Even the correct current password is locked out for that remote.
+    let err = auth
+        .set_password_from(Some("correct horse battery"), "long-enough-9", "1.2.3.4")
+        .unwrap_err();
+    assert!(
+        matches!(err, fnp_store::AuthError::TooManyAttempts),
+        "{err}"
+    );
+    // Another remote is unaffected; disable is rate-limited the same way.
+    for _ in 0..5 {
+        assert!(auth.disable_from("wrong-password", "5.6.7.8").is_err());
+    }
+    assert!(matches!(
+        auth.disable_from("correct horse battery", "5.6.7.8"),
+        Err(fnp_store::AuthError::TooManyAttempts)
+    ));
+    assert!(auth.enabled(), "password unchanged through lockouts");
+}
+
+#[test]
+fn auth_session_cap_evicts_oldest() {
+    let text = r#"{"enabled":true,"salt":"AAECAwQFBgcICQoLDA0ODw==","hash":"AhaeZ02AwPxykuhhDI8XvhQN8GKvmqM+qF6qvs/98I0=","iterations":1000}"#;
+    let mut auth = AuthStore::load_str(text).unwrap();
+    let first = auth.login("correct horse battery", "a").unwrap();
+    let mut last = String::new();
+    for _ in 0..40 {
+        last = auth.login("correct horse battery", "a").unwrap();
+    }
+    assert!(!auth.valid_token(&first), "oldest session evicted at cap");
+    assert!(auth.valid_token(&last));
+}
+
+#[test]
+fn p0_5_malformed_switches_refused_at_load() {
+    for text in [
+        r#"{"switches":[]}"#,
+        r#"{"switches":{"global":true}}"#,
+        r#"{"scenes":[]}"#,
+        r#"{"sensors":"x"}"#,
+        r#"{"next_custom_aid":"100"}"#,
+        r#"{"switches":{"global":{"enabled":true},"global":{"enabled":false}}}"#,
+        "[]",
+        "{corrupt",
+    ] {
+        assert!(
+            SwitchesDoc::load_str(text).is_err(),
+            "malformed switches must refuse load: {text}"
+        );
+    }
+}
+
+#[test]
+fn switches_big_integer_and_unknown_fields_round_trip() {
+    let text = r#"{"version":1,"next_camera_aid":10,"next_custom_aid":100,"switches":{"global":{"name":"g","type":"global","target":{"kind":"all","id":""},"enabled":true,"aid":2,"future_big":123456789012345678901234567890}},"scenes":{},"sensors":{}}"#;
+    let mut doc = SwitchesDoc::load_str(text).unwrap();
+    doc.set_enabled("global", false, "2027-01-02T00:00:00Z")
+        .unwrap();
+    let out = serde_json::to_string(&doc.root).unwrap();
+    assert!(
+        out.contains("123456789012345678901234567890"),
+        "big integer decayed: {out}"
+    );
+}
+
+#[test]
+fn reconcile_atomic_and_capped() {
+    let mut doc = SwitchesDoc::load_str(&fixture("switches/sample-data.json")).unwrap();
+    let before = doc.root.clone();
+    // Second id invalid: first must not be left in memory.
+    assert!(
+        doc.reconcile_cameras(
+            &["good_cam".into(), "bad cam!".into()],
+            "2027-01-02T00:00:00Z"
+        )
+        .is_err()
+    );
+    assert_eq!(doc.root, before, "partial reconcile mutated the doc");
+    // Caps: count, id length (slug <= 64).
+    let many: Vec<String> = (0..300).map(|i| format!("cam{i}")).collect();
+    assert!(
+        doc.reconcile_cameras(&many, "2027-01-02T00:00:00Z")
+            .is_err()
+    );
+    assert_eq!(doc.root, before);
+    assert!(
+        doc.reconcile_cameras(&["x".repeat(100)], "2027-01-02T00:00:00Z")
+            .is_err()
+    );
+    assert_eq!(doc.root, before);
+}
+
+#[test]
+fn switches_external_edit_and_backup() {
+    let dir = std::env::temp_dir().join(format!("fnp-store-ext-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("switches.json");
+    std::fs::write(&path, fixture("switches/sample-data.json")).unwrap();
+    let mut doc = SwitchesDoc::load_file(&path).unwrap();
+    doc.set_enabled("global", false, "2027-01-02T00:00:00Z")
+        .unwrap();
+    doc.save().unwrap();
+    let names: Vec<String> = std::fs::read_dir(&dir)
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().to_string())
+        .collect();
+    assert!(
+        names.iter().any(|n| n.starts_with("switches.json.bak.")),
+        "backup written: {names:?}"
+    );
+    // Hand edit, then save must refuse instead of overwriting.
+    std::fs::write(&path, fixture("switches/instant-multi.json")).unwrap();
+    doc.set_enabled("global", true, "2027-01-02T00:01:00Z")
+        .unwrap();
+    assert!(matches!(
+        doc.save(),
+        Err(fnp_store::SwitchError::ExternalChange)
+    ));
+    assert_eq!(
+        std::fs::read_to_string(&path).unwrap(),
+        fixture("switches/instant-multi.json")
+    );
+    std::fs::remove_dir_all(&dir).ok();
 }

@@ -23,8 +23,14 @@ pub fn atomic_write_0600(path: &Path, contents: &[u8]) -> std::io::Result<()> {
     use std::os::unix::fs::PermissionsExt;
     let dir = path.parent().unwrap_or_else(|| Path::new("."));
     std::fs::create_dir_all(dir)?;
+    static TMP_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let unique = TMP_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
     let tmp = dir.join(format!(
-        ".{}.tmp-{}",
+        ".{}.tmp-{}-{nanos}-{unique}",
         path.file_name().unwrap_or_default().to_string_lossy(),
         std::process::id()
     ));
@@ -40,6 +46,146 @@ pub fn atomic_write_0600(path: &Path, contents: &[u8]) -> std::io::Result<()> {
         let _ = d.sync_all();
     }
     Ok(())
+}
+
+/// SHA-256 hex of file contents, for external-edit detection.
+pub fn content_hash(text: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let mut h = Sha256::new();
+    h.update(text.as_bytes());
+    hex(&h.finalize())
+}
+
+/// Reject duplicate object keys anywhere in a JSON document.
+/// serde_json silently keeps the last value; for switches/auth that
+/// means a hand-edited duplicate silently discards a row/field.
+/// Assumes the text already parsed as valid JSON.
+pub fn reject_duplicate_keys(text: &str) -> Result<(), String> {
+    #[derive(PartialEq)]
+    enum Frame {
+        Object {
+            keys: std::collections::HashSet<String>,
+            expecting_key: bool,
+        },
+        Array,
+    }
+    let bytes = text.as_bytes();
+    let mut stack: Vec<Frame> = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'{' => {
+                stack.push(Frame::Object {
+                    keys: std::collections::HashSet::new(),
+                    expecting_key: true,
+                });
+                i += 1;
+            }
+            b'[' => {
+                stack.push(Frame::Array);
+                i += 1;
+            }
+            b'}' | b']' => {
+                stack.pop();
+                i += 1;
+            }
+            b',' => {
+                if let Some(Frame::Object { expecting_key, .. }) = stack.last_mut() {
+                    *expecting_key = true;
+                }
+                i += 1;
+            }
+            b'"' => {
+                // Parse the string token (with escapes) to its value.
+                let start = i;
+                i += 1;
+                while i < bytes.len() {
+                    match bytes[i] {
+                        b'\\' => i += 2,
+                        b'"' => {
+                            i += 1;
+                            break;
+                        }
+                        _ => i += 1,
+                    }
+                }
+                if let Some(Frame::Object {
+                    keys,
+                    expecting_key,
+                }) = stack.last_mut()
+                {
+                    if *expecting_key {
+                        let key: String = serde_json::from_str(&text[start..i]).unwrap_or_default();
+                        if !keys.insert(key.clone()) {
+                            return Err(format!("duplicate key {key:?}"));
+                        }
+                        *expecting_key = false;
+                    }
+                }
+            }
+            _ => i += 1,
+        }
+    }
+    Ok(())
+}
+
+/// Write a `<name>.bak.<secs>-<nanos>` copy of the current file
+/// contents before overwriting, pruning only our own backup names
+/// (never user files sharing the prefix) to the newest 20 by mtime.
+pub fn write_backup(path: &Path, contents: &str) {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default();
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let backup = path.with_file_name(format!(
+        "{name}.bak.{}-{}",
+        now.as_secs(),
+        now.subsec_nanos()
+    ));
+    if atomic_write_0600(&backup, contents.as_bytes()).is_err() {
+        return;
+    }
+    if let Some(dir) = path.parent() {
+        if let Ok(entries) = std::fs::read_dir(dir) {
+            let mut baks: Vec<(std::time::SystemTime, std::path::PathBuf)> = entries
+                .flatten()
+                .filter(|e| is_own_backup(&e.file_name().to_string_lossy(), &name))
+                .filter(|e| e.path() != backup)
+                .map(|e| {
+                    (
+                        e.metadata()
+                            .and_then(|m| m.modified())
+                            .unwrap_or(std::time::UNIX_EPOCH),
+                        e.path(),
+                    )
+                })
+                .collect();
+            baks.sort();
+            while baks.len() >= 20 {
+                let (_, old) = baks.remove(0);
+                let _ = std::fs::remove_file(old);
+            }
+        }
+    }
+}
+
+fn is_own_backup(file_name: &str, base_name: &str) -> bool {
+    let Some(rest) = file_name
+        .strip_prefix(base_name)
+        .and_then(|r| r.strip_prefix(".bak."))
+    else {
+        return false;
+    };
+    let mut parts = rest.split('-');
+    let secs_ok = parts
+        .next()
+        .map(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()))
+        .unwrap_or(false);
+    let nanos_ok = match parts.next() {
+        None => true,
+        Some(p) => !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()),
+    };
+    secs_ok && nanos_ok && parts.next().is_none()
 }
 
 pub fn random_bytes(n: usize) -> Vec<u8> {
