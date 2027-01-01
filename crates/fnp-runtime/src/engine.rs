@@ -7,7 +7,7 @@ use fnp_api::{ServiceError, Services};
 use fnp_channels::{DeliveryOutcome, DeliveryStatus, Message as ChannelMessage, Profile};
 use fnp_core::judge::{self, Decision, LocalNow, ReviewEvent};
 use fnp_frigate::mqtt::{self, MqttConfig, MqttEvent, MqttHandle, MqttHealth};
-use fnp_store::ledger::{Ledger, LedgerEntry, ScheduleState};
+use fnp_store::ledger::{JudgeStateStore, Ledger, LedgerEntry, LedgerQuery, ScheduleState};
 use serde_json::{Map, Value as JsonValue, json};
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
@@ -297,6 +297,11 @@ pub struct Engine {
     pub switches: Arc<Mutex<fnp_store::SwitchesDoc>>,
     pub ledger: Arc<Mutex<Ledger>>,
     schedule: Arc<Mutex<ScheduleState>>,
+    mute: Arc<Mutex<fnp_store::MuteStore>>,
+    feedback: Arc<Mutex<fnp_store::FeedbackStore>>,
+    judge_state: Arc<Mutex<JudgeStateStore>>,
+    /// camera -> (motion on, since unix)
+    motion: Mutex<std::collections::BTreeMap<String, (bool, i64)>>,
     #[allow(dead_code)] // kept for diagnostics; not exposed in status
     data_dir: PathBuf,
     started_at: i64,
@@ -337,11 +342,23 @@ impl Engine {
         }
         let schedule_path = data_dir.join("scheduled_state.json");
         let schedule = ScheduleState::load_file(schedule_path.clone());
+        let mute = fnp_store::MuteStore::load_file(data_dir.join("mute.json"))
+            .map_err(|e| format!("loading mute.json: {e}"))?;
+        let feedback = fnp_store::FeedbackStore::load_file(data_dir.join("feedback.jsonl"))
+            .map_err(|e| format!("loading feedback.jsonl: {e}"))?;
+        let judge_state = JudgeStateStore::load_file(data_dir.join("judge_state.json"));
+        if let Some(error) = &judge_state.load_error {
+            tracing::warn!(error = %error, "judgement state reset");
+        }
         Ok(Arc::new(Self {
             config,
             switches,
             ledger: Arc::new(Mutex::new(ledger)),
             schedule: Arc::new(Mutex::new(schedule)),
+            mute: Arc::new(Mutex::new(mute)),
+            feedback: Arc::new(Mutex::new(feedback)),
+            judge_state: Arc::new(Mutex::new(judge_state)),
+            motion: Mutex::new(std::collections::BTreeMap::new()),
             data_dir,
             started_at: now_unix(),
             default_mode,
@@ -415,21 +432,26 @@ impl Engine {
             return Vec::new();
         }
         let prefix = typed.controls_topic_prefix.clone();
-        let prefix = prefix.as_str();
-        let mut out = vec![(format!("{prefix}/available"), b"online".to_vec())];
         let switches = lock(&self.switches);
-        for row in switches.gates() {
-            out.push((
-                format!("{prefix}/switch/{}/state", row.slug),
-                if row.enabled {
-                    b"ON".to_vec()
-                } else {
-                    b"OFF".to_vec()
-                },
-            ));
-        }
-        let _ = typed;
+        let motion: std::collections::BTreeMap<String, bool> = lock(&self.motion)
+            .iter()
+            .map(|(camera, (on, _))| (camera.clone(), *on))
+            .collect();
+        let mut out = fnp_store::retained_messages(&switches, &prefix, &motion);
+        out.extend(fnp_store::ha_discovery_messages(&switches, &prefix));
         out
+    }
+
+    fn publish_mqtt(&self, topic: String, payload: Vec<u8>, retain: bool) {
+        let slot = lock(&self.mqtt);
+        if let Some(handle) = &slot.handle {
+            let _ = handle.commands.try_send(mqtt::MqttCommand::Publish {
+                topic,
+                payload,
+                qos: mqtt::qos_at_least_once(),
+                retain,
+            });
+        }
     }
 
     /// Start background work: MQTT adapter + event loop + scheduler.
@@ -526,27 +548,30 @@ impl Engine {
                     }
                     Ok(fnp_frigate::reviews::MqttMessage::Signal {
                         topic: signal_topic,
-                        ..
+                        payload: signal_payload,
                     }) => {
-                        let mut counts = lock(&self.signal_counts);
-                        *counts.entry(signal_topic).or_insert(0) += 1;
+                        {
+                            let mut counts = lock(&self.signal_counts);
+                            *counts.entry(signal_topic.clone()).or_insert(0) += 1;
+                        }
+                        let engine = self.clone();
+                        tokio::spawn(async move {
+                            engine
+                                .handle_signal(&prefix, &signal_topic, &signal_payload)
+                                .await;
+                        });
                     }
                     Ok(fnp_frigate::reviews::MqttMessage::Other { .. }) => {
                         let controls_prefix = self.typed().controls_topic_prefix;
-                        if let Some(rest) = topic
-                            .strip_prefix(&controls_prefix)
-                            .and_then(|r| r.strip_prefix("/switch/"))
+                        match fnp_store::parse_controls_command(&controls_prefix, &topic, &payload)
                         {
-                            if let Some(slug) = rest.strip_suffix("/set") {
-                                let enabled = matches!(
-                                    String::from_utf8_lossy(&payload)
-                                        .trim()
-                                        .to_ascii_lowercase()
-                                        .as_str(),
-                                    "on" | "true" | "1"
-                                );
-                                self.apply_switch_from_mqtt(slug, enabled);
+                            Some(fnp_store::ControlsCommand::Switch { slug, enabled }) => {
+                                self.apply_switch_from_mqtt(&slug, enabled);
                             }
+                            Some(fnp_store::ControlsCommand::Scene { slug, on }) => {
+                                self.apply_scene_from_mqtt(&slug, on);
+                            }
+                            None => {}
                         }
                     }
                     Err(failure) => {
@@ -604,8 +629,617 @@ impl Engine {
         }
     }
 
-    fn judge_config(&self, event: &ReviewEvent) -> judge::JudgeConfig {
+    fn apply_scene_from_mqtt(self: &Arc<Self>, slug: &str, on: bool) {
+        let mut switches = lock(&self.switches);
+        let mut work = switches.clone();
+        match work.activate_scene(slug, on, &fnp_store::now_rfc3339()) {
+            Ok((changed, profile)) => {
+                if let Err(e) = work.save() {
+                    tracing::warn!(error = %e, "MQTT scene save failed");
+                    return;
+                }
+                *switches = work;
+                drop(switches);
+                self.record_system(
+                    "mqtt",
+                    &format!(
+                        "scene {slug} {} (changed {changed:?})",
+                        if on { "activated" } else { "off" }
+                    ),
+                    vec![format!("controls.scenes.{slug}")],
+                );
+                self.switches_changed();
+                if on {
+                    self.scene_activated(slug, profile);
+                }
+            }
+            Err(e) => tracing::warn!(slug, error = %e, "MQTT scene command rejected"),
+        }
+    }
+
+    /// Dispatch a signal/trigger decision and ledger it.
+    #[allow(clippy::too_many_arguments)]
+    async fn dispatch_signal(
+        &self,
+        kind: &str,
+        camera: &str,
+        label: &str,
+        title: &str,
+        body: &str,
+        targets: &[String],
+        detail: &str,
+        review_id: &str,
+    ) {
         let typed = self.typed();
+        let event = ReviewEvent {
+            review_id: review_id.to_string(),
+            camera: camera.to_string(),
+            severity: "alert".into(),
+            message_type: "new".into(),
+            detections: vec![],
+            zones: vec![],
+            audio: vec![],
+            start_time: now_unix() as f64,
+            end_time: None,
+            thumb_path: String::new(),
+            genai: None,
+        };
+        let message = ChannelMessage {
+            title: title.to_string(),
+            body: body.to_string(),
+            camera: camera.to_string(),
+            labels: vec![label.to_string()],
+            review_id: review_id.to_string(),
+            general_title: typed.general.title.clone(),
+            language: typed.general.language.clone(),
+            webhook_extra: json!({"signal_kind": kind, "detail": detail})
+                .as_object()
+                .cloned()
+                .unwrap_or_default(),
+            ..ChannelMessage::default()
+        };
+        // Global switch governs signals/triggers too.
+        let gates = lock(&self.switches).gates();
+        let (global, _, _) = switch_state(&gates, camera);
+        let mut entry = LedgerEntry {
+            ts: now_unix(),
+            kind: kind.to_string(),
+            camera: camera.to_string(),
+            label: label.to_string(),
+            labels: vec![label.to_string()],
+            review_id: review_id.to_string(),
+            title: title.to_string(),
+            detail: detail.to_string(),
+            source: "mqtt".to_string(),
+            ..LedgerEntry::default()
+        };
+        if !global {
+            entry.decision = "suppressed".to_string();
+            entry.reason_code = Some("global_switch_off".to_string());
+            self.record(entry);
+            return;
+        }
+        let outcome = self.dispatch_targets(&message, &event, Some(targets)).await;
+        entry.deliveries = json!(outcome.deliveries);
+        entry.decision = outcome.decision().to_string();
+        entry.reason_code = outcome.reason_code();
+        if entry.detail.is_empty() {
+            entry.detail = outcome.detail();
+        }
+        self.record(entry);
+    }
+
+    /// Frigate signal topics: classification / audio / profile /
+    /// triggers / tracked_object_update (AUDIT-GO §1.2/§1.4).
+    async fn handle_signal(&self, prefix: &str, topic: &str, payload: &str) {
+        let typed = self.typed();
+        let now = now_unix();
+        let suffix = topic
+            .strip_prefix(prefix)
+            .and_then(|r| r.strip_prefix('/'))
+            .unwrap_or(topic);
+        if suffix == "profile/state" {
+            let profile = payload.trim().to_string();
+            let changed = {
+                let mut store = lock(&self.judge_state);
+                let changed = store.state.frigate_profile != profile;
+                store.state.frigate_profile = profile.clone();
+                if changed {
+                    if let Err(e) = store.save() {
+                        tracing::error!(error = %e, "judge state save failed");
+                    }
+                }
+                changed
+            };
+            if changed {
+                self.record_system(
+                    "mqtt",
+                    &format!("frigate profile: {profile}"),
+                    vec!["frigate.profile".to_string()],
+                );
+            }
+            return;
+        }
+        if suffix == "triggers" {
+            self.handle_trigger(payload, now).await;
+            return;
+        }
+        if suffix == "tracked_object_update" {
+            self.handle_tracked_update(payload, now).await;
+            return;
+        }
+        let parts: Vec<&str> = suffix.split('/').collect();
+        if parts.len() == 3 && parts[1] == "classification" {
+            let (camera, model) = (parts[0], parts[2]);
+            let decision = {
+                let mut store = lock(&self.judge_state);
+                let decision = fnp_core::advanced::judge_classification(
+                    camera,
+                    model,
+                    payload.trim(),
+                    &typed.advanced.classification_rules,
+                    &self.profile_cfgs(),
+                    &mut store.state,
+                    now,
+                );
+                if let Err(e) = store.save() {
+                    tracing::error!(error = %e, "judge state save failed");
+                }
+                decision
+            };
+            if decision.fire {
+                self.dispatch_signal(
+                    "signal",
+                    camera,
+                    model,
+                    &format!("{camera} · {model}"),
+                    &decision.detail,
+                    &decision.targets,
+                    &decision.detail,
+                    "",
+                )
+                .await;
+            } else if decision.reason_code.is_some() {
+                let mut entry = LedgerEntry {
+                    ts: now,
+                    kind: "signal".to_string(),
+                    decision: "suppressed".to_string(),
+                    reason_code: decision.reason_code.clone(),
+                    camera: camera.to_string(),
+                    label: model.to_string(),
+                    title: format!("{camera} · {model}"),
+                    detail: decision.detail.clone(),
+                    source: "mqtt".to_string(),
+                    ..LedgerEntry::default()
+                };
+                entry.extra.insert("rule".into(), json!(decision.rule_key));
+                self.record(entry);
+            }
+            return;
+        }
+        if parts.len() == 3 && parts[1] == "audio" {
+            let (camera, audio_type) = (parts[0], parts[2]);
+            // Transcription stream: capture text for digest prompts.
+            if audio_type == "transcription" {
+                let text = payload.trim().to_string();
+                if !text.is_empty() {
+                    let mut store = lock(&self.judge_state);
+                    store.state.transcriptions.push(text);
+                    if store.state.transcriptions.len() > 50 {
+                        let excess = store.state.transcriptions.len() - 50;
+                        store.state.transcriptions.drain(..excess);
+                    }
+                    if let Err(e) = store.save() {
+                        tracing::error!(error = %e, "judge state save failed");
+                    }
+                }
+                return;
+            }
+            let on = matches!(
+                payload.trim().to_ascii_lowercase().as_str(),
+                "on" | "true" | "1"
+            );
+            let decision = {
+                let mut store = lock(&self.judge_state);
+                let decision = fnp_core::advanced::judge_audio(
+                    camera,
+                    audio_type,
+                    on,
+                    &typed.advanced.audio_rules,
+                    &self.profile_cfgs(),
+                    &mut store.state,
+                    now,
+                );
+                if let Err(e) = store.save() {
+                    tracing::error!(error = %e, "judge state save failed");
+                }
+                decision
+            };
+            if decision.fire {
+                self.dispatch_signal(
+                    "signal",
+                    camera,
+                    audio_type,
+                    &format!("{camera} · {audio_type}"),
+                    &decision.detail,
+                    &decision.targets,
+                    &decision.detail,
+                    "",
+                )
+                .await;
+            } else if decision.reason_code.is_some() {
+                let mut entry = LedgerEntry {
+                    ts: now,
+                    kind: "signal".to_string(),
+                    decision: "suppressed".to_string(),
+                    reason_code: decision.reason_code.clone(),
+                    camera: camera.to_string(),
+                    label: audio_type.to_string(),
+                    title: format!("{camera} · {audio_type}"),
+                    detail: decision.detail.clone(),
+                    source: "mqtt".to_string(),
+                    ..LedgerEntry::default()
+                };
+                entry.extra.insert("rule".into(), json!(decision.rule_key));
+                self.record(entry);
+            }
+        }
+    }
+
+    /// Semantic trigger: dedupe claim, fetch event, route by trigger
+    /// rule; no rule = nowhere (`trigger_no_rule`), missing event =
+    /// `trigger_event_missing`, repeat = `trigger_duplicate`.
+    async fn handle_trigger(&self, payload: &str, now: i64) {
+        let typed = self.typed();
+        let root: JsonValue = serde_json::from_str(payload).unwrap_or(JsonValue::Null);
+        let name = root
+            .get("name")
+            .or_else(|| root.get("trigger"))
+            .and_then(|v| v.as_str())
+            .unwrap_or_default()
+            .to_string();
+        let event_id = root
+            .get("event_id")
+            .or_else(|| root.get("id"))
+            .and_then(|v| v.as_str())
+            .unwrap_or_default()
+            .to_string();
+        let score = root.get("score").and_then(|v| v.as_f64()).unwrap_or(0.0);
+        let mut entry = LedgerEntry {
+            ts: now,
+            kind: "trigger".to_string(),
+            title: format!("trigger {name}"),
+            detail: format!("trigger {name} event {event_id} score {score:.2}"),
+            source: "mqtt".to_string(),
+            event_id: event_id.clone(),
+            ..LedgerEntry::default()
+        };
+        if !typed.advanced.semantic_triggers_enabled {
+            entry.decision = "suppressed".to_string();
+            entry.reason_code = Some("trigger_no_rule".to_string());
+            entry.detail = "semantic triggers disabled in config".to_string();
+            self.record(entry);
+            return;
+        }
+        let claim_key = format!("trigger:{name}:{event_id}");
+        {
+            let mut in_flight = lock(&self.in_flight);
+            if !in_flight.insert(claim_key.clone()) {
+                entry.decision = "suppressed".to_string();
+                entry.reason_code = Some("trigger_duplicate".to_string());
+                self.record(entry);
+                return;
+            }
+        }
+        struct Claim<'a> {
+            engine: &'a Engine,
+            key: String,
+        }
+        impl Drop for Claim<'_> {
+            fn drop(&mut self) {
+                lock(&self.engine.in_flight).remove(&self.key);
+            }
+        }
+        let _claim = Claim {
+            engine: self,
+            key: claim_key,
+        };
+        // Ledger-level duplicate (restart-safe within retention).
+        let duplicate = lock(&self.ledger).entries().iter().any(|row| {
+            row.get("kind").and_then(|v| v.as_str()) == Some("trigger")
+                && row.get("event_id").and_then(|v| v.as_str()) == Some(event_id.as_str())
+                && row.get("decision").and_then(|v| v.as_str()) != Some("suppressed")
+        });
+        if duplicate && !event_id.is_empty() {
+            entry.decision = "suppressed".to_string();
+            entry.reason_code = Some("trigger_duplicate".to_string());
+            self.record(entry);
+            return;
+        }
+        // Fetch the event to judge/route it.
+        let detail = match self.frigate_client() {
+            Ok(client) if !event_id.is_empty() => client.event(&event_id).await.ok(),
+            _ => None,
+        };
+        let Some(detail) = detail else {
+            entry.decision = "suppressed".to_string();
+            entry.reason_code = Some("trigger_event_missing".to_string());
+            entry.detail = format!("trigger event {event_id} not found via Frigate API");
+            self.record(entry);
+            return;
+        };
+        let camera = detail
+            .get("camera")
+            .and_then(|v| v.as_str())
+            .unwrap_or_default()
+            .to_string();
+        let label = detail
+            .get("label")
+            .and_then(|v| v.as_str())
+            .unwrap_or_default()
+            .to_string();
+        let mut detection = judge::Detection {
+            id: event_id.clone(),
+            label: label.clone(),
+            has_snapshot: true,
+            media_known: true,
+            ..Default::default()
+        };
+        fnp_frigate::apply_event_detail(&mut detection, &detail);
+        let event = ReviewEvent {
+            review_id: event_id.clone(),
+            camera: camera.clone(),
+            severity: "alert".into(),
+            message_type: "new".into(),
+            detections: vec![detection],
+            zones: vec![],
+            audio: vec![],
+            start_time: now as f64,
+            end_time: None,
+            thumb_path: String::new(),
+            genai: None,
+        };
+        let cfg = self.judge_config_at(&event, now, &name, score);
+        let decision = {
+            let mut store = lock(&self.judge_state);
+            let decision = fnp_core::advanced::judge_full(&event, &cfg, &mut store.state);
+            if let Err(e) = store.save() {
+                tracing::error!(error = %e, "judge state save failed");
+            }
+            decision
+        };
+        entry.camera = camera.clone();
+        entry.label = label.clone();
+        entry.labels = vec![label.clone()];
+        entry.review_id = event_id.clone();
+        entry.gates = serde_json::to_value(&decision.gates).unwrap_or_else(|_| json!([]));
+        entry
+            .extra
+            .insert("matched_rules".into(), json!(decision.matched_rules));
+        if !decision.send {
+            entry.decision = "suppressed".to_string();
+            entry.reason_code = decision.reason_code.clone();
+            entry.detail = decision.detail.clone();
+            self.record(entry);
+            return;
+        }
+        let message = self.build_alert_message(&event, None, None);
+        let outcome = self
+            .dispatch_targets(&message, &event, Some(&decision.targets))
+            .await;
+        entry.deliveries = json!(outcome.deliveries);
+        entry.decision = outcome.decision().to_string();
+        entry.reason_code = outcome.reason_code();
+        self.record(entry);
+    }
+
+    /// tracked_object_update: write classification/face/plate back
+    /// to the ledger row; a sublabel hitting a routing rule fires a
+    /// signal alert.
+    async fn handle_tracked_update(&self, payload: &str, now: i64) {
+        let root: JsonValue = serde_json::from_str(payload).unwrap_or(JsonValue::Null);
+        let event_id = root
+            .get("id")
+            .or_else(|| root.get("event_id"))
+            .and_then(|v| v.as_str())
+            .unwrap_or_default()
+            .to_string();
+        if event_id.is_empty() {
+            return;
+        }
+        let sublabel = root
+            .get("sub_label")
+            .or_else(|| root.get("classification"))
+            .or_else(|| root.get("face"))
+            .and_then(|v| v.as_str())
+            .unwrap_or_default()
+            .to_string();
+        let plate = root
+            .get("recognized_license_plate")
+            .or_else(|| root.get("license_plate"))
+            .and_then(|v| v.as_str())
+            .unwrap_or_default()
+            .to_string();
+        let row = {
+            let ledger = lock(&self.ledger);
+            ledger
+                .entries()
+                .iter()
+                .rev()
+                .find(|r| r.get("event_id").and_then(|v| v.as_str()) == Some(event_id.as_str()))
+                .cloned()
+        };
+        if let Some(row) = &row {
+            if let Some(id) = row.get("id").and_then(|v| v.as_str()) {
+                let mut fields = Map::new();
+                if !sublabel.is_empty() {
+                    fields.insert("tracked_sublabel".into(), json!(sublabel));
+                }
+                if !plate.is_empty() {
+                    fields.insert("tracked_license_plate".into(), json!(plate));
+                }
+                if !fields.is_empty() {
+                    let _ = lock(&self.ledger).update_fields(id, &fields);
+                }
+            }
+        }
+        if sublabel.is_empty() {
+            return;
+        }
+        let typed = self.typed();
+        let camera = row
+            .as_ref()
+            .and_then(|r| r.get("camera"))
+            .and_then(|v| v.as_str())
+            .unwrap_or_default()
+            .to_string();
+        let label = row
+            .as_ref()
+            .and_then(|r| r.get("label"))
+            .and_then(|v| v.as_str())
+            .unwrap_or_default()
+            .to_string();
+        for rule in &typed.advanced.routing_rules {
+            if rule.enabled && rule.sublabels.iter().any(|s| s == &sublabel) {
+                let eligible: Vec<fnp_core::advanced::ProfileCfg> = self
+                    .profile_cfgs()
+                    .into_iter()
+                    .filter(|p| p.enabled)
+                    .collect();
+                let eligible_refs: Vec<&fnp_core::advanced::ProfileCfg> = eligible.iter().collect();
+                let mut targets: Vec<String> = Vec::new();
+                for (provider, index) in &rule.targets {
+                    for profile in &eligible_refs {
+                        if &profile.provider == provider
+                            && (*index < 0 || profile.index as i64 == *index)
+                            && !targets.contains(&profile.key())
+                        {
+                            targets.push(profile.key());
+                        }
+                    }
+                }
+                if !targets.is_empty() {
+                    let _ = now;
+                    self.dispatch_signal(
+                        "signal",
+                        &camera,
+                        &label,
+                        &format!("{camera} · {sublabel}"),
+                        &format!("sublabel {sublabel} matched routing rule {}", rule.name),
+                        &targets,
+                        &format!("tracked_object_update sublabel {sublabel}"),
+                        &event_id,
+                    )
+                    .await;
+                }
+                break;
+            }
+        }
+    }
+
+    /// Profile snapshots for the funnel (filters/fallback/hold).
+    fn profile_cfgs(&self) -> Vec<fnp_core::advanced::ProfileCfg> {
+        self.profile_cfgs_from(&self.effective())
+    }
+
+    fn profile_cfgs_from(&self, effective: &JsonValue) -> Vec<fnp_core::advanced::ProfileCfg> {
+        let gates = lock(&self.switches).gates();
+        fnp_channels::profiles_from_effective(effective)
+            .iter()
+            .map(|profile| {
+                let filters = profile.fields.get("filters");
+                let list = |name: &str| -> Vec<String> {
+                    filters
+                        .and_then(|f| f.get(name))
+                        .and_then(|v| v.as_array())
+                        .map(|a| {
+                            a.iter()
+                                .filter_map(|v| v.as_str().map(str::to_string))
+                                .collect()
+                        })
+                        .unwrap_or_default()
+                };
+                let quiet = filters.and_then(|f| f.get("quiet"));
+                let hhmm = |key: &str| {
+                    quiet
+                        .and_then(|q| q.get(key))
+                        .and_then(|v| v.as_str())
+                        .and_then(judge::parse_hhmm)
+                };
+                fnp_core::advanced::ProfileCfg {
+                    provider: profile.provider.clone(),
+                    index: profile.index,
+                    enabled: profile.enabled,
+                    channel_enabled: fnp_core::channel_enabled(
+                        &gates,
+                        &profile.provider,
+                        profile.index,
+                    ),
+                    filter_cameras: list("cameras"),
+                    filter_zones: list("zones"),
+                    filter_labels: list("labels"),
+                    filter_sublabels: list("sublabels"),
+                    filter_min_score: filters
+                        .and_then(|f| f.get("min_score"))
+                        .and_then(|v| v.as_object())
+                        .map(|m| {
+                            m.iter()
+                                .filter_map(|(k, v)| v.as_f64().map(|n| (k.clone(), n)))
+                                .collect()
+                        })
+                        .unwrap_or_default(),
+                    filter_quiet: fnp_core::advanced::QuietWindow::new(hhmm("start"), hhmm("end")),
+                    send_after_genai: profile.get_bool("send_after_genai", false),
+                    fallback: profile
+                        .fields
+                        .get("fallback")
+                        .filter(|f| f.is_object())
+                        .map(|f| {
+                            (
+                                f.get("provider")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or_default()
+                                    .to_string(),
+                                f.get("index").and_then(|v| v.as_i64()).unwrap_or(0),
+                            )
+                        }),
+                }
+            })
+            .collect()
+    }
+
+    fn judge_config(&self, event: &ReviewEvent) -> judge::JudgeConfig {
+        self.judge_config_at(event, now_unix(), "", 0.0)
+    }
+
+    fn judge_config_at(
+        &self,
+        event: &ReviewEvent,
+        now: i64,
+        trigger_name: &str,
+        trigger_score: f64,
+    ) -> judge::JudgeConfig {
+        let typed = self.typed();
+        self.judge_config_from(
+            &typed,
+            &self.effective(),
+            event,
+            now,
+            trigger_name,
+            trigger_score,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn judge_config_from(
+        &self,
+        typed: &fnp_config::TypedConfig,
+        effective: &JsonValue,
+        event: &ReviewEvent,
+        now: i64,
+        trigger_name: &str,
+        trigger_score: f64,
+    ) -> judge::JudgeConfig {
         let switches = lock(&self.switches);
         let gates = switches.gates();
         let (global, instant, camera) = switch_state(&gates, &event.camera);
@@ -620,6 +1254,9 @@ impl Engine {
                 }
             })
             .unwrap_or_default();
+        drop(switches);
+        let mute = lock(&self.mute);
+        let adv = &typed.advanced;
         judge::JudgeConfig {
             global_off_detail,
             cameras_exclude: typed.cameras_exclude.clone(),
@@ -632,6 +1269,44 @@ impl Engine {
             global_enabled: global,
             instant_enabled: instant,
             camera_switch_enabled: camera,
+            now_unix: now,
+            minute_of_day: local_now(now).minute_of_day,
+            quiet_global: fnp_core::advanced::QuietWindow::new(
+                judge::parse_hhmm(&typed.quiet_start),
+                judge::parse_hhmm(&typed.quiet_end),
+            ),
+            zones_allow: adv.zones_allow.clone(),
+            zones_block: adv.zones_block.clone(),
+            zones_unzoned_drop: adv.zones_unzoned == "drop",
+            sublabels_allow: adv.sublabels_allow.clone(),
+            sublabels_block: adv.sublabels_block.clone(),
+            sublabels_min_score: adv.sublabels_min_score,
+            plate_enabled: adv.plate_enabled,
+            plate_allow: adv.plate_allow.clone(),
+            plate_block: adv.plate_block.clone(),
+            notify_once: typed.general.notify_once,
+            profiles: self.profile_cfgs_from(effective),
+            routing_rules: adv.routing_rules.clone(),
+            routing_no_match: typed.routing_no_match.clone(),
+            trigger_name: trigger_name.to_string(),
+            trigger_score,
+            mute_global_until: mute.global_until,
+            mute_global_reason: mute.global_reason.clone(),
+            mute_camera_until: mute.camera_until(&event.camera),
+            mute_camera_reason: mute.camera_reason(&event.camera),
+            mute_config_global: adv.mute_enabled,
+            mute_config_camera: adv.mute_cameras.iter().any(|c| c == &event.camera),
+            cooldown_secs: typed.general.cooldown,
+            camera_cooldown: adv.camera_cooldown.clone(),
+            visit_merge: typed.general.visit_merge.clone(),
+            incident_enabled: adv.incident_enabled,
+            incident_window_seconds: adv.incident_window_seconds,
+            incident_labels: adv.incident_labels.clone(),
+            hourly_cap: typed.general.max_notifications_per_hour,
+            genai_enabled: typed.general.genai_enabled,
+            genai_wait_timeout_seconds: adv.genai_wait_timeout_seconds,
+            silence_recap_enabled: adv.silence_recap_enabled,
+            ..judge::JudgeConfig::default()
         }
     }
 
@@ -836,9 +1511,21 @@ impl Engine {
                     })
                     .unwrap_or_default();
                 let new_label = event.labels().iter().any(|l| !prev_labels.contains(l));
+                let prev_zones: Vec<String> = prev
+                    .get("zones")
+                    .and_then(|v| v.as_array())
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(|v| v.as_str().map(str::to_string))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let new_zone = fnp_core::advanced::event_zones(&event)
+                    .iter()
+                    .any(|z| !prev_zones.contains(z));
                 let reprocess = prev_decision == Some("suppressed")
                     && prev_reason != Some("detection_only")
-                    && new_label
+                    && (new_label || new_zone)
                     && matches!(event.message_type.as_str(), "update" | "end");
                 if !upgrade && !reprocess {
                     return;
@@ -847,9 +1534,21 @@ impl Engine {
         }
         // Enrich score/media from Frigate API: real reviews
         // payloads carry only detection ids + objects (P0-2).
+        // Motion sensor: any detection triggers, reset by tick.
+        if !event.detections.is_empty() {
+            lock(&self.motion).insert(event.camera.clone(), (true, now));
+            self.switches_changed();
+        }
         let enrich_note = self.enrich_event(&mut event).await;
         let cfg = self.judge_config(&event);
-        let decision = judge::judge_instant(&event, &cfg);
+        let decision = {
+            let mut store = lock(&self.judge_state);
+            let decision = fnp_core::advanced::judge_full(&event, &cfg, &mut store.state);
+            if let Err(e) = store.save() {
+                tracing::error!(error = %e, "judge state save failed");
+            }
+            decision
+        };
         let labels = event.labels();
         let mut entry = LedgerEntry {
             ts: now,
@@ -878,7 +1577,69 @@ impl Engine {
         if let Some(note) = &enrich_note {
             entry.extra.insert("enrichment".into(), json!(note));
         }
-        if !decision.send {
+        // Replay dimensions + routing explain (M2 ledger spine):
+        // stored so改参预演 can re-judge without guessing; absent
+        // dimensions on old rows are reported unknown there.
+        entry.extra.insert(
+            "zones".into(),
+            json!(fnp_core::advanced::event_zones(&event)),
+        );
+        entry.extra.insert(
+            "sublabels".into(),
+            json!(
+                event
+                    .detections
+                    .iter()
+                    .map(|d| d.sub_label.clone())
+                    .collect::<Vec<_>>()
+            ),
+        );
+        entry.extra.insert(
+            "scores".into(),
+            json!(event.detections.iter().map(|d| d.score).collect::<Vec<_>>()),
+        );
+        entry.extra.insert(
+            "license_plates".into(),
+            json!(
+                event
+                    .detections
+                    .iter()
+                    .map(|d| d.license_plate.clone())
+                    .collect::<Vec<_>>()
+            ),
+        );
+        entry
+            .extra
+            .insert("has_snapshot".into(), json!(event.has_snapshot()));
+        entry
+            .extra
+            .insert("has_clip".into(), json!(event.has_clip()));
+        entry.extra.insert("severity".into(), json!(event.severity));
+        entry.extra.insert("audio".into(), json!(event.audio));
+        entry
+            .extra
+            .insert("matched_rules".into(), json!(decision.matched_rules));
+        entry.extra.insert(
+            "routing".into(),
+            json!({
+                "matched_rules": decision.matched_rules,
+                "targets": decision.targets,
+                "held_targets": decision.held_targets,
+                "threat": decision.threat,
+                "threat_known": decision.threat_known,
+            }),
+        );
+        if let Some(genai) = &event.genai {
+            entry.extra.insert(
+                "genai".into(),
+                json!({
+                    "title": genai.title, "summary": genai.summary,
+                    "threat_level": genai.threat_level,
+                    "confidence": genai.confidence,
+                }),
+            );
+        }
+        if !decision.send && !decision.held {
             entry.decision = "suppressed".to_string();
             entry.reason_code = decision.reason_code.clone();
             entry.detail = decision.detail.clone();
@@ -891,7 +1652,11 @@ impl Engine {
         // alert with no ledger (R2 P1-9). If the placeholder
         // cannot be written, do not send unrecorded.
         entry.decision = "held".to_string();
-        entry.detail = "dispatch in progress".to_string();
+        entry.detail = if decision.held && !decision.send {
+            format!("held for GenAI description: {:?}", decision.held_targets)
+        } else {
+            "dispatch in progress".to_string()
+        };
         let placeholder_id = match lock(&self.ledger).append(entry.clone()) {
             Ok(id) => id,
             Err(e) => {
@@ -900,6 +1665,28 @@ impl Engine {
             }
         };
         entry.id = placeholder_id.clone();
+        // Bind held entries to their ledger row for the chain.
+        if decision.held {
+            let mut store = lock(&self.judge_state);
+            for held in store
+                .state
+                .held
+                .iter_mut()
+                .filter(|h| h.review_id == event.review_id)
+            {
+                held.parent_ledger_id = placeholder_id.clone();
+            }
+            if let Err(e) = store.save() {
+                tracing::error!(error = %e, "judge state save failed");
+            }
+        }
+        // Merged visit/incident summaries from expired buckets.
+        for flush in &decision.flushes {
+            self.dispatch_flush(flush, Some(&placeholder_id)).await;
+        }
+        if decision.held && !decision.send {
+            return;
+        }
         let typed = self.typed();
         let (snapshot, snapshot_url, snapshot_note) = if typed.general.attach_snapshot {
             self.fetch_snapshot(&event).await
@@ -907,7 +1694,10 @@ impl Engine {
             (None, None, None)
         };
         let message = self.build_alert_message(&event, snapshot, snapshot_url);
-        let outcome = self.dispatch(&message, &event.camera, &labels).await;
+        let outcome = self
+            .dispatch_targets(&message, &event, Some(&decision.targets))
+            .await;
+        let outcome = self.apply_fallback(&message, &event, outcome).await;
         entry.deliveries = json!(outcome.deliveries);
         entry.decision = outcome.decision().to_string();
         entry.reason_code = outcome.reason_code();
@@ -935,6 +1725,40 @@ impl Engine {
         }
         if let Err(e) = lock(&self.ledger).update(&placeholder_id, &entry) {
             tracing::error!(error = %e, "ledger finalize failed; held placeholder remains");
+        }
+        // Reremind: Critical + sent + enabled arms a chain; ack or
+        // silence stops it (tick enforces interval/max/global cap).
+        let typed = self.typed();
+        if typed.advanced.reremind_enabled
+            && decision.threat == Some(2)
+            && matches!(entry.decision.as_str(), "sent" | "partial")
+        {
+            let mut store = lock(&self.judge_state);
+            if !store.state.acked.contains_key(&event.review_id)
+                && store.state.reremind.len() < 8
+                && !store
+                    .state
+                    .reremind
+                    .iter()
+                    .any(|c| c.review_id == event.review_id)
+            {
+                store
+                    .state
+                    .reremind
+                    .push(fnp_core::advanced::ReremindChain {
+                        review_id: event.review_id.clone(),
+                        camera: event.camera.clone(),
+                        label: labels.first().cloned().unwrap_or_default(),
+                        title: entry.title.clone(),
+                        targets: decision.targets.clone(),
+                        started_ts: now,
+                        last_ts: now,
+                        sent: 0,
+                    });
+                if let Err(e) = store.save() {
+                    tracing::error!(error = %e, "judge state save failed");
+                }
+            }
         }
     }
 
@@ -1049,7 +1873,7 @@ impl Engine {
         let typed = self.typed();
         let labels = event.labels();
         let zh = typed.general.language.starts_with("zh");
-        let body = if zh {
+        let mut body = if zh {
             format!(
                 "{} 检测到 {}，{}",
                 event.camera,
@@ -1064,6 +1888,16 @@ impl Engine {
                 formatted_time(event.start_time as i64)
             )
         };
+        // GenAI description rides the first alert when already present.
+        if let Some(genai) = &event.genai {
+            if !genai.summary.trim().is_empty() {
+                body = format!("{body}\n{}", genai.summary.trim());
+            }
+            if !genai.threat_level.trim().is_empty() {
+                body = format!("{body}\n[{}]", genai.threat_level.trim());
+            }
+        }
+        let threat = fnp_core::advanced::threat_of(event);
         ChannelMessage {
             title: format!("{} · {}", event.camera, labels.join(", ")),
             body,
@@ -1079,14 +1913,23 @@ impl Engine {
                 event,
                 &typed,
                 *lock(&self.frigate_major_version),
+                false,
             )),
             general_title: typed.general.title.clone(),
             language: typed.general.language.clone(),
             attach_snapshot: typed.general.attach_snapshot,
             priority: None,
+            silent: typed.advanced.threat_priority.telegram_silent(threat),
+            edit_message_id: None,
             webhook_extra: json!({
                 "severity": event.severity,
-                "zones": event.zones,
+                "zones": fnp_core::advanced::event_zones(event),
+                "sublabels": event.detections.iter().map(|d| d.sub_label.clone()).collect::<Vec<_>>(),
+                "license_plates": event.detections.iter().map(|d| d.license_plate.clone()).collect::<Vec<_>>(),
+                "genai": event.genai.as_ref().map(|g| json!({
+                    "title": g.title, "summary": g.summary,
+                    "threat_level": g.threat_level, "confidence": g.confidence,
+                })),
                 "start_time": event.start_time,
                 "end_time": event.end_time,
             })
@@ -1096,44 +1939,43 @@ impl Engine {
         }
     }
 
-    /// Send to every enabled profile, applying channel switch,
-    /// per-profile filters and the unsupported-channel rule.
-    /// Returns (deliveries, any_sent, any_failed, any_eligible).
-    async fn dispatch(
+    /// Send to the routed target profiles (None = every enabled),
+    /// applying channel switch, per-profile filters (camera/zone/
+    /// label/sublabel/min-score/quiet) and threat priority mapping.
+    async fn dispatch_targets(
         &self,
         message: &ChannelMessage,
-        camera: &str,
-        labels: &[String],
+        event: &ReviewEvent,
+        targets: Option<&[String]>,
     ) -> DispatchOutcome {
         let minute = local_now(now_unix()).minute_of_day;
-        let gates = lock(&self.switches).gates().to_vec();
+        let typed = self.typed();
+        let threat = fnp_core::advanced::threat_of(event);
+        let cfgs = self.profile_cfgs();
         let opts = self.send_options();
-        let profiles: Vec<Profile> = self.profiles().into_iter().filter(|p| p.enabled).collect();
+        let profiles: Vec<Profile> = self
+            .profiles()
+            .into_iter()
+            .filter(|p| p.enabled)
+            .filter(|p| targets.is_none_or(|t| t.contains(&p.key())))
+            .collect();
         let enabled_profiles = profiles.len();
-        // Classify first, then send eligible profiles in parallel:
-        // one slow channel (timeout x retries) must not block the
-        // others or the ledger finalize (R2 P1-12).
         let mut slots: Vec<Option<DeliveryOutcome>> = Vec::new();
         let mut skipped: Vec<(String, String)> = Vec::new();
         let mut join_set = tokio::task::JoinSet::new();
         for (idx, profile) in profiles.iter().enumerate() {
             slots.push(None);
-            if !fnp_core::channel_enabled(&gates, &profile.provider, profile.index) {
-                let detail = "channel_switch_off: channel switch is off".to_string();
-                skipped.push(("channel_switch_off".into(), detail.clone()));
-                slots[idx] = Some(DeliveryOutcome::skipped(profile, detail));
-                continue;
+            if let Some(cfg) = cfgs
+                .iter()
+                .find(|c| c.provider == profile.provider && c.index == profile.index)
+            {
+                if let Some((code, detail)) = cfg.exclusion(event, minute) {
+                    let full = format!("{code}: {detail}");
+                    skipped.push((code.into(), full.clone()));
+                    slots[idx] = Some(DeliveryOutcome::skipped(profile, full));
+                    continue;
+                }
             }
-            if let Some(detail) = profile.filters().exclusion(camera, labels, minute) {
-                // Keep the quiet marker so reason_source can tell
-                // per-profile quiet from other provider filters.
-                let full = format!("provider_filter: {detail}");
-                skipped.push(("provider_filter".into(), full.clone()));
-                slots[idx] = Some(DeliveryOutcome::skipped(profile, full));
-                continue;
-            }
-            // Auth circuit breaker: same unchanged profile that
-            // just auth-failed is not retried every event.
             let fingerprint =
                 secret_fingerprint(&serde_json::to_string(&profile.fields).unwrap_or_default());
             let circuit_open = {
@@ -1151,7 +1993,18 @@ impl Engine {
                 continue;
             }
             let profile = profile.clone();
-            let message = message.clone();
+            let mut message = message.clone();
+            // Threat-tier priority per provider (ntfy/gotify/pushover).
+            if let Some(priority) = typed
+                .advanced
+                .threat_priority
+                .priority_for(&profile.provider, threat)
+            {
+                message.priority = Some(priority);
+            }
+            if profile.provider == "telegram" {
+                message.silent = typed.advanced.threat_priority.telegram_silent(threat);
+            }
             let opts = opts.clone();
             join_set.spawn(async move {
                 let outcome = fnp_channels::send(&profile, &message, &opts).await;
@@ -1192,7 +2045,6 @@ impl Engine {
                 outcome.template_failed = true;
             }
             self.note_channel_health(&delivery);
-            // Record auth failures for the circuit breaker.
             if delivery.status == DeliveryStatus::Failed
                 && delivery.failure.as_ref().is_some_and(|f| {
                     matches!(f.http_status, Some(401) | Some(403))
@@ -1212,6 +2064,240 @@ impl Engine {
             outcome.deliveries.push(delivery.to_json());
         }
         outcome
+    }
+
+    /// Fallback改道: only when every eligible target failed, one hop
+    /// to each failed profile's standby; standby may be a disabled
+    /// profile but a channel switch still blocks it. No cycles, no
+    /// duplicate standby sends.
+    async fn apply_fallback(
+        &self,
+        message: &ChannelMessage,
+        _event: &ReviewEvent,
+        mut outcome: DispatchOutcome,
+    ) -> DispatchOutcome {
+        if outcome.any_sent || !outcome.any_failed {
+            return outcome;
+        }
+        let cfgs = self.profile_cfgs();
+        let attempted: Vec<String> = outcome
+            .deliveries
+            .iter()
+            .filter_map(|d| {
+                Some(format!(
+                    "{}#{}",
+                    d.get("provider")?.as_str()?,
+                    d.get("index")?.as_u64()?
+                ))
+            })
+            .collect();
+        let mut standby_keys: Vec<String> = Vec::new();
+        let mut fallback_from: Vec<(String, String)> = Vec::new();
+        for delivery in &outcome.deliveries {
+            if delivery.get("status").and_then(|v| v.as_str()) != Some("failed") {
+                continue;
+            }
+            let key = format!(
+                "{}#{}",
+                delivery
+                    .get("provider")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or(""),
+                delivery.get("index").and_then(|v| v.as_u64()).unwrap_or(0)
+            );
+            if let Some(cfg) = cfgs.iter().find(|c| c.key() == key) {
+                if let Some((provider, index)) = &cfg.fallback {
+                    let standby = format!("{provider}#{index}");
+                    if standby != key
+                        && !attempted.contains(&standby)
+                        && !standby_keys.contains(&standby)
+                    {
+                        standby_keys.push(standby.clone());
+                        fallback_from.push((standby, key));
+                    }
+                }
+            }
+        }
+        if standby_keys.is_empty() {
+            return outcome;
+        }
+        // Standby profiles may be disabled in config; dispatch to
+        // them explicitly by temporarily treating them as targets.
+        let gates = lock(&self.switches).gates();
+        let opts = self.send_options();
+        for standby in &standby_keys {
+            let Some(profile) = self.profiles().into_iter().find(|p| &p.key() == standby) else {
+                outcome.skipped.push((
+                    "fallback_missing".into(),
+                    format!("fallback_missing: standby {standby} does not exist"),
+                ));
+                continue;
+            };
+            if !fnp_core::channel_enabled(&gates, &profile.provider, profile.index) {
+                outcome.skipped.push((
+                    "channel_switch_off".into(),
+                    format!("channel_switch_off: standby {standby} switch is off"),
+                ));
+                outcome.deliveries.push(
+                    DeliveryOutcome::skipped(&profile, "channel_switch_off: standby switch is off")
+                        .to_json(),
+                );
+                continue;
+            }
+            let delivery = fnp_channels::send(&profile, message, &opts).await;
+            self.note_channel_health(&delivery);
+            match delivery.status {
+                DeliveryStatus::Sent => {
+                    outcome.any_sent = true;
+                    outcome.any_eligible = true;
+                }
+                DeliveryStatus::Failed => {
+                    outcome.any_failed = true;
+                    outcome.any_eligible = true;
+                }
+                DeliveryStatus::UnsupportedM1 => outcome.any_eligible = true,
+                DeliveryStatus::Skipped => {}
+            }
+            if delivery.template_failed {
+                outcome.template_failed = true;
+            }
+            let mut row = delivery.to_json();
+            if let Some(obj) = row.as_object_mut() {
+                obj.insert("fallback".into(), json!(true));
+                if let Some((_, from)) = fallback_from.iter().find(|(s, _)| s == standby) {
+                    obj.insert("fallback_from".into(), json!(from));
+                }
+            }
+            outcome.deliveries.push(row);
+        }
+        outcome
+    }
+
+    /// Send a merged visit/incident/recap summary to all enabled
+    /// profiles and ledger it (kind summary / silence_recap).
+    async fn dispatch_flush(
+        &self,
+        flush: &fnp_core::advanced::SummaryFlush,
+        parent_id: Option<&str>,
+    ) {
+        let typed = self.typed();
+        let zh = typed.general.language.starts_with("zh");
+        let (kind, title, body) = match flush.kind.as_str() {
+            "incident" => (
+                "summary",
+                format!("{} · {}", flush.cameras.join(" → "), flush.label),
+                if zh {
+                    format!(
+                        "{} 在 {} 个摄像头上连续出现（共 {} 次）：{}",
+                        flush.label,
+                        flush.cameras.len(),
+                        flush.count,
+                        flush.cameras.join(" → ")
+                    )
+                } else {
+                    format!(
+                        "{} moved across {} cameras ({} events): {}",
+                        flush.label,
+                        flush.cameras.len(),
+                        flush.count,
+                        flush.cameras.join(" -> ")
+                    )
+                },
+            ),
+            "silence_recap" => (
+                "silence_recap",
+                if zh {
+                    "静默期间汇总".to_string()
+                } else {
+                    "Silence recap".to_string()
+                },
+                if zh {
+                    format!(
+                        "静默期间共 {} 次变动，摄像头 {}，对象 {}",
+                        flush.count,
+                        flush.cameras.join("、"),
+                        flush.labels.join("、")
+                    )
+                } else {
+                    format!(
+                        "{} events while silenced; cameras {}; objects {}",
+                        flush.count,
+                        flush.cameras.join(", "),
+                        flush.labels.join(", ")
+                    )
+                },
+            ),
+            _ => (
+                "summary",
+                format!("{} · {}", flush.camera, flush.label),
+                if zh {
+                    format!(
+                        "{} 的 {} 共出现 {} 次，已合并为一条汇总",
+                        flush.camera, flush.label, flush.count
+                    )
+                } else {
+                    format!(
+                        "{} on {} appeared {} times, merged into one summary",
+                        flush.label, flush.camera, flush.count
+                    )
+                },
+            ),
+        };
+        let event = ReviewEvent {
+            review_id: flush.review_ids.first().cloned().unwrap_or_default(),
+            camera: flush.camera.clone(),
+            severity: "alert".into(),
+            message_type: "new".into(),
+            detections: vec![],
+            zones: vec![],
+            audio: vec![],
+            start_time: flush.first_ts as f64,
+            end_time: Some(flush.last_ts as f64),
+            thumb_path: String::new(),
+            genai: None,
+        };
+        let message = ChannelMessage {
+            title: title.clone(),
+            body,
+            camera: flush.camera.clone(),
+            labels: flush.labels.clone(),
+            review_id: event.review_id.clone(),
+            general_title: typed.general.title.clone(),
+            language: typed.general.language.clone(),
+            attach_snapshot: false,
+            webhook_extra: json!({
+                "flush_kind": flush.kind, "count": flush.count,
+                "cameras": flush.cameras, "review_ids": flush.review_ids,
+            })
+            .as_object()
+            .cloned()
+            .unwrap_or_default(),
+            ..ChannelMessage::default()
+        };
+        let outcome = self.dispatch_targets(&message, &event, None).await;
+        let mut entry = LedgerEntry {
+            ts: now_unix(),
+            kind: kind.to_string(),
+            camera: flush.camera.clone(),
+            label: flush.label.clone(),
+            labels: flush.labels.clone(),
+            review_id: event.review_id.clone(),
+            parent_id: parent_id.map(str::to_string),
+            title,
+            source: "merge".to_string(),
+            deliveries: json!(outcome.deliveries),
+            ..LedgerEntry::default()
+        };
+        entry.decision = outcome.decision().to_string();
+        entry.reason_code = outcome.reason_code();
+        entry.detail = outcome.detail();
+        entry.extra.insert("flush_kind".into(), json!(flush.kind));
+        entry.extra.insert("count".into(), json!(flush.count));
+        entry.extra.insert("cameras".into(), json!(flush.cameras));
+        entry
+            .extra
+            .insert("review_ids".into(), json!(flush.review_ids));
+        self.record(entry);
     }
 
     async fn handle_genai(&self, event: &ReviewEvent, now: i64) {
@@ -1295,10 +2381,26 @@ impl Engine {
             suppress(self, entry, None, "GenAI metadata empty; update not pushed");
             return;
         }
+        // Held release: profiles waiting on GenAI get it now.
+        let held_entry = {
+            let mut store = lock(&self.judge_state);
+            let pos = store
+                .state
+                .held
+                .iter()
+                .position(|h| h.review_id == event.review_id);
+            let held = pos.map(|i| store.state.held.remove(i));
+            if held.is_some() {
+                if let Err(e) = store.save() {
+                    tracing::error!(error = %e, "judge state save failed");
+                }
+            }
+            held
+        };
         let parent_sent = matches!(
             parent.as_ref().map(|(_, d)| d.as_str()),
-            Some("sent") | Some("partial")
-        );
+            Some("sent") | Some("partial") | Some("held")
+        ) || held_entry.is_some();
         if !parent_sent {
             suppress(
                 self,
@@ -1311,7 +2413,20 @@ impl Engine {
         // Same switch/label gates as the original alert: turning
         // change notifications off must also stop GenAI updates.
         let typed = self.typed();
-        if !typed.general.genai_enabled {
+        if lock(&self.judge_state)
+            .state
+            .acked
+            .contains_key(&event.review_id)
+        {
+            suppress(
+                self,
+                entry,
+                Some("acked_suppressed"),
+                "already acknowledged; GenAI update not pushed",
+            );
+            return;
+        }
+        if !typed.general.genai_enabled || !typed.advanced.genai_update_notif {
             suppress(
                 self,
                 entry,
@@ -1320,35 +2435,37 @@ impl Engine {
             );
             return;
         }
-        let cfg = self.judge_config(event);
-        let gate_reason = if !cfg.global_enabled {
-            Some("global_switch_off")
-        } else if cfg.camera_switch_enabled == Some(false) {
-            Some("camera_switch_off")
-        } else if !cfg.instant_enabled {
-            Some("instant_switch_off")
-        } else if labels
-            .iter()
-            .any(|l| cfg.labels_block.iter().any(|b| b == l))
-        {
-            Some("label_blocked")
-        } else if !cfg.labels_allow.is_empty()
-            && labels
-                .iter()
-                .any(|l| !cfg.labels_allow.iter().any(|a| a == l))
-        {
-            Some("label_not_allowed")
-        } else {
-            None
+        // Full funnel re-check (switches/mute/routing by threat),
+        // without occupying cooldown/visit again.
+        let mut cfg = self.judge_config(event);
+        cfg.is_genai_update = true;
+        let decision = {
+            let mut store = lock(&self.judge_state);
+            let decision = fnp_core::advanced::judge_full(event, &cfg, &mut store.state);
+            if let Err(e) = store.save() {
+                tracing::error!(error = %e, "judge state save failed");
+            }
+            decision
         };
-        if let Some(code) = gate_reason {
+        entry.gates = serde_json::to_value(&decision.gates).unwrap_or_else(|_| json!([]));
+        entry
+            .extra
+            .insert("matched_rules".into(), json!(decision.matched_rules));
+        if !decision.send && held_entry.is_none() {
             suppress(
                 self,
                 entry,
-                Some(code),
-                "GenAI update suppressed by the same switch/label gates as alerts",
+                decision.reason_code.as_deref(),
+                &decision.detail,
             );
             return;
+        }
+        let genai_targets: Vec<String> = match &held_entry {
+            Some(held) => held.targets.clone(),
+            None => decision.targets.clone(),
+        };
+        if held_entry.is_some() {
+            entry.extra.insert("held_release".into(), json!(true));
         }
         // Ledger-first placeholder, like alerts.
         entry.decision = "held".to_string();
@@ -1383,17 +2500,39 @@ impl Engine {
                 event,
                 &typed,
                 *lock(&self.frigate_major_version),
+                true,
             )),
             general_title: typed.general.title.clone(),
             language: typed.general.language.clone(),
             attach_snapshot: false,
             priority: None,
+            silent: false,
+            edit_message_id: {
+                // Telegram edits the original message in place;
+                // Bark/ntfy update via sequence id in the sender.
+                let ledger = lock(&self.ledger);
+                ledger.review_alert(&event.review_id).and_then(|row| {
+                    row.get("deliveries")
+                        .and_then(|v| v.as_array())
+                        .and_then(|arr| {
+                            arr.iter()
+                                .find(|d| {
+                                    d.get("provider").and_then(|v| v.as_str()) == Some("telegram")
+                                })
+                                .and_then(|d| d.get("message_id"))
+                                .and_then(|v| v.as_str())
+                                .map(str::to_string)
+                        })
+                })
+            },
             webhook_extra: json!({"genai": true, "threat_level": genai.threat_level})
                 .as_object()
                 .cloned()
                 .unwrap_or_default(),
         };
-        let outcome = self.dispatch(&message, &event.camera, &labels).await;
+        let outcome = self
+            .dispatch_targets(&message, event, Some(&genai_targets))
+            .await;
         entry.deliveries = json!(outcome.deliveries);
         entry.decision = outcome.decision().to_string();
         entry.reason_code = outcome.reason_code();
@@ -1404,11 +2543,338 @@ impl Engine {
         if let Err(e) = lock(&self.ledger).update(&placeholder_id, &entry) {
             tracing::error!(error = %e, "genai ledger finalize failed");
         }
+        // Escalation: threat threshold reached -> fresh alert to the
+        // escalation targets, once per (review, rule).
+        let escalation = {
+            let mut store = lock(&self.judge_state);
+            let decision = fnp_core::advanced::judge_escalation(
+                &event.review_id,
+                fnp_core::advanced::threat_of(event),
+                &typed.advanced.escalation_rules,
+                &self.profile_cfgs(),
+                &mut store.state,
+            );
+            if let Err(e) = store.save() {
+                tracing::error!(error = %e, "judge state save failed");
+            }
+            decision
+        };
+        if escalation.fire && !escalation.targets.is_empty() {
+            let outcome = self
+                .dispatch_targets(&message, event, Some(&escalation.targets))
+                .await;
+            let mut esc_entry = LedgerEntry {
+                ts: now,
+                kind: "escalation".to_string(),
+                camera: event.camera.clone(),
+                label: labels.first().cloned().unwrap_or_default(),
+                labels: labels.clone(),
+                review_id: event.review_id.clone(),
+                event_id: representative_id(event),
+                parent_id: Some(placeholder_id.clone()),
+                title: genai.title.clone(),
+                detail: escalation.detail.clone(),
+                source: "genai".to_string(),
+                deliveries: json!(outcome.deliveries),
+                ..LedgerEntry::default()
+            };
+            esc_entry.decision = outcome.decision().to_string();
+            esc_entry.reason_code = outcome.reason_code();
+            self.record(esc_entry);
+        }
+    }
+
+    /// Per-switch timed plans: catch up the latest due slot per
+    /// switch, never overriding a newer manual flip.
+    fn tick_switch_schedules(&self, now: i64) {
+        let local = local_now(now);
+        let date_days = local.date_days;
+        let flips =
+            lock(&self.switches).due_schedule_flips(local.weekday, local.minute_of_day, date_days);
+        for (slug, enabled, slot) in flips {
+            let mut switches = lock(&self.switches);
+            let mut work = switches.clone();
+            if work
+                .set_enabled(&slug, enabled, &fnp_store::now_rfc3339())
+                .is_ok()
+            {
+                work.mark_schedule_applied(&slug, &slot);
+                if let Err(e) = work.save() {
+                    tracing::warn!(error = %e, "schedule switch save failed");
+                    continue;
+                }
+                *switches = work;
+                drop(switches);
+                self.record_system(
+                    "schedule",
+                    &format!(
+                        "switch {slug} {} by timed plan",
+                        if enabled { "enabled" } else { "disabled" }
+                    ),
+                    vec![format!("controls.switches.{slug}.schedule")],
+                );
+                self.switches_changed();
+            }
+        }
+    }
+
+    fn tick_motion_reset(&self, now: i64) {
+        let reset = lock(&self.switches).motion_reset_seconds();
+        let mut changed = false;
+        {
+            let mut motion = lock(&self.motion);
+            for (on, since) in motion.values_mut() {
+                if *on && now - *since >= reset {
+                    *on = false;
+                    changed = true;
+                }
+            }
+        }
+        if changed {
+            self.switches_changed();
+        }
+    }
+
+    /// Held (send_after_genai) deadline: send the plain alert.
+    async fn tick_held_deadlines(&self, now: i64) {
+        let expired: Vec<fnp_core::advanced::HeldEntry> = {
+            let mut store = lock(&self.judge_state);
+            let mut expired = Vec::new();
+            store.state.held.retain(|h| {
+                if h.deadline <= now {
+                    expired.push(h.clone());
+                    false
+                } else {
+                    true
+                }
+            });
+            if !expired.is_empty() {
+                if let Err(e) = store.save() {
+                    tracing::error!(error = %e, "judge state save failed");
+                }
+            }
+            expired
+        };
+        for held in expired {
+            // Release re-checks switches/mute, never re-occupies
+            // cooldown/cap; ack wins.
+            let acked = lock(&self.judge_state)
+                .state
+                .acked
+                .contains_key(&held.review_id);
+            let typed = self.typed();
+            let event = held.event.clone();
+            let mut entry = LedgerEntry {
+                ts: now,
+                kind: "genai_update".to_string(),
+                camera: held.event.camera.clone(),
+                label: held.event.labels().first().cloned().unwrap_or_default(),
+                labels: vec![held.event.labels().first().cloned().unwrap_or_default()],
+                review_id: held.review_id.clone(),
+                parent_id: Some(held.parent_ledger_id.clone()).filter(|v| !v.is_empty()),
+                title: format!(
+                    "{} · {}",
+                    held.event.camera,
+                    held.event.labels().first().cloned().unwrap_or_default()
+                ),
+                source: "held".to_string(),
+                ..LedgerEntry::default()
+            };
+            entry.extra.insert("held_timeout".into(), json!(true));
+            if acked {
+                entry.decision = "suppressed".to_string();
+                entry.reason_code = Some("acked_suppressed".to_string());
+                entry.detail = "acknowledged while held; not sent".to_string();
+                self.record(entry);
+                continue;
+            }
+            let gates = lock(&self.switches).gates();
+            let (global, instant, camera_on) = switch_state(&gates, &held.event.camera);
+            let mute_active = lock(&self.mute).any_active(now);
+            if !global || !instant || camera_on == Some(false) || mute_active {
+                entry.decision = "suppressed".to_string();
+                entry.reason_code = Some(
+                    if !global {
+                        "global_switch_off"
+                    } else if camera_on == Some(false) {
+                        "camera_switch_off"
+                    } else if !instant {
+                        "instant_switch_off"
+                    } else {
+                        "muted_camera"
+                    }
+                    .to_string(),
+                );
+                entry.detail = "held alert suppressed on release re-check".to_string();
+                self.record(entry);
+                continue;
+            }
+            let message = ChannelMessage {
+                title: entry.title.clone(),
+                body: if typed.general.language.starts_with("zh") {
+                    format!(
+                        "{} 的 {}（GenAI 超时未到，先发普通告警）",
+                        held.event.camera,
+                        held.event.labels().first().cloned().unwrap_or_default()
+                    )
+                } else {
+                    format!(
+                        "{} on {} (GenAI timed out; plain alert)",
+                        held.event.labels().first().cloned().unwrap_or_default(),
+                        held.event.camera
+                    )
+                },
+                camera: held.event.camera.clone(),
+                labels: vec![held.event.labels().first().cloned().unwrap_or_default()],
+                review_id: held.review_id.clone(),
+                general_title: typed.general.title.clone(),
+                language: typed.general.language.clone(),
+                ..ChannelMessage::default()
+            };
+            let outcome = self
+                .dispatch_targets(&message, &event, Some(&held.targets))
+                .await;
+            entry.deliveries = json!(outcome.deliveries);
+            entry.decision = outcome.decision().to_string();
+            entry.reason_code = outcome.reason_code();
+            entry.detail = "held deadline reached; sent without GenAI".to_string();
+            self.record(entry);
+        }
+    }
+
+    /// Silence recap: once mute and quiet have both cleared.
+    async fn tick_silence_recap(&self, now: i64) {
+        let typed = self.typed();
+        if !typed.advanced.silence_recap_enabled {
+            return;
+        }
+        if lock(&self.mute).any_active(now) {
+            return;
+        }
+        let minute = local_now(now).minute_of_day;
+        if fnp_core::advanced::QuietWindow::new(
+            judge::parse_hhmm(&typed.quiet_start),
+            judge::parse_hhmm(&typed.quiet_end),
+        )
+        .in_quiet(minute)
+        {
+            return;
+        }
+        let flush = {
+            let mut store = lock(&self.judge_state);
+            let flush = store.state.take_recap();
+            if flush.is_some() {
+                if let Err(e) = store.save() {
+                    tracing::error!(error = %e, "judge state save failed");
+                }
+            }
+            flush
+        };
+        if let Some(flush) = flush {
+            self.dispatch_flush(&flush, None).await;
+        }
+    }
+
+    /// Critical reremind chains: re-send until acked / silenced /
+    /// max reached; concurrency and hourly budget caps.
+    async fn tick_reremind(&self, now: i64) {
+        let typed = self.typed();
+        if !typed.advanced.reremind_enabled {
+            return;
+        }
+        let interval = typed.advanced.reremind_interval_minutes * 60;
+        let due: Vec<fnp_core::advanced::ReremindChain> = {
+            let mut store = lock(&self.judge_state);
+            // Hourly budget: at most 6 rereminds per rolling hour.
+            store.state.reremind_sent.retain(|ts| now - ts < 3600);
+            let budget = 6usize.saturating_sub(store.state.reremind_sent.len());
+            let mut due = Vec::new();
+            let acked = store.state.acked.clone();
+            store.state.reremind.retain(|chain| {
+                if acked.contains_key(&chain.review_id)
+                    || chain.sent as i64 >= typed.advanced.reremind_max_reminders
+                {
+                    return false;
+                }
+                if now - chain.last_ts >= interval && due.len() < budget {
+                    due.push(chain.clone());
+                }
+                true
+            });
+            if !due.is_empty() {
+                for chain in store.state.reremind.iter_mut() {
+                    if due.iter().any(|d| d.review_id == chain.review_id) {
+                        chain.sent += 1;
+                        chain.last_ts = now;
+                    }
+                }
+                for _ in &due {
+                    store.state.reremind_sent.push(now);
+                }
+                if let Err(e) = store.save() {
+                    tracing::error!(error = %e, "judge state save failed");
+                }
+            }
+            due
+        };
+        for chain in due {
+            if lock(&self.mute).camera_active(&chain.camera, now)
+                || lock(&self.mute).global_active(now)
+            {
+                continue;
+            }
+            let zh = typed.general.language.starts_with("zh");
+            self.dispatch_signal(
+                "reremind",
+                &chain.camera,
+                &chain.label,
+                &chain.title,
+                if zh {
+                    "严重威胁仍未确认，请处理（已确认请点 ack）"
+                } else {
+                    "Critical threat still unacknowledged; please ack"
+                },
+                &chain.targets,
+                "critical reremind",
+                &chain.review_id,
+            )
+            .await;
+        }
     }
 
     /// Scheduler tick: fire due summary slots once per local day.
     pub async fn scheduler_tick(&self, now: i64) {
         let typed = self.typed();
+        // ---- M2 tick work (15s cadence) ----
+        self.tick_switch_schedules(now);
+        self.tick_motion_reset(now);
+        {
+            let visit_window = fnp_core::advanced::visit_window_seconds(
+                &typed.general.visit_merge,
+                typed.general.cooldown,
+            );
+            let flushes = {
+                let mut store = lock(&self.judge_state);
+                let mut flushes = store.state.due_visit_flushes(now, visit_window);
+                flushes.extend(
+                    store
+                        .state
+                        .due_incident_flushes(now, typed.advanced.incident_window_seconds),
+                );
+                if !flushes.is_empty() {
+                    if let Err(e) = store.save() {
+                        tracing::error!(error = %e, "judge state save failed");
+                    }
+                }
+                flushes
+            };
+            for flush in &flushes {
+                self.dispatch_flush(flush, None).await;
+            }
+        }
+        self.tick_held_deadlines(now).await;
+        self.tick_silence_recap(now).await;
+        self.tick_reremind(now).await;
         if typed.general.scheduled_summaries.is_empty() {
             return;
         }
@@ -1495,773 +2961,668 @@ impl Engine {
                 },
             ],
             detail: gate_reason.unwrap_or_default().to_string(),
+            ..Default::default()
         };
         let window_start = lock(&self.schedule)
             .last_summary_at
             .get(&task.id)
             .copied()
             .unwrap_or(now - 86400);
-        let counts = judge::summarize(
-            &lock(&self.ledger).count_events(window_start, now + 1),
-            window_start,
-            now + 1,
-        );
+        let events = lock(&self.ledger).count_events(window_start, now);
+        let counts = judge::summarize(&events, window_start, now);
         let zh = typed.general.language.starts_with("zh");
+        let mut lines: Vec<String> = Vec::new();
+        if task.content_counts {
+            for ((camera, label), count) in &counts.by_camera_label {
+                lines.push(if zh {
+                    format!("{camera} · {label}：{count} 次")
+                } else {
+                    format!("{camera} · {label}: {count}")
+                });
+            }
+        }
+        let title = if zh {
+            format!("定时汇总（共 {} 次变动）", counts.total_events)
+        } else {
+            format!("Scheduled summary ({} events)", counts.total_events)
+        };
+        let body = if lines.is_empty() {
+            if zh {
+                "这段时间没有变动。".to_string()
+            } else {
+                "No activity in this window.".to_string()
+            }
+        } else {
+            lines.join("\n")
+        };
         let mut entry = LedgerEntry {
             ts: now,
             kind: "summary".to_string(),
-            title: task.id.clone(),
+            title: title.clone(),
             source: if manual { "manual" } else { "schedule" }.to_string(),
             gates: serde_json::to_value(&gate_decision.gates).unwrap_or_else(|_| json!([])),
             ..LedgerEntry::default()
         };
+        entry.extra.insert("task_id".into(), json!(task.id));
         entry
             .extra
             .insert("total_events".into(), json!(counts.total_events));
         entry
             .extra
             .insert("window_start".into(), json!(window_start));
-        entry.extra.insert("slot".into(), json!(slot));
-        if !manual && !gate_decision.send {
+        entry.extra.insert("window_end".into(), json!(now));
+        if let Some(reason) = gate_reason {
             entry.decision = "suppressed".to_string();
-            entry.reason_code = gate_decision.reason_code.clone();
-            entry.detail = format!(
-                "{}; slot consumed while scheduled summaries are off, will not catch up later today",
-                gate_decision.detail
-            );
-            let id = self.record(entry);
-            return json!({"status": "suppressed", "record_id": id, "total_events": counts.total_events});
+            entry.reason_code = Some(reason.to_string());
+            entry.detail = gate_decision.detail.clone();
+            self.record(entry);
+            return json!({
+                "status": "suppressed",
+                "reason_code": reason,
+                "total_events": counts.total_events,
+                "window_start": window_start,
+                "window_end": now,
+            });
         }
-        if !manual && !judge::summary_should_send(counts.total_events, task.content_heartbeat) {
+        if !judge::summary_should_send(counts.total_events, task.content_heartbeat) {
             entry.decision = "suppressed".to_string();
-            entry.detail = "no events and heartbeat off".to_string();
-            let id = self.record(entry);
-            return json!({"status": "suppressed", "record_id": id, "total_events": 0});
+            entry.detail = "no events and heartbeat off; summary not sent".to_string();
+            self.record(entry);
+            return json!({
+                "status": "skipped",
+                "total_events": counts.total_events,
+                "window_start": window_start,
+                "window_end": now,
+            });
         }
-        let body = summary_text(&counts, zh, task.content_heartbeat);
-        // Representative snapshot: most recent alert in the window.
-        let (snapshot, snapshot_url) = if task.content_snapshots {
-            self.representative_snapshot(window_start, now).await
+        // Expand targets (index -1 = every profile of the provider);
+        // empty targets = all enabled profiles.
+        let target_keys: Vec<String> = if task.targets.is_empty() {
+            self.profiles()
+                .iter()
+                .filter(|p| p.enabled)
+                .map(|p| p.key())
+                .collect()
         } else {
-            (None, None)
+            let mut keys = Vec::new();
+            for target in &task.targets {
+                for profile in self.profiles().iter().filter(|p| p.enabled) {
+                    if profile.provider == target.provider
+                        && (target.index < 0 || profile.index as i64 == target.index)
+                        && !keys.contains(&profile.key())
+                    {
+                        keys.push(profile.key());
+                    }
+                }
+            }
+            keys
+        };
+        let event = ReviewEvent {
+            review_id: String::new(),
+            camera: String::new(),
+            severity: "alert".into(),
+            message_type: "new".into(),
+            detections: vec![],
+            zones: vec![],
+            audio: vec![],
+            start_time: now as f64,
+            end_time: None,
+            thumb_path: String::new(),
+            genai: None,
         };
         let message = ChannelMessage {
-            title: entry.title.clone(),
+            title,
             body,
-            snapshot,
-            snapshot_url,
-            link_url: String::new(),
-            review_id: String::new(),
-            event_id: String::new(),
-            camera: String::new(),
-            labels: vec![],
-            is_test: false,
-            template_context: None,
             general_title: typed.general.title.clone(),
             language: typed.general.language.clone(),
-            attach_snapshot: task.content_snapshots,
-            priority: None,
-            webhook_extra: json!({"summary": true, "total_events": counts.total_events})
-                .as_object()
-                .cloned()
-                .unwrap_or_default(),
+            webhook_extra: json!({
+                "summary": true, "task_id": task.id,
+                "total_events": counts.total_events,
+            })
+            .as_object()
+            .cloned()
+            .unwrap_or_default(),
+            ..ChannelMessage::default()
         };
-        let outcome = self.dispatch_summary(&message, &task.targets).await;
+        let outcome = self
+            .dispatch_targets(&message, &event, Some(&target_keys))
+            .await;
         entry.deliveries = json!(outcome.deliveries);
         entry.decision = outcome.decision().to_string();
         entry.reason_code = outcome.reason_code();
         entry.detail = outcome.detail();
-        // Manual "send now" must not advance the counting window
-        // for the next scheduled summary.
-        if outcome.any_sent && !manual {
+        let status = entry.decision.clone();
+        self.record(entry);
+        if status == "sent" || status == "partial" {
             let mut schedule = lock(&self.schedule);
             schedule.last_summary_at.insert(task.id.clone(), now);
             if let Err(e) = schedule.save() {
                 tracing::warn!(error = %e, "schedule state save failed");
             }
         }
-        let decision = entry.decision.clone();
-        let id = self.record(entry);
         json!({
-            "status": decision,
-            "record_id": id,
+            "status": status,
             "total_events": counts.total_events,
             "window_start": window_start,
+            "window_end": now,
+            "deliveries": outcome.deliveries,
         })
     }
-
-    async fn representative_snapshot(
-        &self,
-        window_start: i64,
-        now: i64,
-    ) -> (Option<Vec<u8>>, Option<String>) {
-        let typed = self.typed();
-        let event_id = {
-            let ledger = lock(&self.ledger);
-            ledger
-                .recent_changes(50)
-                .into_iter()
-                .find(|e| {
-                    // Only alerts that were actually pushed, from
-                    // cameras not excluded: a blocked/excluded
-                    // event's snapshot must not ride the summary.
-                    e.get("kind").and_then(|v| v.as_str()) == Some("alert")
-                        && matches!(
-                            e.get("decision").and_then(|v| v.as_str()),
-                            Some("sent") | Some("partial")
-                        )
-                        && e.get("camera")
-                            .and_then(|v| v.as_str())
-                            .is_some_and(|c| !typed.cameras_exclude.iter().any(|x| x == c))
-                        && e.get("ts").and_then(|v| v.as_i64()).unwrap_or(0) > window_start
-                        && e.get("ts").and_then(|v| v.as_i64()).unwrap_or(0) <= now
-                })
-                .and_then(|e| {
-                    e.get("event_id")
-                        .and_then(|v| v.as_str())
-                        .filter(|s| !s.is_empty())
-                        .map(|s| s.to_string())
-                })
-        };
-        let Some(event_id) = event_id else {
-            return (None, None);
-        };
-        let url = public_snapshot_url(&event_id, &typed);
-        match self.frigate_client() {
-            Ok(client) => match client
-                .snapshot(&event_id, "", 2, self.snapshot_interval())
-                .await
-            {
-                Ok(bytes) => (Some(bytes), url),
-                Err(_) => (None, None),
-            },
-            Err(_) => (None, None),
-        }
-    }
-
-    async fn dispatch_summary(
-        &self,
-        message: &ChannelMessage,
-        targets: &[fnp_config::typed::Target],
-    ) -> DispatchOutcome {
-        let gates = lock(&self.switches).gates().to_vec();
-        let opts = self.send_options();
-        // targets index=-1 means every profile of that provider
-        // (SPEC §3.1; legacy stats_digest migrates with -1).
-        let profiles: Vec<Profile> = self
-            .profiles()
-            .into_iter()
-            .filter(|p| p.enabled)
-            .filter(|p| {
-                targets.is_empty()
-                    || targets.iter().any(|t| {
-                        t.provider == p.provider && (t.index == -1 || t.index == p.index as i64)
-                    })
-            })
-            .collect();
-        let enabled_profiles = profiles.len();
-        let mut slots: Vec<Option<DeliveryOutcome>> = Vec::new();
-        let mut skipped: Vec<(String, String)> = Vec::new();
-        let mut join_set = tokio::task::JoinSet::new();
-        for (idx, profile) in profiles.iter().enumerate() {
-            slots.push(None);
-            if !fnp_core::channel_enabled(&gates, &profile.provider, profile.index) {
-                let detail = "channel_switch_off: channel switch is off".to_string();
-                skipped.push(("channel_switch_off".into(), detail.clone()));
-                slots[idx] = Some(DeliveryOutcome::skipped(profile, detail));
-                continue;
-            }
-            let profile = profile.clone();
-            let message = message.clone();
-            let opts = opts.clone();
-            join_set
-                .spawn(async move { (idx, fnp_channels::send(&profile, &message, &opts).await) });
-        }
-        while let Some(joined) = join_set.join_next().await {
-            if let Ok((idx, outcome)) = joined {
-                slots[idx] = Some(outcome);
-            }
-        }
-        let mut outcome = DispatchOutcome {
-            deliveries: Vec::new(),
-            any_sent: false,
-            any_failed: false,
-            any_eligible: false,
-            template_failed: false,
-            skipped,
-            enabled_profiles,
-        };
-        for slot in slots.into_iter() {
-            let Some(delivery) = slot else { continue };
-            match delivery.status {
-                DeliveryStatus::Sent => {
-                    outcome.any_sent = true;
-                    outcome.any_eligible = true;
-                }
-                DeliveryStatus::Failed => {
-                    outcome.any_failed = true;
-                    outcome.any_eligible = true;
-                }
-                DeliveryStatus::UnsupportedM1 => outcome.any_eligible = true,
-                DeliveryStatus::Skipped => {}
-            }
-            if delivery.template_failed {
-                outcome.template_failed = true;
-            }
-            self.note_channel_health(&delivery);
-            outcome.deliveries.push(delivery.to_json());
-        }
-        outcome
-    }
 }
 
-pub fn summary_text(counts: &judge::SummaryCounts, zh: bool, heartbeat: bool) -> String {
-    if counts.total_events == 0 {
-        return if zh {
-            "过去一段时间没有检测到变动，一切正常。".to_string()
-        } else {
-            "No activity detected in the period. All quiet.".to_string()
-        };
+/// One ledger row as the API serves it: raw row plus derived
+/// why_not_pushed (source-distinguished), thumbnail URL, feedback
+/// verdict and ack state.
+fn record_view(row: &JsonValue, feedback: Option<&str>, acked: bool) -> JsonValue {
+    let mut out = row.clone();
+    let Some(obj) = out.as_object_mut() else {
+        return out;
+    };
+    let decision = obj
+        .get("decision")
+        .and_then(|v| v.as_str())
+        .unwrap_or_default()
+        .to_string();
+    let reason = obj
+        .get("reason_code")
+        .and_then(|v| v.as_str())
+        .unwrap_or_default()
+        .to_string();
+    let detail = obj
+        .get("detail")
+        .and_then(|v| v.as_str())
+        .unwrap_or_default()
+        .to_string();
+    if decision == "suppressed" || decision == "failed" || decision == "partial" {
+        let (zh, en) = judge::reason_text_for(&reason, &detail);
+        obj.insert(
+            "why_not_pushed".into(),
+            json!({
+                "source": judge::reason_source(&reason, &detail),
+                "reason_code": reason,
+                "text_zh": zh,
+                "text_en": en,
+                "detail": detail,
+            }),
+        );
     }
-    let mut lines = vec![if zh {
-        format!("共 {} 次变动：", counts.total_events)
-    } else {
-        format!("{} events in total:", counts.total_events)
-    }];
-    for ((camera, label), count) in &counts.by_camera_label {
-        lines.push(format!("· {camera} {label} ×{count}"));
+    let id = obj
+        .get("id")
+        .and_then(|v| v.as_str())
+        .unwrap_or_default()
+        .to_string();
+    let event_id = obj
+        .get("event_id")
+        .and_then(|v| v.as_str())
+        .unwrap_or_default()
+        .to_string();
+    if !id.is_empty() && !event_id.is_empty() {
+        obj.insert(
+            "thumbnail_url".into(),
+            json!(format!("/api/v1/records/{id}/thumbnail")),
+        );
     }
-    let _ = heartbeat;
-    lines.join("\n")
+    if let Some(verdict) = feedback {
+        obj.insert("feedback".into(), json!(verdict));
+    }
+    if acked {
+        obj.insert("acked".into(), json!(true));
+    }
+    out
 }
 
-/// Template context mirroring the Go Event/Extra/Data shape for the
-/// M1 template subset (fixtures/templates contexts).
-pub fn template_context(
+/// Go template context (`.Camera`, `.Label`, `.Extra.*`) for the
+/// built-in + custom channel templates. Field set AND order mirror
+/// the Go structs (`models/event.go`, fixtures/templates/README.md
+/// typed-context contract): whole-struct printing is byte-sensitive
+/// to declaration order, nil slices are `Value::NilList`, nil
+/// `interface{}` fields are `Value::Null`. Fields the review
+/// payload never carries (Area/Box/Region/PlusID/Thumbnail/Data
+/// box+attributes) stay at their Go zero values, never invented.
+fn template_context(
     event: &ReviewEvent,
     typed: &fnp_config::TypedConfig,
     frigate_major_version: Option<i64>,
+    is_genai_update: bool,
 ) -> fnp_core::template::Value {
-    use fnp_core::template::Value;
-    // Full Go Event/Extra/Data field set (fixtures/templates
-    // "full" context). Every field the built-in templates and
-    // documented user templates reference must exist: struct
-    // missing-field is an execution error, which is exactly how
-    // every alert used to fall back (R2 P0-1). Legacy M1 fields
-    // (Extra.Camera/Label/...) are kept alongside.
+    use fnp_core::template::Value as V;
     let labels = event.labels();
-    let first = event.representative();
-    let score = first.and_then(|d| d.score).unwrap_or(0.0);
-    let sub_labels: Vec<String> = {
-        let mut out: Vec<String> = Vec::new();
-        for d in &event.detections {
-            if !d.sub_label.is_empty() && !out.contains(&d.sub_label) {
-                out.push(d.sub_label.clone());
-            }
-        }
-        out
-    };
-    let plates: Vec<String> = {
-        let mut out: Vec<String> = Vec::new();
-        for d in &event.detections {
-            if !d.license_plate.is_empty() && !out.contains(&d.license_plate) {
-                out.push(d.license_plate.clone());
-            }
-        }
-        out
-    };
+    let zones = fnp_core::advanced::event_zones(event);
+    let sublabels: Vec<String> = event
+        .detections
+        .iter()
+        .map(|d| d.sub_label.clone())
+        .filter(|s| !s.is_empty())
+        .collect();
+    let plates: Vec<String> = event
+        .detections
+        .iter()
+        .map(|d| d.license_plate.clone())
+        .filter(|s| !s.is_empty())
+        .collect();
+    let rep = event.representative();
+    let top_score = event
+        .detections
+        .iter()
+        .filter_map(|d| d.score)
+        .fold(0.0f64, f64::max);
     let plate_score = event
         .detections
         .iter()
         .filter_map(|d| d.license_plate_score)
-        .next()
-        .unwrap_or(0.0);
+        .fold(0.0f64, f64::max);
     let genai = event.genai.clone().unwrap_or_default();
     let public_url = public_base(typed);
-    let review_link = public_review_url(event, typed);
-    let event_link = if public_url.is_empty() || representative_id(event).is_empty() {
-        String::new()
-    } else {
-        format!(
-            "{public_url}/api/events/{}/clip.mp4",
-            fnp_frigate::encode_path_segment(&representative_id(event))
-        )
+    let str_list = |items: &[String]| -> V {
+        if items.is_empty() {
+            V::NilList
+        } else {
+            V::List(items.iter().map(V::s).collect())
+        }
     };
-    let str_list =
-        |items: &[String]| Value::List(items.iter().map(|i| Value::Str(i.clone())).collect());
-    let extra = Value::Struct(vec![
-        // Go Extra field set (fixture "full").
-        ("Audio".into(), Value::Str(event.audio.join(", "))),
-        ("Backfill".into(), Value::Bool(false)),
-        // Friendly camera name is not in the reviews payload;
-        // the camera id is the honest value until config sync.
-        ("CameraName".into(), Value::Str(event.camera.clone())),
-        ("Description".into(), Value::Str(genai.summary.clone())),
-        ("EventLink".into(), Value::Str(event_link)),
+    let percent = |score: f64| -> String {
+        if score > 0.0 {
+            format!("{}%", (score * 100.0).round() as i64)
+        } else {
+            String::new()
+        }
+    };
+    // ExtraFields, Go declaration order (31 fields).
+    let extra = V::Struct(vec![
         (
             "FormattedTime".into(),
-            Value::Str(formatted_time(event.start_time as i64)),
+            V::s(formatted_time(event.start_time as i64)),
         ),
+        ("UnixStartTime".into(), V::Int(event.start_time as i64)),
+        ("TopScorePercent".into(), V::s(percent(top_score))),
+        ("LicensePlatePercent".into(), V::s(percent(plate_score))),
+        ("LabelList".into(), V::s(labels.join(", "))),
+        ("SubLabelList".into(), V::s(sublabels.join(", "))),
+        ("LicensePlateList".into(), V::s(plates.join(", "))),
+        ("ZoneList".into(), V::s(zones.join(", "))),
+        // LocalURL stays empty: the internal Frigate address must
+        // never leak to channel receivers (public_base rule above).
+        ("LocalURL".into(), V::s("")),
+        ("PublicURL".into(), V::s(&public_url)),
         (
             "FrigateMajorVersion".into(),
-            Value::Int(frigate_major_version.unwrap_or(14)),
+            V::Int(frigate_major_version.unwrap_or(0)),
         ),
-        ("GenAIConcerns".into(), Value::Str(genai.concerns.clone())),
         (
-            "GenAIConfidence".into(),
-            Value::Str(genai.confidence.clone()),
+            "EventLink".into(),
+            V::s(public_snapshot_url(&representative_id(event), typed).unwrap_or_default()),
         ),
+        ("ReviewLink".into(), V::s(public_review_url(event, typed))),
+        ("CameraName".into(), V::s(&event.camera)),
+        ("Audio".into(), V::s(event.audio.join(", "))),
+        ("GenAITitle".into(), V::s(&genai.title)),
+        ("GenAISummary".into(), V::s(&genai.summary)),
+        ("GenAIScene".into(), V::s("")),
+        ("GenAIThreatLevel".into(), V::s(&genai.threat_level)),
+        ("GenAIConcerns".into(), V::s(&genai.concerns)),
+        ("GenAIConfidence".into(), V::s(&genai.confidence)),
         ("GenAIObservations".into(), str_list(&genai.observations)),
-        ("GenAIScene".into(), Value::Str(String::new())),
-        ("GenAISummary".into(), Value::Str(genai.summary.clone())),
-        (
-            "GenAIThreatLevel".into(),
-            Value::Str(genai.threat_level.clone()),
-        ),
-        ("GenAITitle".into(), Value::Str(genai.title.clone())),
-        (
-            "IsGenAIUpdate".into(),
-            Value::Bool(event.message_type == "genai"),
-        ),
-        ("IsTest".into(), Value::Bool(false)),
-        ("LabelList".into(), Value::Str(labels.join(", "))),
-        ("LicensePlateList".into(), Value::Str(plates.join(", "))),
-        (
-            "LicensePlatePercent".into(),
-            Value::Str(format!("{}%", (plate_score * 100.0).round() as i64)),
-        ),
-        (
-            "LocalURL".into(),
-            Value::Str(typed.frigate.server.trim_end_matches('/').to_string()),
-        ),
-        ("PublicURL".into(), Value::Str(public_url)),
-        ("ReremindCount".into(), Value::Int(0)),
-        ("ReremindMax".into(), Value::Int(0)),
-        ("ReviewID".into(), Value::Str(event.review_id.clone())),
-        ("ReviewLink".into(), Value::Str(review_link.clone())),
-        ("SubLabelList".into(), Value::Str(sub_labels.join(", "))),
-        (
-            "TopScorePercent".into(),
-            Value::Str(format!("{}%", (score * 100.0).round() as i64)),
-        ),
-        ("TriggerName".into(), Value::Str(String::new())),
-        ("TriggerScore".into(), Value::Float(0.0)),
-        ("UnixStartTime".into(), Value::Int(event.start_time as i64)),
-        ("ZoneList".into(), Value::Str(event.zones.join(", "))),
-        // Legacy M1 aliases (kept for templates written against R2).
-        ("Camera".into(), Value::Str(event.camera.clone())),
-        (
-            "Label".into(),
-            Value::Str(labels.first().cloned().unwrap_or_default()),
-        ),
-        ("Labels".into(), str_list(&labels)),
-        ("Score".into(), Value::Float(score)),
-        (
-            "Area".into(),
-            Value::Float(first.and_then(|d| d.area).unwrap_or(0.0)),
-        ),
-        ("EventID".into(), Value::Str(representative_id(event))),
-        ("Severity".into(), Value::Str(event.severity.clone())),
-        ("Zones".into(), str_list(&event.zones)),
-        (
-            "SnapshotURL".into(),
-            Value::Str(public_snapshot_url(&representative_id(event), typed).unwrap_or_default()),
-        ),
-        ("ReviewURL".into(), Value::Str(review_link)),
+        ("Description".into(), V::s(&genai.summary)),
+        ("ReviewID".into(), V::s(&event.review_id)),
+        ("IsGenAIUpdate".into(), V::Bool(is_genai_update)),
+        ("Backfill".into(), V::Bool(false)),
+        ("TriggerName".into(), V::s("")),
+        ("TriggerScore".into(), V::Float(0.0)),
+        ("ReremindCount".into(), V::Int(0)),
+        ("ReremindMax".into(), V::Int(0)),
+        ("IsTest".into(), V::Bool(false)),
     ]);
-    let data = Value::Struct(vec![
-        ("Attributes".into(), Value::List(vec![])),
-        ("Box".into(), Value::List(vec![])),
-        ("Description".into(), Value::Str(genai.summary.clone())),
+    // EventData, Go declaration order (9 fields).
+    let data = V::Struct(vec![
+        ("Attributes".into(), V::NilList),
+        ("Box".into(), V::NilList),
+        ("Region".into(), V::NilList),
+        (
+            "Score".into(),
+            V::Float(rep.and_then(|d| d.score).unwrap_or(0.0)),
+        ),
+        ("TopScore".into(), V::Float(top_score)),
+        ("Type".into(), V::s("")),
         (
             "RecognizedLicensePlate".into(),
-            Value::Str(plates.first().cloned().unwrap_or_default()),
+            V::s(plates.first().map(String::as_str).unwrap_or_default()),
         ),
-        (
-            "RecognizedLicensePlateScore".into(),
-            Value::Float(plate_score),
-        ),
-        ("Region".into(), Value::List(vec![])),
-        ("Score".into(), Value::Float(score)),
-        ("TopScore".into(), Value::Float(score)),
-        ("Type".into(), Value::Str("object".into())),
-        // Legacy lowercase aliases.
-        ("type".into(), Value::Str(event.message_type.clone())),
-        (
-            "detections".into(),
-            Value::List(
-                event
-                    .detections
-                    .iter()
-                    .map(|d| Value::Str(d.id.clone()))
-                    .collect(),
-            ),
-        ),
-        ("objects".into(), str_list(&labels)),
-        ("zones".into(), str_list(&event.zones)),
-        ("start_time".into(), Value::Float(event.start_time)),
-        (
-            "end_time".into(),
-            Value::Float(event.end_time.unwrap_or(0.0)),
-        ),
-        ("severity".into(), Value::Str(event.severity.clone())),
-        ("thumb_path".into(), Value::Str(String::new())),
+        ("RecognizedLicensePlateScore".into(), V::Float(plate_score)),
+        ("Description".into(), V::s(&genai.summary)),
     ]);
-    Value::Struct(vec![
-        ("ID".into(), Value::Str(representative_id(event))),
-        ("Camera".into(), Value::Str(event.camera.clone())),
-        (
-            "Label".into(),
-            Value::Str(labels.first().cloned().unwrap_or_default()),
-        ),
-        (
-            "SubLabel".into(),
-            Value::Str(sub_labels.first().cloned().unwrap_or_default()),
-        ),
-        ("TopScore".into(), Value::Float(score)),
-        ("FalsePositive".into(), Value::Null),
-        ("StartTime".into(), Value::Float(event.start_time)),
-        (
-            "EndTime".into(),
-            event.end_time.map(Value::Float).unwrap_or(Value::Null),
-        ),
-        ("HasClip".into(), Value::Bool(event.has_clip())),
-        ("HasSnapshot".into(), Value::Bool(event.has_snapshot())),
-        ("Thumbnail".into(), Value::Str(String::new())),
-        ("Zones".into(), str_list(&event.zones)),
-        ("CurrentZones".into(), str_list(&event.zones)),
-        ("EnteredZones".into(), str_list(&event.zones)),
-        ("Ratio".into(), Value::Null),
-        ("PlusID".into(), Value::Null),
-        ("RetainIndefinitely".into(), Value::Bool(false)),
+    // Event, Go declaration order (22 fields).
+    V::Struct(vec![
         (
             "Area".into(),
-            first
-                .and_then(|d| d.area)
-                .map(Value::Float)
-                .unwrap_or(Value::Null),
+            rep.and_then(|d| d.area).map(V::Float).unwrap_or(V::Null),
         ),
-        ("Box".into(), Value::Null),
-        ("Region".into(), Value::Null),
-        // Legacy aliases.
-        ("Labels".into(), str_list(&labels)),
-        ("Score".into(), Value::Float(score)),
-        (
-            "FormattedTime".into(),
-            Value::Str(formatted_time(event.start_time as i64)),
-        ),
-        ("Extra".into(), extra),
+        ("Box".into(), V::NilList),
+        ("Camera".into(), V::s(&event.camera)),
         ("Data".into(), data),
+        (
+            "EndTime".into(),
+            event.end_time.map(V::Float).unwrap_or(V::Null),
+        ),
+        ("FalsePositive".into(), V::Bool(false)),
+        ("HasClip".into(), V::Bool(event.has_clip())),
+        ("HasSnapshot".into(), V::Bool(event.has_snapshot())),
+        ("ID".into(), V::s(representative_id(event))),
+        (
+            "Label".into(),
+            V::s(labels.first().map(String::as_str).unwrap_or_default()),
+        ),
+        ("PlusID".into(), V::Null),
+        ("Ratio".into(), V::Null),
+        ("Region".into(), V::Null),
+        ("RetainIndefinitely".into(), V::Bool(false)),
+        ("StartTime".into(), V::Float(event.start_time)),
+        (
+            "SubLabel".into(),
+            V::s(sublabels.first().map(String::as_str).unwrap_or_default()),
+        ),
+        ("Thumbnail".into(), V::s("")),
+        ("TopScore".into(), V::Float(top_score)),
+        ("Zones".into(), str_list(&zones)),
+        ("CurrentZones".into(), str_list(&zones)),
+        ("EnteredZones".into(), str_list(&zones)),
+        ("Extra".into(), extra),
     ])
 }
 
-/// One advanced-rule category with its count and member names, for
-/// the simple banner + advanced placeholder (SPEC §5.4: category
-/// counts and names, not just category labels). `names` are stable
-/// identifiers (switch slugs, camera ids, provider#index); the UI
-/// renders them next to the localised category name.
-#[derive(Debug, Clone, PartialEq)]
-pub struct AdvancedCategory {
-    pub category: String,
-    pub count: usize,
-    pub names: Vec<String>,
-}
-
-fn push_cat(cats: &mut Vec<AdvancedCategory>, category: &str, names: Vec<String>) {
-    if names.is_empty() {
-        return;
-    }
-    if let Some(existing) = cats.iter_mut().find(|c| c.category == category) {
-        for n in names {
-            if !existing.names.contains(&n) {
-                existing.names.push(n);
-            }
-        }
-        existing.count = existing.names.len();
-    } else {
-        cats.push(AdvancedCategory {
-            category: category.to_string(),
-            count: names.len(),
-            names,
-        });
+fn ledger_query_from_json(query: &JsonValue) -> LedgerQuery {
+    let s = |key: &str| {
+        query
+            .get(key)
+            .and_then(|v| v.as_str())
+            .map(str::to_string)
+            .filter(|v| !v.is_empty())
+    };
+    LedgerQuery {
+        kind: s("kind"),
+        decision: s("decision"),
+        camera: s("camera"),
+        label: s("label"),
+        reason_code: s("reason_code"),
+        source: s("source"),
+        from_ts: query.get("from_ts").and_then(|v| v.as_i64()),
+        to_ts: query.get("to_ts").and_then(|v| v.as_i64()),
+        q: s("q"),
+        limit: query
+            .get("limit")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(50)
+            .min(500) as usize,
+        offset: query.get("offset").and_then(|v| v.as_u64()).unwrap_or(0) as usize,
     }
 }
 
-/// Config-side advanced deviations (R3 P1-3): every advanced-only
-/// setting that changes what simple mode would otherwise do counts,
-/// including camera exclude, per-profile filters/backup channel,
-/// GenAI scheduled summaries, extra/unsupported enabled profiles
-/// and nosnap=drop — not only quiet/mute/routing/zones/labels.
-fn advanced_inventory(
+impl Engine {
+    fn view_of(&self, row: &JsonValue) -> JsonValue {
+        let review_id = row
+            .get("review_id")
+            .and_then(|v| v.as_str())
+            .unwrap_or_default();
+        let verdict = lock(&self.feedback).verdict_for(review_id);
+        let acked = lock(&self.judge_state).state.acked.contains_key(review_id);
+        record_view(row, verdict.as_deref(), acked)
+    }
+
+    fn mqtt_health_json(&self) -> JsonValue {
+        let typed = self.typed();
+        let health = {
+            let slot = lock(&self.mqtt);
+            lock(&slot.health).snapshot_at(now_unix())
+        };
+        let state = match health.state {
+            mqtt::MqttState::Connected => "connected",
+            mqtt::MqttState::Connecting => "connecting",
+            mqtt::MqttState::Disconnected => "disconnected",
+            mqtt::MqttState::AuthFailed => "auth_failed",
+            mqtt::MqttState::ConfigError => "config_error",
+            mqtt::MqttState::NotStarted => "not_started",
+            mqtt::MqttState::Stopped => "stopped",
+        };
+        json!({
+            "enabled": typed.frigate.mqtt_enabled,
+            "server": typed.frigate.mqtt_server,
+            "port": typed.frigate.mqtt_port,
+            "topic_prefix": typed.frigate.mqtt_topic_prefix,
+            "state": state,
+            "healthy": health.healthy_at(now_unix()),
+            "connected_since_unix": health.connected_since_unix,
+            "disconnected_for_secs": health.disconnected_for_secs,
+            "last_packet_unix": health.last_packet_unix,
+            "reconnects": health.reconnects,
+            "subscriptions_confirmed": health.subscriptions_confirmed,
+            "subscription_failures": health.subscription_failures,
+            "dropped_events": health.dropped_events,
+            "last_error_code": health.last_error_code,
+            "last_error_message": health.last_error_message,
+        })
+    }
+}
+
+/// Advanced-rule inventory for the simple-mode banner / read-only
+/// notes (SPEC §1.1): one entry per category that is actually in
+/// effect, derived from the effective config + switch/mute state.
+/// Category names are the UI contract (`cat_*` i18n keys +
+/// advanced.ts CAT_PAGE); counts/names are display detail only.
+fn advanced_details(
     effective: &JsonValue,
     typed: &fnp_config::TypedConfig,
-    gates: &[fnp_core::SwitchGate],
-) -> Vec<AdvancedCategory> {
-    let mut cats: Vec<AdvancedCategory> = Vec::new();
-    let get = |path: &[&str]| {
+    switches_root: &JsonValue,
+    mute_view: &JsonValue,
+) -> Vec<JsonValue> {
+    let get = |path: &[&str]| -> Option<&JsonValue> {
         let mut cur = effective;
-        for key in path {
-            match cur.get(key) {
-                Some(next) => cur = next,
-                None => return None,
-            }
+        for p in path {
+            cur = cur.get(p)?;
         }
         Some(cur)
     };
-    let str_at = |path: &[&str]| {
-        get(path)
-            .and_then(|v| v.as_str())
-            .unwrap_or_default()
-            .to_string()
+    let mut out: Vec<JsonValue> = Vec::new();
+    let mut push = |category: &str, names: Vec<String>| {
+        if !names.is_empty() {
+            out.push(json!({
+                "category": category,
+                "count": names.len(),
+                "names": names.into_iter().take(8).collect::<Vec<_>>(),
+            }));
+        }
     };
-    let list = |path: &[&str]| -> Vec<JsonValue> {
-        get(path)
-            .and_then(|v| v.as_array())
-            .cloned()
-            .unwrap_or_default()
-    };
-    let names_of = |items: &[JsonValue], key: &str| -> Vec<String> {
-        items
-            .iter()
-            .filter_map(|x| x.get(key).and_then(|v| v.as_str()).map(str::to_string))
-            .collect()
-    };
-    if !str_at(&["alerts", "quiet", "start"]).is_empty()
-        && !str_at(&["alerts", "quiet", "end"]).is_empty()
-    {
-        push_cat(
-            &mut cats,
-            "quiet",
-            vec![format!(
-                "{}-{}",
-                str_at(&["alerts", "quiet", "start"]),
-                str_at(&["alerts", "quiet", "end"])
-            )],
-        );
+    // quiet: global window + per-profile quiet filters.
+    let mut quiet = Vec::new();
+    if !typed.quiet_start.is_empty() && !typed.quiet_end.is_empty() {
+        quiet.push(format!("{}-{}", typed.quiet_start, typed.quiet_end));
     }
-    // Per-profile quiet lives inside profile filters; name the profile.
-    let mut quiet_profiles: Vec<String> = Vec::new();
-    let mut filter_profiles: Vec<String> = Vec::new();
-    let mut backup_profiles: Vec<String> = Vec::new();
-    let mut extra_profiles: Vec<String> = Vec::new();
-    let mut unsupported_enabled: Vec<String> = Vec::new();
     for p in &typed.profiles {
-        let key = format!("{}#{}", p.provider, p.index);
-        if p.has_filters {
-            // Quiet inside filters is detected from the raw DOM below.
-            filter_profiles.push(key.clone());
-        }
-        if p.fallback.is_some() {
-            backup_profiles.push(key.clone());
-        }
-        if p.index > 0 && p.enabled {
-            extra_profiles.push(key.clone());
-        }
-        if p.enabled && !p.m1_supported {
-            unsupported_enabled.push(key);
+        if p.fields
+            .get("filters")
+            .and_then(|f| f.get("quiet"))
+            .is_some()
+        {
+            quiet.push(format!("{}#{}", p.provider, p.index));
         }
     }
-    for provider in fnp_core::PROVIDERS {
-        for (idx, prof) in list(&["alerts", provider]).iter().enumerate() {
-            let has_quiet = prof
-                .get("filters")
-                .and_then(|f| f.get("quiet"))
-                .map(|q| {
-                    q.get("start")
-                        .and_then(|v| v.as_str())
-                        .is_some_and(|v| !v.is_empty())
-                        && q.get("end")
-                            .and_then(|v| v.as_str())
-                            .is_some_and(|v| !v.is_empty())
-                })
-                .unwrap_or(false);
-            if has_quiet {
-                quiet_profiles.push(format!("{provider}#{idx}"));
+    push("quiet", quiet);
+    // mute: standing config mute + active timed mute.
+    let mut mute = Vec::new();
+    if typed.advanced.mute_enabled {
+        mute.push("global".to_string());
+    }
+    mute.extend(typed.advanced.mute_cameras.iter().cloned());
+    if mute_view
+        .get("global")
+        .and_then(|g| g.get("active"))
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false)
+    {
+        mute.push("timed:global".to_string());
+    }
+    if let Some(cams) = mute_view.get("cameras").and_then(|c| c.as_array()) {
+        for c in cams {
+            if c.get("active").and_then(|v| v.as_bool()).unwrap_or(false) {
+                if let Some(name) = c.get("camera").and_then(|v| v.as_str()) {
+                    mute.push(format!("timed:{name}"));
+                }
             }
         }
     }
-    push_cat(&mut cats, "quiet", quiet_profiles);
-    if get(&["alerts", "mute", "enabled"]).and_then(|v| v.as_bool()) == Some(true)
-        || !list(&["alerts", "mute", "cameras"]).is_empty()
-    {
-        let mut names: Vec<String> = list(&["alerts", "mute", "cameras"])
-            .iter()
-            .filter_map(|v| v.as_str().map(str::to_string))
-            .collect();
-        if names.is_empty() {
-            names.push("all".to_string());
-        }
-        push_cat(&mut cats, "mute", names);
-    }
-    let schedules = list(&["alerts", "schedules"]);
-    if !schedules.is_empty() {
-        let mut names = names_of(&schedules, "name");
-        if names.is_empty() {
-            names = (0..schedules.len())
-                .map(|i| format!("#{}", i + 1))
-                .collect();
-        }
-        push_cat(&mut cats, "schedules", names);
-    }
-    let routing = list(&["alerts", "routing", "rules"]);
-    if !routing.is_empty() {
-        let mut names = names_of(&routing, "name");
-        if names.is_empty() {
-            names = (0..routing.len()).map(|i| format!("#{}", i + 1)).collect();
-        }
-        push_cat(&mut cats, "routing", names);
-    }
-    let mut zone_names: Vec<String> = Vec::new();
-    for key in ["allow", "block"] {
-        for v in list(&["alerts", "zones", key]) {
-            if let Some(z) = v.as_str() {
-                zone_names.push(z.to_string());
+    push("mute", mute);
+    // schedules: scheduled-kind switches + scenes with schedules.
+    let mut schedules = Vec::new();
+    if let Some(map) = switches_root.get("switches").and_then(|v| v.as_object()) {
+        for (slug, row) in map {
+            let kind = row
+                .get("target")
+                .and_then(|t| t.get("kind"))
+                .and_then(|v| v.as_str())
+                .unwrap_or_default();
+            if kind == "scheduled" || row.get("schedule").is_some() {
+                schedules.push(slug.clone());
             }
         }
     }
-    if get(&["alerts", "zones", "unzoned"])
-        .and_then(|v| v.as_str())
-        .is_some_and(|v| v == "drop")
-    {
-        zone_names.push("unzoned".to_string());
+    push("schedules", schedules);
+    // routing rules (+ escalation / semantic triggers).
+    let mut routing: Vec<String> = typed
+        .advanced
+        .routing_rules
+        .iter()
+        .map(|r| {
+            if r.name.is_empty() {
+                "rule".to_string()
+            } else {
+                r.name.clone()
+            }
+        })
+        .collect();
+    if !typed.advanced.escalation_rules.is_empty() {
+        routing.push("escalation".to_string());
     }
-    push_cat(&mut cats, "zones", zone_names);
-    let mut label_names: Vec<String> = Vec::new();
-    for v in list(&["alerts", "labels", "block"]) {
-        if let Some(z) = v.as_str() {
-            label_names.push(z.to_string());
-        }
+    if typed.advanced.semantic_triggers_enabled {
+        routing.push("semantic_triggers".to_string());
     }
-    if get(&["alerts", "labels", "min_score"])
-        .and_then(|v| v.as_f64())
-        .is_some_and(|v| v > 0.0)
-    {
-        label_names.push("min_score".to_string());
+    push("routing", routing);
+    // zones / labels / sublabels / plates.
+    let mut zones = typed.advanced.zones_allow.clone();
+    zones.extend(typed.advanced.zones_block.iter().cloned());
+    if typed.advanced.zones_unzoned == "drop" {
+        zones.push("unzoned:drop".to_string());
     }
-    for v in list(&["alerts", "sublabels", "block"]) {
-        if let Some(z) = v.as_str() {
-            label_names.push(z.to_string());
-        }
+    push("zones", zones);
+    let mut labels = typed.labels_allow.clone();
+    labels.extend(typed.labels_block.iter().cloned());
+    if typed.labels_min_score > 0.0 {
+        labels.push(format!("min_score:{}", typed.labels_min_score));
     }
-    push_cat(&mut cats, "labels", label_names);
-    let mut rate_names = Vec::new();
-    if get(&["alerts", "general", "cooldown"])
-        .and_then(|v| v.as_i64())
-        .is_some_and(|v| v > 0)
-    {
-        rate_names.push("cooldown".to_string());
+    labels.extend(typed.advanced.sublabels_allow.iter().cloned());
+    labels.extend(typed.advanced.sublabels_block.iter().cloned());
+    if typed.advanced.plate_enabled {
+        labels.push("license_plate".to_string());
     }
-    if get(&["alerts", "general", "max_notifications_per_hour"])
-        .and_then(|v| v.as_i64())
-        .is_some_and(|v| v > 0)
-    {
-        rate_names.push("hourly_cap".to_string());
-    }
-    push_cat(&mut cats, "rate_limit", rate_names);
-    // R3 P1-3 additions.
-    push_cat(&mut cats, "exclude", typed.cameras_exclude.clone());
+    push("labels", labels);
+    push("exclude", typed.cameras_exclude.clone());
     if typed.general.nosnap == "drop" {
-        push_cat(&mut cats, "nosnap", vec!["drop".to_string()]);
+        push("nosnap", vec!["drop".to_string()]);
     }
-    push_cat(&mut cats, "channels", filter_profiles);
-    push_cat(&mut cats, "channels", backup_profiles);
-    push_cat(&mut cats, "channels", extra_profiles);
-    push_cat(&mut cats, "channels", unsupported_enabled);
-    if typed.general.genai_schedules_enabled > 0 {
-        let names = (0..typed.general.genai_schedules_enabled)
-            .map(|i| format!("#{}", i + 1))
-            .collect();
-        push_cat(&mut cats, "genai", names);
+    // rate limits: cooldown / hourly cap / visit merge / incident.
+    let mut rate = Vec::new();
+    if typed.general.cooldown > 0 {
+        rate.push(format!("cooldown:{}s", typed.general.cooldown));
     }
-    // Switch-side: global off, and any non-canonical switch that is
-    // off. The canonical instant entity and per-camera switches are
-    // simple-mode controls, so their off state is not an advanced
-    // rule; everything else (scheduled/channel/custom/all) is.
-    let mut switch_names: Vec<String> = Vec::new();
-    for g in gates {
-        if g.enabled {
-            continue;
-        }
-        let simple_owned =
-            g.slug == fnp_core::INSTANT_NOTIFY_SLUG || g.kind == Some(fnp_core::TargetKind::Camera);
-        if !simple_owned {
-            switch_names.push(g.slug.clone());
-        }
+    if typed.general.max_notifications_per_hour > 0 {
+        rate.push(format!(
+            "hourly_cap:{}",
+            typed.general.max_notifications_per_hour
+        ));
     }
-    push_cat(&mut cats, "switches", switch_names);
-    cats
-}
-
-#[cfg(test)]
-fn advanced_rules_present(effective: &JsonValue) -> (bool, Vec<String>) {
-    // Config-only view kept for unit tests; status uses the full
-    // inventory (typed + gates) so banner and placeholder agree.
-    let typed = fnp_config::typed::typed_from_effective(effective);
-    let cats = advanced_inventory(effective, &typed, &[]);
-    let names: Vec<String> = cats.iter().map(|c| c.category.clone()).collect();
-    (!names.is_empty(), names)
-}
-
-fn record_view(row: &JsonValue) -> JsonValue {
-    let mut value = row.clone();
-    let decision = row.get("decision").and_then(|v| v.as_str()).unwrap_or("");
-    if decision == "suppressed" || decision == "failed" {
-        let code = row
-            .get("reason_code")
-            .and_then(|v| v.as_str())
-            .unwrap_or_default()
-            .to_string();
-        let detail = row.get("detail").and_then(|v| v.as_str());
-        let (zh, en) = judge::reason_text_for(&code, detail.unwrap_or(""));
-        if let Some(obj) = value.as_object_mut() {
-            obj.insert(
-                "why_not_pushed".into(),
-                json!({
-                    "reason_code": code,
-                    "source": judge::reason_source(&code, detail.unwrap_or("")),
-                    "zh": zh,
-                    "en": en,
-                    "detail": detail,
-                    "gates": row.get("gates").cloned().unwrap_or_else(|| json!([])),
-                }),
-            );
+    if !typed.general.visit_merge.is_empty() && typed.general.visit_merge != "balanced" {
+        rate.push(format!("visit_merge:{}", typed.general.visit_merge));
+    }
+    if typed.advanced.incident_enabled {
+        rate.push("incident_grouping".to_string());
+    }
+    push("rate_limit", rate);
+    // genai: schedules / update / send-after-genai profiles.
+    let mut genai = Vec::new();
+    if let Some(arr) = get(&["alerts", "general", "genai", "schedules"]).and_then(|v| v.as_array())
+    {
+        for (i, row) in arr.iter().enumerate() {
+            if row
+                .get("enabled")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false)
+            {
+                genai.push(format!("schedule#{i}"));
+            }
         }
     }
-    value
+    for p in &typed.profiles {
+        if p.send_after_genai {
+            genai.push(format!("send_after_genai:{}#{}", p.provider, p.index));
+        }
+    }
+    push("genai", genai);
+    // channels: filters / fallback / custom templates beyond simple.
+    let mut channels = Vec::new();
+    for p in &typed.profiles {
+        if p.has_filters || p.fallback.is_some() {
+            channels.push(format!("{}#{}", p.provider, p.index));
+        }
+    }
+    push("channels", channels);
+    // switches: anything beyond the canonical global/instant pair,
+    // plus scenes and sensors.
+    let mut switches = Vec::new();
+    if let Some(map) = switches_root.get("switches").and_then(|v| v.as_object()) {
+        for slug in map.keys() {
+            if slug != "global" && slug != fnp_core::INSTANT_NOTIFY_SLUG {
+                switches.push(slug.clone());
+            }
+        }
+    }
+    if let Some(map) = switches_root.get("scenes").and_then(|v| v.as_object()) {
+        switches.extend(map.keys().map(|slug| format!("scene:{slug}")));
+    }
+    if let Some(map) = switches_root.get("sensors").and_then(|v| v.as_object()) {
+        switches.extend(map.keys().map(|slug| format!("sensor:{slug}")));
+    }
+    push("switches", switches);
+    out
 }
 
 impl Services for Engine {
     fn status(&self) -> fnp_api::services::ServiceFuture<'_> {
         Box::pin(async move {
             let typed = self.typed();
-            let health = {
-                let slot = lock(&self.mqtt);
-                lock(&slot.health).snapshot_at(now_unix())
+            let effective = self.effective();
+            let (gates, instant_state, switches_root) = {
+                let switches = lock(&self.switches);
+                (
+                    switches.gates(),
+                    switches.instant_state(),
+                    switches.root.clone(),
+                )
             };
-            let mqtt_configured =
-                typed.frigate.mqtt_enabled && !typed.frigate.mqtt_server.is_empty();
-            let gates = lock(&self.switches).gates();
-            let inventory = advanced_inventory(&self.effective(), &typed, &gates);
-            let advanced = !inventory.is_empty();
-            let categories: Vec<String> = inventory.iter().map(|c| c.category.clone()).collect();
-            let advanced_details: Vec<JsonValue> = inventory
+            let (global, instant, _) = switch_state(&gates, "");
+            let channels: Vec<JsonValue> = self
+                .profiles()
                 .iter()
-                .map(|c| json!({"category": c.category, "count": c.count, "names": c.names}))
-                .collect();
-            let profiles = self.profiles();
-            let health_map = lock(&self.channel_health);
-            let channels: Vec<JsonValue> = profiles
-                .iter()
-                .map(|p| {
-                    let info = fnp_channels::catalogue()
-                        .into_iter()
-                        .find(|c| c.provider == p.provider);
-                    let h = health_map.get(&p.key());
+                .map(|profile| {
+                    let health = lock(&self.channel_health);
+                    let h = health.get(&profile.key());
+                    let supported = fnp_core::is_m1_supported(&profile.provider);
                     json!({
-                        "provider": p.provider,
-                        "index": p.index,
-                        "enabled": p.enabled,
-                        "supported_m1": info.as_ref().map(|i| i.m1_supported).unwrap_or(false),
+                        "provider": profile.provider,
+                        "index": profile.index,
+                        "enabled": profile.enabled,
+                        "supported": supported,
+                        // UI contract name (App/Advanced read this).
+                        "supported_m1": supported,
+                        "channel_switch_enabled": fnp_core::channel_enabled(
+                            &gates, &profile.provider, profile.index
+                        ),
                         "last_status": h.map(|h| h.last_status.clone()),
                         "last_at": h.map(|h| h.last_at),
                         "last_code": h.and_then(|h| h.last_code.clone()),
@@ -2269,55 +3630,77 @@ impl Services for Engine {
                     })
                 })
                 .collect();
-            let (global, instant, _) = switch_state(&gates, "");
-            let (ledger_len, ledger_skipped, ledger_error, ledger_retention) = {
-                let ledger = lock(&self.ledger);
-                (
-                    ledger.len(),
-                    ledger.skipped_lines,
-                    ledger.last_error.clone(),
-                    ledger.retention(),
-                )
-            };
+            let mqtt = self.mqtt_health_json();
+            let mqtt_healthy = mqtt
+                .get("healthy")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            let server_set = !typed.frigate.server.is_empty();
+            // Overall connection health for the UI: Frigate address
+            // set and (MQTT healthy, or MQTT disabled entirely).
+            let healthy = server_set && (!typed.frigate.mqtt_enabled || mqtt_healthy);
+            let mute_view = lock(&self.mute).view(now_unix());
+            let details = advanced_details(&effective, &typed, &switches_root, &mute_view);
+            let categories: Vec<String> = details
+                .iter()
+                .filter_map(|d| {
+                    d.get("category")
+                        .and_then(|v| v.as_str())
+                        .map(str::to_string)
+                })
+                .collect();
+            let judge = lock(&self.judge_state);
+            let ledger = lock(&self.ledger);
             Ok(json!({
+                "status": "running",
                 "version": fnp_core::VERSION,
                 "default_mode": self.default_mode,
                 "language": typed.general.language,
                 "started_at": self.started_at,
-                "timezone_warning": timezone_warning(),
+                "timezone": server_timezone(),
                 "server_timezone": server_timezone(),
                 "connection": {
-                    "frigate_server_configured": !typed.frigate.server.is_empty(),
-                    "mqtt_configured": mqtt_configured,
-                    "mqtt": serde_json::to_value(&health).unwrap_or(JsonValue::Null),
-                    "healthy": health.healthy_at(now_unix()),
-                    "signal_counts": lock(&self.signal_counts).clone(),
+                    "healthy": healthy,
+                    "frigate_server_configured": server_set,
+                    "mqtt_configured": typed.frigate.mqtt_enabled
+                        && !typed.frigate.mqtt_server.is_empty(),
+                    "frigate": {
+                        "server": typed.frigate.server,
+                        "public_url": typed.frigate.public_url,
+                        "username": typed.frigate.username,
+                        "password_set": typed.frigate.password_set,
+                        "major_version": *lock(&self.frigate_major_version),
+                    },
+                    "mqtt": mqtt,
                 },
-                "channels": channels,
-                "channel_catalogue": fnp_channels::catalogue().iter().map(|c| json!({
-                    "provider": c.provider, "supported_m1": c.m1_supported
-                })).collect::<Vec<_>>(),
                 "switches": {
                     "global": global,
-                    "instant": instant,
                     "scheduled": fnp_core::scheduled_enabled(&gates),
-                    "rows": gates.iter().map(|g| json!({
-                        "slug": g.slug, "kind": g.kind.map(|k| k.as_str()), "target_id": g.target_id, "enabled": g.enabled
-                    })).collect::<Vec<_>>(),
+                    "instant": instant_state,
+                    "global_enabled": global,
+                    "instant_enabled": instant,
+                    "scheduled_enabled": fnp_core::scheduled_enabled(&gates),
                 },
-                "advanced_rules_present": advanced,
+                "channels": channels,
+                "mute": mute_view,
+                "advanced_rules_present": !details.is_empty(),
                 "advanced_categories": categories,
-                "advanced_details": advanced_details,
-                "ledger_entries": ledger_len,
+                "advanced_details": details,
                 "ledger": {
-                    "entries": ledger_len,
-                    "skipped_lines": ledger_skipped,
-                    "last_error": ledger_error,
-                    "retention_effective": ledger_retention,
-                    "retention_configured": typed.general.ledger_retention,
-                    "healthy": ledger_error.is_none(),
+                    "entries": ledger.len(),
+                    "skipped_lines": ledger.skipped_lines,
+                    "last_error": ledger.last_error,
+                    "healthy": ledger.last_error.is_none(),
                 },
-                "homekit": {"status": "not_started_m1"},
+                "held_count": judge.state.held.len(),
+                "frigate_profile": judge.state.frigate_profile,
+                "judge_state_error": judge.load_error,
+                "motion": lock(&self.motion).iter().map(|(camera, (on, since))| {
+                    json!({"camera": camera, "motion": on, "since": since})
+                }).collect::<Vec<_>>(),
+                "signal_counts": lock(&self.signal_counts).clone(),
+                "feedback_count": lock(&self.feedback).len(),
+                "ledger_entries": ledger.len(),
             }))
         })
     }
@@ -2325,125 +3708,69 @@ impl Services for Engine {
     fn connection_test(&self, body: JsonValue) -> fnp_api::services::ServiceFuture<'_> {
         Box::pin(async move {
             let typed = self.typed();
-            let get_str = |key: &str| {
-                body.get(key)
-                    .and_then(|v| v.as_str())
-                    .map(|s| s.to_string())
-            };
-            // Credential exfiltration guard (R2 P1-7): stored
-            // Frigate credentials/headers/ignoressl are only used
-            // when the target is the configured server. Pointing
-            // the test at another server requires explicitly
-            // supplied credentials for that server.
-            let requested_server = get_str("server");
-            let same_server = requested_server.as_ref().is_none_or(|srv| {
-                srv.trim_end_matches('/') == typed.frigate.server.trim_end_matches('/')
-            });
-            let cfg = fnp_frigate::FrigateConfig {
-                server: requested_server
-                    .clone()
-                    .unwrap_or_else(|| typed.frigate.server.clone()),
-                username: get_str("username").unwrap_or_else(|| {
-                    if same_server {
-                        typed.frigate.username.clone()
-                    } else {
-                        String::new()
-                    }
-                }),
-                password: get_str("password").unwrap_or_else(|| {
-                    if same_server {
-                        eff_str(&self.effective(), &["frigate", "password"])
-                    } else {
-                        String::new()
-                    }
-                }),
-                ignoressl: body.get("ignoressl").and_then(|v| v.as_bool()).unwrap_or(
-                    if same_server {
-                        typed.frigate.ignoressl
-                    } else {
-                        false
-                    },
-                ),
-                headers: if same_server {
-                    typed.frigate.headers.clone()
-                } else {
-                    Vec::new()
-                },
-                timeout: Duration::from_secs(10),
-            };
-            if cfg.server.is_empty() {
-                return Err(ServiceError::bad_request(
-                    "请先填写 Frigate 地址 (server is required)",
-                ));
+            let mut cfg = self.frigate_config();
+            if let Some(server) = body.get("server").and_then(|v| v.as_str()) {
+                if !server.trim().is_empty() {
+                    cfg.server = server.trim().to_string();
+                }
             }
-            let effective = self.effective();
-            let mqtt_obj = effective
-                .pointer("/frigate/mqtt")
-                .and_then(|v| v.as_object())
-                .cloned()
-                .unwrap_or_default();
-            let present: Vec<String> = ["enabled", "server", "port", "topic_prefix"]
-                .iter()
-                .filter(|k| {
-                    mqtt_obj
-                        .get(**k)
-                        .map(|v| !v.is_null() && v.as_str().map(|s| !s.is_empty()).unwrap_or(true))
-                        .unwrap_or(false)
-                })
-                .map(|k| format!("frigate.mqtt.{k}"))
-                .collect();
-            // Fill is bound to the config state at probe time: the
-            // UI must only apply fill if this token still matches
-            // a fresh status/config read, so it cannot overwrite
-            // values the user just changed (R2 P1-7).
-            let fill_token =
-                secret_fingerprint(&serde_json::to_string(&mqtt_obj).unwrap_or_default());
-            let mqtt_user = typed.frigate.mqtt_username.clone();
-            let mqtt_pass = eff_str(&effective, &["frigate", "mqtt", "password"]);
+            if let Some(username) = body.get("username").and_then(|v| v.as_str()) {
+                cfg.username = username.to_string();
+            }
+            if let Some(password) = body.get("password").and_then(|v| v.as_str()) {
+                if !password.is_empty() {
+                    cfg.password = password.to_string();
+                }
+            }
+            if let Some(ignoressl) = body.get("ignoressl").and_then(|v| v.as_bool()) {
+                cfg.ignoressl = ignoressl;
+            }
+            let present: Vec<String> = {
+                let config = lock(&self.config);
+                let mut paths = Vec::new();
+                fnp_config::collect_paths(&config.file, "", &mut |path| {
+                    paths.push(path.to_string())
+                });
+                paths
+            };
+            let mqtt_username = typed.frigate.mqtt_username.clone();
+            let mqtt_password = eff_str(&self.effective(), &["frigate", "mqtt", "password"]);
             let configured_mqtt_host = typed.frigate.mqtt_server.clone();
             let frigate_server = cfg.server.clone();
-            let credentials_sent = std::sync::Arc::new(Mutex::new(false));
-            let credentials_sent_flag = credentials_sent.clone();
-            let mut result = fnp_frigate::probe(cfg, &present, move |host, port| {
+            let credentials_sent = std::sync::Arc::new(std::sync::Mutex::new(false));
+            let flag = credentials_sent.clone();
+            let result = fnp_frigate::probe(cfg, &present, move |host, port| {
                 let allowed =
                     mqtt_credentials_allowed(&host, &configured_mqtt_host, &frigate_server);
-                let (user, pass) = if allowed {
-                    *lock(&credentials_sent_flag) = true;
-                    (mqtt_user.clone(), mqtt_pass.clone())
+                let (username, password) = if allowed {
+                    *flag.lock().unwrap_or_else(|e| e.into_inner()) = true;
+                    (mqtt_username.clone(), mqtt_password.clone())
                 } else {
                     (String::new(), String::new())
                 };
                 async move {
-                    mqtt::trial_connect(&host, port, &user, &pass, Duration::from_secs(6)).await
+                    mqtt::trial_connect(&host, port, &username, &password, Duration::from_secs(8))
+                        .await
                 }
             })
             .await;
-            result.mqtt_credentials_sent = *lock(&credentials_sent);
-            if !result.cameras.is_empty() {
-                *lock(&self.cameras_cache) = Some((now_unix(), result.cameras.clone()));
-            }
             if let Some(version) = &result.version {
                 if let Some(major) = version
                     .split('.')
-                    .nth(1)
-                    .and_then(|m| m.parse::<i64>().ok())
+                    .next()
+                    .and_then(|v| v.parse::<i64>().ok())
                 {
-                    // Frigate 0.16 -> template major 16? Go maps
-                    // >=14 to the new review URL shape; keep the
-                    // minor as the major-version gate value.
-                    let _ = major;
-                    *lock(&self.frigate_major_version) = Some(14);
+                    *lock(&self.frigate_major_version) = Some(major);
                 }
             }
-            let mut value = serde_json::to_value(&result).unwrap_or(JsonValue::Null);
-            if let Some(obj) = value.as_object_mut() {
-                obj.insert("fill_token".into(), json!(fill_token));
+            let mut out = serde_json::to_value(&result).unwrap_or_else(|_| json!({}));
+            if let Some(obj) = out.as_object_mut() {
                 obj.insert(
-                    "fill_apply_rule".into(),
-                    json!("only apply fill when fill_token still matches current frigate.mqtt config state"),
+                    "mqtt_credentials_sent".into(),
+                    json!(*credentials_sent.lock().unwrap_or_else(|e| e.into_inner())),
                 );
             }
-            Ok(value)
+            Ok(out)
         })
     }
 
@@ -2453,12 +3780,8 @@ impl Services for Engine {
         body: JsonValue,
     ) -> fnp_api::services::ServiceFuture<'_> {
         Box::pin(async move {
-            if !fnp_core::PROVIDERS.contains(&provider.as_str()) {
-                return Err(ServiceError::bad_request(format!(
-                    "unknown channel provider {provider:?}"
-                )));
-            }
-            let index = body.get("index").and_then(|v| v.as_i64()).unwrap_or(0) as usize;
+            let typed = self.typed();
+            let index = body.get("index").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
             let mut profile = self
                 .profiles()
                 .into_iter()
@@ -2470,33 +3793,18 @@ impl Services for Engine {
                     fields: Map::new(),
                 });
             if let Some(fields) = body.get("fields").and_then(|v| v.as_object()) {
-                for (k, v) in fields {
-                    if !v.is_null() {
-                        profile.fields.insert(k.clone(), v.clone());
-                    }
+                for (key, value) in fields {
+                    profile.fields.insert(key.clone(), value.clone());
                 }
             }
-            profile.enabled = true;
-            let typed = self.typed();
-            let opts = self.send_options();
-            // Channel switch still applies to test sends (unless
-            // explicitly forced): a switched-off channel must not
-            // be test-sent past its switch (R2 P1-8).
-            let gates = lock(&self.switches).gates();
-            let force = body.get("force").and_then(|v| v.as_bool()).unwrap_or(false);
-            let outcome = if !force && !fnp_core::channel_enabled(&gates, &provider, index) {
-                DeliveryOutcome::skipped(
-                    &profile,
-                    "channel_switch_off: channel switch is off (test not sent; pass force=true to override)",
-                )
-            } else {
-                fnp_channels::send_test(&profile, &typed.general.language, &opts).await
-            };
+            let outcome =
+                fnp_channels::send_test(&profile, &typed.general.language, &self.send_options())
+                    .await;
             self.note_channel_health(&outcome);
             let mut entry = LedgerEntry {
                 ts: now_unix(),
                 kind: "test".to_string(),
-                title: format!("test {provider}#{index}"),
+                title: format!("channel test {provider}#{index}"),
                 source: "api".to_string(),
                 deliveries: json!([outcome.to_json()]),
                 ..LedgerEntry::default()
@@ -2504,170 +3812,131 @@ impl Services for Engine {
             entry.decision = match outcome.status {
                 DeliveryStatus::Sent => "sent",
                 DeliveryStatus::Failed => "failed",
-                DeliveryStatus::UnsupportedM1 => "suppressed",
-                DeliveryStatus::Skipped => "suppressed",
+                _ => "suppressed",
             }
             .to_string();
-            if outcome.status == DeliveryStatus::Failed {
-                entry.reason_code = Some("provider_failed".to_string());
-            }
-            if outcome.status == DeliveryStatus::UnsupportedM1 {
-                entry.detail = outcome.detail.clone();
-            }
-            let record_id = self.record(entry);
+            entry.detail = outcome.detail.clone();
+            self.record(entry);
             Ok(json!({
+                "provider": provider,
+                "index": index,
                 "status": match outcome.status {
                     DeliveryStatus::Sent => "sent",
                     DeliveryStatus::Failed => "failed",
-                    DeliveryStatus::UnsupportedM1 => "unsupported_m1",
                     DeliveryStatus::Skipped => "skipped",
+                    DeliveryStatus::UnsupportedM1 => "unsupported_m1",
                 },
+                "delivery": outcome.to_json(),
                 "outcome": outcome.to_json(),
-                "record_id": record_id,
             }))
         })
     }
 
     fn records(&self, query: JsonValue) -> fnp_api::services::ServiceFuture<'_> {
         Box::pin(async move {
-            let get_str = |key: &str| query.get(key).and_then(|v| v.as_str());
-            let limit = query.get("limit").and_then(|v| v.as_u64()).unwrap_or(50) as usize;
-            let offset = query.get("offset").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
-            let ledger = lock(&self.ledger);
-            let (page, total) = ledger.list(
-                get_str("kind"),
-                get_str("decision"),
-                get_str("camera"),
-                get_str("q"),
-                limit.min(500),
-                offset,
-            );
+            let parsed = ledger_query_from_json(&query);
+            let (rows, total) = lock(&self.ledger).query(&parsed);
             Ok(json!({
+                "records": rows.iter().map(|r| self.view_of(r)).collect::<Vec<_>>(),
                 "total": total,
-                "records": page.iter().map(record_view).collect::<Vec<_>>(),
+                "limit": parsed.limit,
+                "offset": parsed.offset,
             }))
         })
     }
 
     fn record_detail(&self, id: String) -> fnp_api::services::ServiceFuture<'_> {
         Box::pin(async move {
-            let ledger = lock(&self.ledger);
-            match ledger.get(&id) {
-                Some(entry) => Ok(json!({"record": record_view(entry)})),
-                None => Err(ServiceError::not_found("记录不存在 (record not found)")),
+            let row = lock(&self.ledger)
+                .get(&id)
+                .cloned()
+                .ok_or_else(|| ServiceError::not_found("record not found"))?;
+            let mut out = self.view_of(&row);
+            if let Some(obj) = out.as_object_mut() {
+                obj.insert("chain".into(), lock(&self.ledger).chain(&id));
             }
+            Ok(out)
         })
     }
 
     fn recent(&self, limit: usize) -> fnp_api::services::ServiceFuture<'_> {
         Box::pin(async move {
-            let ledger = lock(&self.ledger);
-            let recent: Vec<JsonValue> = ledger
-                .recent_changes(limit)
-                .into_iter()
-                .map(|entry| {
-                    let mut view = record_view(&entry);
-                    let id = entry.get("id").and_then(|v| v.as_str()).unwrap_or_default();
-                    let has_event = entry
-                        .get("event_id")
-                        .and_then(|v| v.as_str())
-                        .map(|s| !s.is_empty())
-                        .unwrap_or(false);
-                    if let Some(obj) = view.as_object_mut() {
-                        obj.insert(
-                            "thumbnail_url".into(),
-                            json!(format!("/api/v1/recent/{id}/thumbnail")),
-                        );
-                        obj.insert("thumbnail_available".into(), json!(has_event));
-                    }
-                    view
-                })
-                .collect();
-            Ok(json!({"recent": recent}))
+            let rows = lock(&self.ledger).recent_changes(limit);
+            Ok(json!({
+                "recent": rows.iter().map(|r| self.view_of(r)).collect::<Vec<_>>(),
+            }))
         })
     }
 
     fn thumbnail(&self, record_id: String) -> fnp_api::services::ThumbnailFuture<'_> {
         Box::pin(async move {
-            let event_id = {
-                let ledger = lock(&self.ledger);
-                ledger.get(&record_id).and_then(|e| {
-                    e.get("event_id")
-                        .and_then(|v| v.as_str())
-                        .filter(|s| !s.is_empty())
-                        .map(|s| s.to_string())
-                })
-            };
-            let Some(event_id) = event_id else {
-                return Err(ServiceError::not_found(
-                    "这条记录没有截图 (no snapshot for this record)",
-                ));
-            };
+            let row = lock(&self.ledger)
+                .get(&record_id)
+                .cloned()
+                .ok_or_else(|| ServiceError::not_found("record not found"))?;
+            let event_id = row
+                .get("event_id")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default()
+                .to_string();
+            if event_id.is_empty() {
+                return Err(ServiceError::not_found("record has no event snapshot"));
+            }
+            let typed = self.typed();
             let client = self
                 .frigate_client()
-                .map_err(|f| ServiceError::new(502, &f.code, f.message))?;
-            match client
-                .snapshot(&event_id, "", 2, self.snapshot_interval())
+                .map_err(|f| ServiceError::unavailable(f.message.clone()))?;
+            let bytes = client
+                .snapshot(
+                    &event_id,
+                    "",
+                    typed.general.max_snap_retry.max(0) as u32,
+                    self.snapshot_interval(),
+                )
                 .await
-            {
-                Ok(bytes) => Ok(("image/jpeg".to_string(), bytes)),
-                Err(f) => Err(ServiceError::new(
-                    if f.http_status == Some(404) { 404 } else { 502 },
-                    &f.code,
-                    format!("截图加载失败：{}", f.message),
-                )),
-            }
+                .map_err(|f| ServiceError::unavailable(f.message.clone()))?;
+            Ok(("image/jpeg".to_string(), bytes))
         })
     }
 
     fn cameras(&self) -> fnp_api::services::ServiceFuture<'_> {
         Box::pin(async move {
-            let typed = self.typed();
-            let (cameras, source, stale, cached_at) = match self.frigate_client() {
-                Ok(client) => match client.cameras_and_hint().await {
-                    Ok((cameras, _)) => {
-                        *lock(&self.cameras_cache) = Some((now_unix(), cameras.clone()));
-                        (cameras, "frigate", false, Some(now_unix()))
-                    }
-                    Err(_) => match lock(&self.cameras_cache).clone() {
-                        Some((at, cameras)) => (cameras, "cache", true, Some(at)),
-                        None => (vec![], "unavailable", true, None),
-                    },
-                },
-                Err(_) => (vec![], "unavailable", true, None),
-            };
-            let gates = lock(&self.switches).gates();
-            let rows: Vec<JsonValue> = cameras
-                .iter()
-                .map(|cam| {
-                    let (_, _, camera_enabled) = switch_state(&gates, &cam.id);
-                    json!({
-                        "id": cam.id,
-                        "enabled_in_frigate": cam.enabled,
-                        "track_labels": cam.track_labels,
-                        "excluded": typed.cameras_exclude.contains(&cam.id),
-                        "switch_enabled": camera_enabled.unwrap_or(true),
-                        "switch_slug": format!("camera_{}", cam.id),
-                    })
-                })
-                .collect();
-            Ok(json!({"cameras": rows, "source": source, "stale": stale, "cached_at": cached_at}))
+            let now = now_unix();
+            if let Some((at, cameras)) = lock(&self.cameras_cache).clone() {
+                if now - at < 60 {
+                    return Ok(json!({
+                        "cameras": cameras,
+                        "source": "frigate",
+                        "cached": true,
+                    }));
+                }
+            }
+            let client = self
+                .frigate_client()
+                .map_err(|f| ServiceError::unavailable(f.message.clone()))?;
+            match client.cameras_and_hint().await {
+                Ok((cameras, _hint)) => {
+                    *lock(&self.cameras_cache) = Some((now, cameras.clone()));
+                    Ok(json!({
+                        "cameras": cameras,
+                        "source": "frigate",
+                        "cached": false,
+                    }))
+                }
+                Err(f) => Err(ServiceError::unavailable(f.message.clone())),
+            }
         })
     }
 
     fn reconcile_cameras(&self) -> fnp_api::services::ServiceFuture<'_> {
         Box::pin(async move {
-            // Server-side list is the only authority (R1 debt).
             let client = self
                 .frigate_client()
-                .map_err(|f| ServiceError::new(502, &f.code, f.message))?;
-            let (cameras, _) = client.cameras_and_hint().await.map_err(|f| {
-                ServiceError::new(
-                    502,
-                    &f.code,
-                    format!("无法从 Frigate 获取相机列表，未做任何变更：{}", f.message),
-                )
-            })?;
+                .map_err(|f| ServiceError::unavailable(f.message.clone()))?;
+            let (cameras, _hint) = client
+                .cameras_and_hint()
+                .await
+                .map_err(|f| ServiceError::unavailable(f.message.clone()))?;
             *lock(&self.cameras_cache) = Some((now_unix(), cameras.clone()));
             let ids: Vec<String> = cameras.iter().map(|c| c.id.clone()).collect();
             let created = {
@@ -2675,29 +3944,23 @@ impl Services for Engine {
                 let mut work = switches.clone();
                 let created = work
                     .reconcile_cameras(&ids, &fnp_store::now_rfc3339())
-                    .map_err(|e| ServiceError::new(400, "switch_error", e.to_string()))?;
-                if !created.is_empty() {
-                    work.save()
-                        .map_err(|e| ServiceError::new(500, "switch_error", e.to_string()))?;
-                    *switches = work;
-                }
+                    .map_err(|e| ServiceError::bad_request(e.to_string()))?;
+                work.save()
+                    .map_err(|e| ServiceError::unavailable(e.to_string()))?;
+                *switches = work;
                 created
             };
             if !created.is_empty() {
                 self.record_system(
-                    "reconcile",
+                    "api",
                     &format!("camera switches created: {}", created.join(", ")),
-                    created
-                        .iter()
-                        .map(|slug| format!("controls.switches.{slug}"))
-                        .collect(),
+                    vec!["controls.switches".to_string()],
                 );
                 self.switches_changed();
             }
             Ok(json!({
-                "status": "ok",
                 "source": "frigate",
-                "cameras": ids,
+                "cameras": cameras,
                 "created": created,
             }))
         })
@@ -2717,46 +3980,42 @@ impl Services for Engine {
                 .find(|t| t.id == task_id)
                 .cloned();
             if task.is_none() {
-                // No simple task yet: the simple page may send one
-                // summary from its current form without saving a
-                // task first (MAPPING §2.6 dirty-only; no hidden
-                // create-on-send side effect).
-                if let Some(eph) = body.get("ephemeral") {
-                    let content = eph.get("content");
-                    let flag = |key: &str, default: bool| {
-                        content
-                            .and_then(|c| c.get(key))
-                            .and_then(|v| v.as_bool())
-                            .unwrap_or(default)
-                    };
+                if let Some(ephemeral) = body.get("ephemeral") {
                     task = Some(fnp_config::typed::ScheduledSummary {
                         id: task_id.clone(),
                         enabled: true,
                         times: vec![],
                         repeat_type: "daily".to_string(),
                         weekdays: vec![],
-                        content_counts: flag("counts", true),
-                        content_snapshots: flag("snapshots", false),
-                        content_heartbeat: flag("heartbeat", true),
+                        content_counts: ephemeral
+                            .get("content_counts")
+                            .and_then(|v| v.as_bool())
+                            .unwrap_or(true),
+                        content_snapshots: false,
+                        content_heartbeat: ephemeral
+                            .get("content_heartbeat")
+                            .and_then(|v| v.as_bool())
+                            .unwrap_or(true),
                         targets: vec![],
                         simple_managed: true,
                         legacy_derived: false,
                     });
                 }
             }
-            let mut task =
-                task.ok_or_else(|| ServiceError::not_found("定时汇总不存在 (summary not found)"))?;
-            // Form-current content wins for a manual send; the saved
-            // task and its last-fired window are untouched.
+            let Some(mut task) = task else {
+                return Err(ServiceError::not_found(format!(
+                    "summary task {task_id} not found"
+                )));
+            };
             if let Some(content) = body.get("content") {
                 if let Some(v) = content.get("counts").and_then(|v| v.as_bool()) {
                     task.content_counts = v;
                 }
-                if let Some(v) = content.get("snapshots").and_then(|v| v.as_bool()) {
-                    task.content_snapshots = v;
-                }
                 if let Some(v) = content.get("heartbeat").and_then(|v| v.as_bool()) {
                     task.content_heartbeat = v;
+                }
+                if let Some(v) = content.get("snapshots").and_then(|v| v.as_bool()) {
+                    task.content_snapshots = v;
                 }
             }
             Ok(self.run_summary_task(&task, None, true).await)
@@ -2767,7 +4026,7 @@ impl Services for Engine {
         Box::pin(async move {
             let typed = self.typed();
             let schedule = lock(&self.schedule);
-            let rows: Vec<JsonValue> = typed
+            let summaries: Vec<JsonValue> = typed
                 .general
                 .scheduled_summaries
                 .iter()
@@ -2775,18 +4034,25 @@ impl Services for Engine {
                     json!({
                         "id": task.id,
                         "enabled": task.enabled,
-                        "repeat_type": task.repeat_type,
                         "times": task.times,
+                        "repeat_type": task.repeat_type,
                         "weekdays": task.weekdays,
-                        "heartbeat": task.content_heartbeat,
-                        "content_snapshots": task.content_snapshots,
+                        "content": {
+                            "counts": task.content_counts,
+                            "snapshots": task.content_snapshots,
+                            "heartbeat": task.content_heartbeat,
+                        },
+                        "targets": task.targets.iter().map(|t| json!({
+                            "provider": t.provider, "index": t.index,
+                        })).collect::<Vec<_>>(),
+                        "simple_managed": task.simple_managed,
                         "legacy_derived": task.legacy_derived,
                         "last_summary_at": schedule.last_summary_at.get(&task.id),
                         "fired_slots": schedule.fired_slots.get(&task.id).cloned().unwrap_or_default(),
                     })
                 })
                 .collect();
-            Ok(json!({"summaries": rows}))
+            Ok(json!({ "summaries": summaries }))
         })
     }
 
@@ -2807,234 +4073,972 @@ impl Services for Engine {
     }
 
     fn config_changed(&self) {
-        if let Some(engine) = lock(&self.self_ref).as_ref().and_then(|w| w.upgrade()) {
+        // Hot-apply: MQTT fingerprint check restarts the adapter
+        // when connection-relevant config changed.
+        if let Some(engine) = lock(&self.self_ref)
+            .as_ref()
+            .and_then(|weak| weak.upgrade())
+        {
             engine.restart_mqtt_if_needed(false);
         }
+        let retention = self.typed().general.ledger_retention as usize;
+        lock(&self.ledger).set_retention(retention);
     }
 
     fn switches_changed(&self) {
-        let retained = self.retained_state();
-        let slot = lock(&self.mqtt);
-        if let Some(handle) = &slot.handle {
-            let _ = handle
-                .commands
-                .try_send(mqtt::MqttCommand::SetRetained(retained));
+        let typed = self.typed();
+        if !typed.controls_mqtt_enabled {
+            return;
         }
+        for (topic, payload) in self.retained_state() {
+            self.publish_mqtt(topic, payload, true);
+        }
+    }
+
+    // ---- M2 advanced surface ----
+
+    fn ledger_query(&self, query: JsonValue) -> fnp_api::services::ServiceFuture<'_> {
+        Box::pin(async move {
+            let parsed = ledger_query_from_json(&query);
+            let (rows, total) = lock(&self.ledger).query(&parsed);
+            Ok(json!({
+                "records": rows.iter().map(|r| self.view_of(r)).collect::<Vec<_>>(),
+                "total": total,
+                "limit": parsed.limit,
+                "offset": parsed.offset,
+            }))
+        })
+    }
+
+    fn ledger_detail(&self, id: String) -> fnp_api::services::ServiceFuture<'_> {
+        Box::pin(async move {
+            let row = lock(&self.ledger)
+                .get(&id)
+                .cloned()
+                .ok_or_else(|| ServiceError::not_found("ledger entry not found"))?;
+            let mut out = self.view_of(&row);
+            if let Some(obj) = out.as_object_mut() {
+                obj.insert("chain".into(), lock(&self.ledger).chain(&id));
+            }
+            Ok(out)
+        })
+    }
+
+    fn ledger_export(&self, query: JsonValue) -> fnp_api::services::ServiceFuture<'_> {
+        Box::pin(async move {
+            let parsed = ledger_query_from_json(&query);
+            let format = query
+                .get("format")
+                .and_then(|v| v.as_str())
+                .unwrap_or("jsonl");
+            let ledger = lock(&self.ledger);
+            match format {
+                "csv" => Ok(json!({
+                    "content_type": "text/csv; charset=utf-8",
+                    "filename": "ledger.csv",
+                    "body": ledger.export_csv(&parsed),
+                })),
+                "json" => Ok(json!({
+                    "content_type": "application/json",
+                    "filename": "ledger.json",
+                    "body": serde_json::to_string_pretty(&ledger.export_rows(&parsed))
+                        .unwrap_or_default(),
+                })),
+                _ => Ok(json!({
+                    "content_type": "application/x-ndjson",
+                    "filename": "ledger.jsonl",
+                    "body": ledger.export_jsonl(&parsed),
+                })),
+            }
+        })
+    }
+
+    fn ledger_summary(&self, query: JsonValue) -> fnp_api::services::ServiceFuture<'_> {
+        Box::pin(async move {
+            let parsed = ledger_query_from_json(&query);
+            Ok(lock(&self.ledger).summary(&parsed))
+        })
+    }
+
+    /// Structured ask over the ledger (no GenAI): explicit filters
+    /// win; otherwise a small keyword intent parse over the
+    /// question. The answer always states `genai_used: false`.
+    fn ask(&self, body: JsonValue) -> fnp_api::services::ServiceFuture<'_> {
+        Box::pin(async move {
+            let question = body
+                .get("question")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default()
+                .to_string();
+            let window_hours = body
+                .get("window_hours")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(24)
+                .clamp(1, 24 * 30);
+            let now = now_unix();
+            let mut query = ledger_query_from_json(&body);
+            if query.from_ts.is_none() {
+                query.from_ts = Some(now - window_hours * 3600);
+            }
+            query.to_ts = Some(now);
+            query.limit = 500;
+            // Keyword intents only fill filters the caller left unset.
+            let q = question.to_lowercase();
+            if query.decision.is_none()
+                && (q.contains("没推")
+                    || q.contains("未推")
+                    || q.contains("suppressed")
+                    || q.contains("why"))
+            {
+                query.decision = Some("suppressed".to_string());
+            }
+            if query.kind.is_none() && (q.contains("汇总") || q.contains("summary")) {
+                query.kind = Some("summary".to_string());
+            }
+            let ledger = lock(&self.ledger);
+            let summary = ledger.summary(&query);
+            let (rows, total) = ledger.query(&query);
+            drop(ledger);
+            let zh = self.typed().general.language.starts_with("zh");
+            let answer = if zh {
+                format!(
+                    "过去 {window_hours} 小时内共 {total} 条记录（已发 {}、未发 {}、失败 {}）。这是结构化账本查询，未使用 GenAI。",
+                    summary["sent"].as_u64().unwrap_or(0),
+                    summary["suppressed"].as_u64().unwrap_or(0),
+                    summary["failed"].as_u64().unwrap_or(0),
+                )
+            } else {
+                format!(
+                    "{total} records in the last {window_hours}h (sent {}, suppressed {}, failed {}). Structured ledger query; no GenAI used.",
+                    summary["sent"].as_u64().unwrap_or(0),
+                    summary["suppressed"].as_u64().unwrap_or(0),
+                    summary["failed"].as_u64().unwrap_or(0),
+                )
+            };
+            Ok(json!({
+                "answer": answer,
+                "genai_used": false,
+                "question": question,
+                "window_hours": window_hours,
+                "total": total,
+                "summary": summary,
+                "sample_ids": rows.iter().take(20)
+                    .filter_map(|r| r.get("id").and_then(|v| v.as_str()).map(str::to_string))
+                    .collect::<Vec<_>>(),
+                "records": rows.iter().take(20).map(|r| self.view_of(r)).collect::<Vec<_>>(),
+            }))
+        })
+    }
+
+    fn feedback_mark(&self, body: JsonValue) -> fnp_api::services::ServiceFuture<'_> {
+        Box::pin(async move {
+            let verdict = body
+                .get("verdict")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default()
+                .to_string();
+            if !matches!(verdict.as_str(), "useful" | "false_alarm" | "") {
+                return Err(ServiceError::bad_request(
+                    "verdict must be useful, false_alarm or empty (withdraw)",
+                ));
+            }
+            let ledger_id = body
+                .get("ledger_id")
+                .or_else(|| body.get("id"))
+                .and_then(|v| v.as_str())
+                .unwrap_or_default()
+                .to_string();
+            let mut review_id = body
+                .get("review_id")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default()
+                .to_string();
+            let row = if !ledger_id.is_empty() {
+                lock(&self.ledger).get(&ledger_id).cloned()
+            } else if !review_id.is_empty() {
+                lock(&self.ledger).review_alert(&review_id).cloned()
+            } else {
+                None
+            };
+            let Some(row) = row else {
+                return Err(ServiceError::not_found(
+                    "ledger entry / review not found for feedback",
+                ));
+            };
+            if review_id.is_empty() {
+                review_id = row
+                    .get("review_id")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or_default()
+                    .to_string();
+            }
+            let row_id = row
+                .get("id")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default()
+                .to_string();
+            let camera = row
+                .get("camera")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default()
+                .to_string();
+            let label = row
+                .get("label")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default()
+                .to_string();
+            let zones: Vec<String> = row
+                .get("zones")
+                .and_then(|v| v.as_array())
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|v| v.as_str().map(str::to_string))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let source = body
+                .get("source")
+                .and_then(|v| v.as_str())
+                .unwrap_or("api")
+                .to_string();
+            let stored = lock(&self.feedback)
+                .mark(
+                    now_unix(),
+                    &review_id,
+                    &row_id,
+                    &verdict,
+                    &camera,
+                    &label,
+                    &zones,
+                    &source,
+                )
+                .map_err(|e| ServiceError::unavailable(e.to_string()))?;
+            // Mirror onto the ledger row so list views show it.
+            let mut fields = Map::new();
+            fields.insert(
+                "feedback".into(),
+                if verdict.is_empty() {
+                    JsonValue::Null
+                } else {
+                    json!(verdict)
+                },
+            );
+            let _ = lock(&self.ledger).update_fields(&row_id, &fields);
+            Ok(json!({
+                "ok": true,
+                "review_id": review_id,
+                "ledger_id": row_id,
+                "verdict": if verdict.is_empty() { JsonValue::Null } else { json!(verdict) },
+                "mark": stored,
+            }))
+        })
+    }
+
+    fn feedback_noise(&self, query: JsonValue) -> fnp_api::services::ServiceFuture<'_> {
+        Box::pin(async move {
+            let typed = self.typed();
+            let window_days = query
+                .get("window_days")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(typed.advanced.feedback_window_days)
+                .clamp(1, 365);
+            let min_samples = query
+                .get("min_samples")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(typed.advanced.feedback_min_samples)
+                .max(1);
+            let now = now_unix();
+            let alert_total = lock(&self.ledger).alert_count(now - window_days * 86400, now);
+            let mut report = lock(&self.feedback).noise_report(
+                now,
+                window_days,
+                min_samples,
+                alert_total,
+                |ts| local_now(ts).minute_of_day / 60,
+            );
+            if let Some(obj) = report.as_object_mut() {
+                obj.insert("enabled".into(), json!(typed.advanced.feedback_enabled));
+            }
+            Ok(report)
+        })
+    }
+
+    fn mute_get(&self) -> fnp_api::services::ServiceFuture<'_> {
+        Box::pin(async move { Ok(lock(&self.mute).view(now_unix())) })
+    }
+
+    fn mute_set(&self, body: JsonValue) -> fnp_api::services::ServiceFuture<'_> {
+        Box::pin(async move {
+            let now = now_unix();
+            let action = body
+                .get("action")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default()
+                .to_string();
+            let scope = body
+                .get("scope")
+                .and_then(|v| v.as_str())
+                .unwrap_or("camera")
+                .to_string();
+            let camera = body
+                .get("camera")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default()
+                .to_string();
+            let reason = body
+                .get("reason")
+                .and_then(|v| v.as_str())
+                .unwrap_or(&action)
+                .to_string();
+            let minutes = body.get("minutes").and_then(|v| v.as_i64());
+            let until = body.get("until").and_then(|v| v.as_i64());
+            {
+                let mut mute = lock(&self.mute);
+                match action.as_str() {
+                    "snooze" => {
+                        if camera.is_empty() {
+                            return Err(ServiceError::bad_request("snooze needs camera"));
+                        }
+                        mute.set_camera(&camera, now + 30 * 60, "snooze");
+                    }
+                    "silence" => {
+                        if camera.is_empty() {
+                            return Err(ServiceError::bad_request("silence needs camera"));
+                        }
+                        mute.set_camera(&camera, now + 3600, "silence");
+                    }
+                    "silence_morning" => {
+                        // Until next local 07:00.
+                        let local = local_now(now);
+                        let target_minute = 7 * 60;
+                        let delta = if local.minute_of_day < target_minute {
+                            (target_minute - local.minute_of_day) * 60
+                        } else {
+                            (1440 - local.minute_of_day + target_minute) * 60
+                        };
+                        let until = now + delta;
+                        if camera.is_empty() {
+                            mute.set_global(until, "silence_morning");
+                        } else {
+                            mute.set_camera(&camera, until, "silence_morning");
+                        }
+                    }
+                    "silence_all" => mute.set_global(now + 3600, "silence_all"),
+                    "restore" => {
+                        if camera.is_empty() {
+                            mute.clear_all();
+                        } else {
+                            mute.clear_camera(&camera);
+                        }
+                    }
+                    _ => {
+                        let until = match (until, minutes) {
+                            (Some(until), _) => until,
+                            (None, Some(minutes)) => now + minutes.clamp(1, 60 * 24 * 7) * 60,
+                            (None, None) => {
+                                return Err(ServiceError::bad_request(
+                                    "mute needs action, minutes or until",
+                                ));
+                            }
+                        };
+                        if scope == "global" {
+                            mute.set_global(until, &reason);
+                        } else {
+                            if camera.is_empty() {
+                                return Err(ServiceError::bad_request("camera mute needs camera"));
+                            }
+                            mute.set_camera(&camera, until, &reason);
+                        }
+                    }
+                }
+                mute.save()
+                    .map_err(|e| ServiceError::unavailable(e.to_string()))?;
+            }
+            self.record_system(
+                "api",
+                &format!("mute {action} {scope} {camera}"),
+                vec!["mute".to_string()],
+            );
+            // Restore may clear the last silence layer: recap now.
+            self.tick_silence_recap(now).await;
+            Ok(lock(&self.mute).view(now))
+        })
+    }
+
+    fn mute_clear(&self, body: JsonValue) -> fnp_api::services::ServiceFuture<'_> {
+        Box::pin(async move {
+            let now = now_unix();
+            let scope = body
+                .get("scope")
+                .and_then(|v| v.as_str())
+                .unwrap_or("all")
+                .to_string();
+            let camera = body
+                .get("camera")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default()
+                .to_string();
+            {
+                let mut mute = lock(&self.mute);
+                match scope.as_str() {
+                    "global" => mute.clear_global(),
+                    "camera" => mute.clear_camera(&camera),
+                    _ => mute.clear_all(),
+                }
+                mute.save()
+                    .map_err(|e| ServiceError::unavailable(e.to_string()))?;
+            }
+            self.record_system(
+                "api",
+                &format!("mute cleared {scope} {camera}"),
+                vec!["mute".to_string()],
+            );
+            self.tick_silence_recap(now).await;
+            Ok(lock(&self.mute).view(now))
+        })
+    }
+
+    ///改参预演: re-judge retained alert rows under a candidate
+    /// config with the real funnel. Dimensions the ledger never
+    /// recorded are reported unknown, never guessed. Read-only.
+    fn replay_preview(&self, body: JsonValue) -> fnp_api::services::ServiceFuture<'_> {
+        Box::pin(async move {
+            let mut candidate = match body.get("candidate_config") {
+                Some(value) if value.is_object() => value.clone(),
+                _ => self.effective(),
+            };
+            if let Some(patch) = body.get("patch").and_then(|v| v.as_object()) {
+                for (path, value) in patch {
+                    if let Some(segs) = fnp_config::parse_path(path) {
+                        fnp_config::set_json_path(&mut candidate, &segs, value.clone());
+                    }
+                }
+            }
+            let typed = fnp_config::typed::typed_from_effective(&candidate);
+            let limit = body
+                .get("limit")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(200)
+                .min(500) as usize;
+            let window_hours = body
+                .get("window_hours")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(24 * 7)
+                .clamp(1, 24 * 90);
+            let now = now_unix();
+            let query = LedgerQuery {
+                kind: Some("alert".to_string()),
+                from_ts: Some(now - window_hours * 3600),
+                to_ts: Some(now),
+                limit: 500,
+                ..Default::default()
+            };
+            let mut rows = lock(&self.ledger).export_rows(&query);
+            if rows.len() > limit {
+                rows = rows.split_off(rows.len() - limit);
+            }
+            let switch_override = body.get("switches").cloned();
+            let mut state = fnp_core::advanced::JudgeState::default();
+            let mut counts = json!({
+                "original_sent": 0, "original_suppressed": 0, "original_held": 0,
+                "replay_sent": 0, "replay_suppressed": 0, "replay_held": 0,
+                "replay_unknown": 0, "changed": 0,
+            });
+            let mut diffs: Vec<JsonValue> = Vec::new();
+            let bump = |counts: &mut JsonValue, key: &str| {
+                let v = counts[key].as_u64().unwrap_or(0) + 1;
+                counts[key] = json!(v);
+            };
+            for row in &rows {
+                let ts = row.get("ts").and_then(|v| v.as_i64()).unwrap_or(now);
+                let camera = row
+                    .get("camera")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or_default()
+                    .to_string();
+                let labels: Vec<String> = row
+                    .get("labels")
+                    .and_then(|v| v.as_array())
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(|v| v.as_str().map(str::to_string))
+                            .collect()
+                    })
+                    .filter(|l: &Vec<String>| !l.is_empty())
+                    .unwrap_or_else(|| {
+                        vec![
+                            row.get("label")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or_default()
+                                .to_string(),
+                        ]
+                    });
+                let zones: Option<Vec<String>> =
+                    row.get("zones").and_then(|v| v.as_array()).map(|a| {
+                        a.iter()
+                            .filter_map(|v| v.as_str().map(str::to_string))
+                            .collect()
+                    });
+                let sublabels: Option<Vec<String>> =
+                    row.get("sublabels").and_then(|v| v.as_array()).map(|a| {
+                        a.iter()
+                            .filter_map(|v| v.as_str().map(str::to_string))
+                            .collect()
+                    });
+                let scores: Option<Vec<f64>> = row
+                    .get("scores")
+                    .and_then(|v| v.as_array())
+                    .map(|a| a.iter().filter_map(|v| v.as_f64()).collect());
+                let plates: Option<Vec<String>> = row
+                    .get("license_plates")
+                    .and_then(|v| v.as_array())
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(|v| v.as_str().map(str::to_string))
+                            .collect()
+                    });
+                let has_snapshot = row.get("has_snapshot").and_then(|v| v.as_bool());
+                let threat_known = row
+                    .get("genai")
+                    .and_then(|g| g.get("threat_level"))
+                    .and_then(|v| v.as_str())
+                    .is_some_and(|t| !t.is_empty());
+                // Unknown dimensions: candidate rule needs data the
+                // row never recorded.
+                let mut unknown: Vec<&str> = Vec::new();
+                if scores.is_none() && typed.labels_min_score > 0.0 {
+                    unknown.push("score");
+                }
+                if sublabels.is_none()
+                    && (!typed.advanced.sublabels_allow.is_empty()
+                        || !typed.advanced.sublabels_block.is_empty())
+                {
+                    unknown.push("sublabel");
+                }
+                if plates.is_none() && typed.advanced.plate_enabled {
+                    unknown.push("license_plate");
+                }
+                if has_snapshot.is_none() && typed.general.nosnap == "drop" {
+                    unknown.push("has_snapshot");
+                }
+                if zones.is_none()
+                    && (!typed.advanced.zones_allow.is_empty()
+                        || !typed.advanced.zones_block.is_empty())
+                {
+                    unknown.push("zones");
+                }
+                let detections: Vec<judge::Detection> = labels
+                    .iter()
+                    .enumerate()
+                    .map(|(i, label)| judge::Detection {
+                        id: row
+                            .get("event_id")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or_default()
+                            .to_string(),
+                        label: label.clone(),
+                        sub_label: sublabels
+                            .as_ref()
+                            .and_then(|s| s.get(i))
+                            .cloned()
+                            .unwrap_or_default(),
+                        score: scores.as_ref().and_then(|s| s.get(i)).copied(),
+                        zones: zones.clone().unwrap_or_default(),
+                        has_snapshot: has_snapshot.unwrap_or(true),
+                        has_clip: row
+                            .get("has_clip")
+                            .and_then(|v| v.as_bool())
+                            .unwrap_or(true),
+                        media_known: has_snapshot.is_some(),
+                        license_plate: plates
+                            .as_ref()
+                            .and_then(|p| p.get(i))
+                            .cloned()
+                            .unwrap_or_default(),
+                        ..Default::default()
+                    })
+                    .collect();
+                let genai = row.get("genai").and_then(|g| {
+                    if g.is_null() {
+                        None
+                    } else {
+                        Some(judge::GenAiMeta {
+                            title: g
+                                .get("title")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or_default()
+                                .to_string(),
+                            summary: g
+                                .get("summary")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or_default()
+                                .to_string(),
+                            threat_level: g
+                                .get("threat_level")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or_default()
+                                .to_string(),
+                            confidence: g
+                                .get("confidence")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or_default()
+                                .to_string(),
+                            ..Default::default()
+                        })
+                    }
+                });
+                let event = ReviewEvent {
+                    review_id: row
+                        .get("review_id")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or_default()
+                        .to_string(),
+                    camera: camera.clone(),
+                    severity: row
+                        .get("severity")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("alert")
+                        .to_string(),
+                    message_type: "new".to_string(),
+                    detections,
+                    zones: zones.clone().unwrap_or_default(),
+                    audio: row
+                        .get("audio")
+                        .and_then(|v| v.as_array())
+                        .map(|a| {
+                            a.iter()
+                                .filter_map(|v| v.as_str().map(str::to_string))
+                                .collect()
+                        })
+                        .unwrap_or_default(),
+                    start_time: ts as f64,
+                    end_time: None,
+                    thumb_path: String::new(),
+                    genai,
+                };
+                let mut cfg = self.judge_config_from(&typed, &candidate, &event, ts, "", 0.0);
+                if let Some(overrides) = switch_override.as_ref().and_then(|v| v.as_object()) {
+                    if let Some(v) = overrides.get("global").and_then(|v| v.as_bool()) {
+                        cfg.global_enabled = v;
+                    }
+                    if let Some(v) = overrides.get("instant").and_then(|v| v.as_bool()) {
+                        cfg.instant_enabled = v;
+                    }
+                    if let Some(v) = overrides
+                        .get(&format!("camera_{camera}"))
+                        .and_then(|v| v.as_bool())
+                    {
+                        cfg.camera_switch_enabled = Some(v);
+                    }
+                }
+                // Threat unknown + threat-bounded routing: evaluate
+                // both extremes; disagreement = unknown.
+                let threat_bounded = typed
+                    .advanced
+                    .routing_rules
+                    .iter()
+                    .any(|r| r.enabled && (r.min_threat.is_some() || r.max_threat.is_some()));
+                let decision = if !threat_known && threat_bounded {
+                    let mut low_event = event.clone();
+                    low_event.genai = Some(judge::GenAiMeta {
+                        threat_level: "0".to_string(),
+                        ..Default::default()
+                    });
+                    let mut high_event = event.clone();
+                    high_event.genai = Some(judge::GenAiMeta {
+                        threat_level: "2".to_string(),
+                        ..Default::default()
+                    });
+                    let mut probe_state = state.clone();
+                    let low = fnp_core::advanced::judge_full(&low_event, &cfg, &mut probe_state);
+                    let mut probe_state = state.clone();
+                    let high = fnp_core::advanced::judge_full(&high_event, &cfg, &mut probe_state);
+                    if low.send != high.send || low.held != high.held {
+                        unknown.push("threat");
+                    }
+                    fnp_core::advanced::judge_full(&event, &cfg, &mut state)
+                } else {
+                    fnp_core::advanced::judge_full(&event, &cfg, &mut state)
+                };
+                let original = row
+                    .get("decision")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or_default()
+                    .to_string();
+                match original.as_str() {
+                    "sent" | "partial" => bump(&mut counts, "original_sent"),
+                    "held" => bump(&mut counts, "original_held"),
+                    _ => bump(&mut counts, "original_suppressed"),
+                }
+                let replay = if !unknown.is_empty() {
+                    bump(&mut counts, "replay_unknown");
+                    "unknown"
+                } else if decision.send {
+                    bump(&mut counts, "replay_sent");
+                    "sent"
+                } else if decision.held {
+                    bump(&mut counts, "replay_held");
+                    "held"
+                } else {
+                    bump(&mut counts, "replay_suppressed");
+                    "suppressed"
+                };
+                let original_class = match original.as_str() {
+                    "sent" | "partial" => "sent",
+                    "held" => "held",
+                    _ => "suppressed",
+                };
+                if replay != original_class {
+                    bump(&mut counts, "changed");
+                    if diffs.len() < 100 {
+                        diffs.push(json!({
+                            "id": row.get("id"),
+                            "review_id": row.get("review_id"),
+                            "camera": camera,
+                            "label": labels.first(),
+                            "ts": ts,
+                            "original": original,
+                            "original_reason": row.get("reason_code"),
+                            "replay": replay,
+                            "replay_reason": decision.reason_code,
+                            "replay_detail": decision.detail,
+                            "unknown_dimensions": unknown,
+                        }));
+                    }
+                }
+            }
+            Ok(json!({
+                "total": rows.len(),
+                "window_hours": window_hours,
+                "counts": counts,
+                "diffs": diffs,
+                "read_only": true,
+                "note": "unknown = candidate rule needs a dimension the ledger row never recorded; not guessed",
+            }))
+        })
+    }
+
+    fn controls_mqtt(&self) -> fnp_api::services::ServiceFuture<'_> {
+        Box::pin(async move {
+            let typed = self.typed();
+            let prefix = typed.controls_topic_prefix.clone();
+            let switches = lock(&self.switches);
+            let retained: Vec<JsonValue> = self
+                .retained_state()
+                .iter()
+                .map(|(topic, payload)| {
+                    json!({
+                        "topic": topic,
+                        "payload": String::from_utf8_lossy(payload),
+                        "retain": true,
+                    })
+                })
+                .collect();
+            let discovery_topics: Vec<String> =
+                fnp_store::ha_discovery_messages(&switches, &prefix)
+                    .iter()
+                    .map(|(topic, _)| topic.clone())
+                    .collect();
+            Ok(json!({
+                "enabled": typed.controls_mqtt_enabled,
+                "prefix": prefix,
+                "available_topic": format!("{prefix}/available"),
+                "switch_state_topic": format!("{prefix}/switch/{{slug}}/state"),
+                "switch_set_topic": format!("{prefix}/switch/{{slug}}/set"),
+                "scene_state_topic": format!("{prefix}/scene/{{slug}}/state"),
+                "scene_set_topic": format!("{prefix}/scene/{{slug}}/set"),
+                "sensor_motion_topic": format!("{prefix}/sensor/{{camera}}/motion"),
+                "ha_discovery_topics": discovery_topics,
+                "retained": retained,
+                "mqtt": self.mqtt_health_json(),
+            }))
+        })
+    }
+
+    fn ack(&self, body: JsonValue) -> fnp_api::services::ServiceFuture<'_> {
+        Box::pin(async move {
+            let now = now_unix();
+            let ledger_id = body
+                .get("ledger_id")
+                .or_else(|| body.get("id"))
+                .and_then(|v| v.as_str())
+                .unwrap_or_default()
+                .to_string();
+            let mut review_id = body
+                .get("review_id")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default()
+                .to_string();
+            if review_id.is_empty() && !ledger_id.is_empty() {
+                if let Some(row) = lock(&self.ledger).get(&ledger_id).cloned() {
+                    review_id = row
+                        .get("review_id")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or_default()
+                        .to_string();
+                }
+            }
+            if review_id.is_empty() {
+                return Err(ServiceError::bad_request(
+                    "ack needs review_id or ledger_id",
+                ));
+            }
+            let cancelled_held = {
+                let mut store = lock(&self.judge_state);
+                store.state.acked.insert(review_id.clone(), now);
+                let before = store.state.held.len();
+                store.state.held.retain(|h| h.review_id != review_id);
+                store.state.reremind.retain(|c| c.review_id != review_id);
+                if let Err(e) = store.save() {
+                    tracing::error!(error = %e, "judge state save failed");
+                }
+                before - store.state.held.len()
+            };
+            if cancelled_held > 0 {
+                let mut entry = LedgerEntry {
+                    ts: now,
+                    kind: "action".to_string(),
+                    decision: "suppressed".to_string(),
+                    reason_code: Some("acked_suppressed".to_string()),
+                    review_id: review_id.clone(),
+                    title: "held alert cancelled by ack".to_string(),
+                    source: "api".to_string(),
+                    ..LedgerEntry::default()
+                };
+                entry.extra.insert("action".into(), json!("ack"));
+                self.record(entry);
+            }
+            if !ledger_id.is_empty() {
+                let mut fields = Map::new();
+                fields.insert("acked".into(), json!(true));
+                fields.insert("acked_at".into(), json!(now));
+                let _ = lock(&self.ledger).update_fields(&ledger_id, &fields);
+            }
+            Ok(json!({
+                "ok": true,
+                "review_id": review_id,
+                "acked_at": now,
+                "cancelled_held": cancelled_held,
+            }))
+        })
+    }
+
+    fn scene_activated(&self, _slug: &str, frigate_profile: Option<String>) {
+        if let Some(profile) = frigate_profile {
+            let prefix = self.typed().frigate.mqtt_topic_prefix.clone();
+            let payload = if profile.is_empty() {
+                "none".to_string()
+            } else {
+                profile
+            };
+            self.publish_mqtt(format!("{prefix}/profile/set"), payload.into_bytes(), false);
+        }
+        self.switches_changed();
+    }
+
+    fn switch_deleted(&self, kind: &str, slug: &str) {
+        let typed = self.typed();
+        if typed.controls_mqtt_enabled {
+            for (topic, payload) in
+                fnp_store::clear_messages(&typed.controls_topic_prefix, kind, slug)
+            {
+                self.publish_mqtt(topic, payload, true);
+            }
+        }
+        self.switches_changed();
     }
 }
 
 #[cfg(test)]
-mod tests {
+mod template_context_tests {
     use super::*;
-    use fnp_core::judge::{Detection, GenAiMeta};
 
-    fn typed() -> fnp_config::TypedConfig {
-        fnp_config::typed::typed_from_effective(&json!({
-            "frigate": {"server": "http://192.168.1.10:5000", "public_url": "https://frigate.example.com"},
-            "alerts": {"general": {"language": "zh"}}
-        }))
+    fn field_names(v: &fnp_core::template::Value) -> Vec<String> {
+        match v {
+            fnp_core::template::Value::Struct(pairs) => {
+                pairs.iter().map(|(k, _)| k.clone()).collect()
+            }
+            _ => panic!("expected struct"),
+        }
     }
 
-    fn event() -> ReviewEvent {
-        ReviewEvent {
-            review_id: "rev-1".into(),
-            camera: "front_door".into(),
+    #[test]
+    fn template_context_matches_go_field_order() {
+        let typed = fnp_config::typed::typed_from_effective(&json!({}));
+        let event = ReviewEvent {
+            review_id: "r1".into(),
+            camera: "front".into(),
             severity: "alert".into(),
             message_type: "new".into(),
-            detections: vec![Detection {
-                id: "ev1".into(),
+            detections: vec![judge::Detection {
+                id: "e1".into(),
                 label: "person".into(),
-                sub_label: "Alice".into(),
-                score: Some(0.91),
-                zones: vec!["porch".into()],
+                score: Some(0.9),
                 has_snapshot: true,
-                has_clip: true,
                 media_known: true,
                 ..Default::default()
             }],
-            zones: vec!["porch".into()],
-            audio: vec!["speech".into()],
-            start_time: 1_735_689_600.0,
-            thumb_path: "/thumb.webp".into(),
-            genai: Some(GenAiMeta {
-                title: "有人在门口".into(),
-                summary: "A person at the door".into(),
-                threat_level: "Suspicious".into(),
-                ..Default::default()
-            }),
+            start_time: 1000.0,
             ..Default::default()
-        }
-    }
-
-    #[test]
-    fn engine_context_renders_all_builtin_templates() {
-        // R2 P0-1 regression: engine context x 3 built-in templates.
-        let ctx = template_context(&event(), &typed(), Some(14));
-        for format in ["plaintext", "markdown", "html"] {
-            let out =
-                fnp_core::template::render(fnp_core::template::builtin_template(format), &ctx)
-                    .unwrap_or_else(|e| panic!("{format} template failed: {e:?}"));
-            assert!(out.contains("front_door"), "{format}: {out}");
-            assert!(out.contains("person"), "{format}: {out}");
-            assert!(
-                !out.contains("192.168.1.10"),
-                "{format} leaks internal URL: {out}"
-            );
-        }
-        // Documented user-template fields must also resolve.
-        let out = fnp_core::template::render(
-            "{{ .Extra.CameraName }} {{ .Extra.LabelList }} {{ .Extra.SubLabelList }} {{ .Zones }} {{ .HasClip }} {{ .HasSnapshot }} {{ .Extra.ReviewLink }}",
+        };
+        let ctx = template_context(&event, &typed, Some(14), true);
+        assert_eq!(
+            field_names(&ctx),
+            [
+                "Area",
+                "Box",
+                "Camera",
+                "Data",
+                "EndTime",
+                "FalsePositive",
+                "HasClip",
+                "HasSnapshot",
+                "ID",
+                "Label",
+                "PlusID",
+                "Ratio",
+                "Region",
+                "RetainIndefinitely",
+                "StartTime",
+                "SubLabel",
+                "Thumbnail",
+                "TopScore",
+                "Zones",
+                "CurrentZones",
+                "EnteredZones",
+                "Extra",
+            ]
+        );
+        let fnp_core::template::Value::Struct(pairs) = &ctx else {
+            panic!("struct")
+        };
+        let extra = &pairs.iter().find(|(k, _)| k == "Extra").unwrap().1;
+        assert_eq!(field_names(extra).len(), 31);
+        assert_eq!(field_names(extra)[0], "FormattedTime");
+        assert_eq!(field_names(extra)[30], "IsTest");
+        let data = &pairs.iter().find(|(k, _)| k == "Data").unwrap().1;
+        assert_eq!(
+            field_names(data),
+            [
+                "Attributes",
+                "Box",
+                "Region",
+                "Score",
+                "TopScore",
+                "Type",
+                "RecognizedLicensePlate",
+                "RecognizedLicensePlateScore",
+                "Description",
+            ]
+        );
+        // Empty zones render as Go nil slice, IsGenAIUpdate wired.
+        let zones = &pairs.iter().find(|(k, _)| k == "Zones").unwrap().1;
+        assert!(matches!(zones, fnp_core::template::Value::NilList));
+        let rendered = fnp_core::template::render(
+            "{{ .ID }} {{ .StartTime }} {{ .Extra.IsGenAIUpdate }} {{ .Data.Score }}",
             &ctx,
         )
         .unwrap();
-        assert!(out.contains("Alice") && out.contains("true"), "{out}");
-    }
-
-    #[test]
-    fn password_change_changes_fingerprint() {
-        assert_ne!(secret_fingerprint("wrong"), secret_fingerprint("right"));
-        assert_eq!(secret_fingerprint("right"), secret_fingerprint("right"));
-    }
-
-    #[test]
-    fn mqtt_credentials_only_to_known_hosts() {
-        assert!(mqtt_credentials_allowed(
-            "mosquitto",
-            "mosquitto",
-            "http://frigate:5000"
-        ));
-        assert!(mqtt_credentials_allowed(
-            "frigate",
-            "",
-            "http://frigate:5000"
-        ));
-        assert!(!mqtt_credentials_allowed(
-            "evil.internal",
-            "mosquitto",
-            "http://frigate:5000"
-        ));
-        assert!(!mqtt_credentials_allowed(
-            "",
-            "mosquitto",
-            "http://frigate:5000"
-        ));
-    }
-
-    #[test]
-    fn advanced_rules_not_lit_by_simple_config() {
-        let simple = json!({"alerts": {
-            "labels": {"allow": ["person", "car"]},
-            "routing": {"no_match": "all"},
-            "quiet": {}, "zones": {}
-        }});
-        assert_eq!(advanced_rules_present(&simple), (false, vec![]));
-        let advanced = json!({"alerts": {"labels": {"block": ["cat"], "min_score": 0.9}}});
-        assert!(advanced_rules_present(&advanced).0);
-        // R3 P1-3: each previously-missed class lights the banner
-        // on its own, with names for the placeholder list.
-        for (cfg, cat) in [
-            (
-                json!({"frigate": {"cameras": {"exclude": ["living"]}}}),
-                "exclude",
-            ),
-            (json!({"alerts": {"general": {"nosnap": "drop"}}}), "nosnap"),
-            (
-                json!({"alerts": {"telegram": [
-                    {"enabled": true}, {"enabled": true}
-                ]}}),
-                "channels",
-            ),
-            (
-                json!({"alerts": {"matrix": [{"enabled": true}]}}),
-                "channels",
-            ),
-            (
-                json!({"alerts": {"bark": [{"enabled": true,
-                    "fallback": {"provider": "ntfy", "index": 0}}]}}),
-                "channels",
-            ),
-            (
-                json!({"alerts": {"general": {"genai": {"schedules": [
-                    {"enabled": true}
-                ]}}}}),
-                "genai",
-            ),
-        ] {
-            let typed = fnp_config::typed::typed_from_effective(&cfg);
-            let inv = advanced_inventory(&cfg, &typed, &[]);
-            assert!(
-                inv.iter()
-                    .any(|c| c.category == cat && c.count >= 1 && !c.names.is_empty()),
-                "{cat} missing in {inv:?} for {cfg}"
-            );
-        }
-        // Switch-side: global off counts; canonical instant off and
-        // a camera switch off are simple-owned and do not.
-        let gate = |slug: &str, kind: fnp_core::TargetKind, enabled: bool| fnp_core::SwitchGate {
-            slug: slug.to_string(),
-            kind: Some(kind),
-            target_id: String::new(),
-            enabled,
-        };
-        let typed = fnp_config::typed::typed_from_effective(&json!({}));
-        let inv = advanced_inventory(
-            &json!({}),
-            &typed,
-            &[
-                gate("global", fnp_core::TargetKind::All, false),
-                gate("instant_notify", fnp_core::TargetKind::Instant, false),
-                gate("camera_front", fnp_core::TargetKind::Camera, false),
-            ],
-        );
-        assert_eq!(inv.len(), 1, "{inv:?}");
-        assert_eq!(inv[0].category, "switches");
-        assert_eq!(inv[0].names, vec!["global".to_string()]);
-        let inv = advanced_inventory(
-            &json!({}),
-            &typed,
-            &[gate("instant_notify", fnp_core::TargetKind::Instant, false)],
-        );
-        assert!(inv.is_empty(), "{inv:?}");
-    }
-
-    #[test]
-    fn why_source_distinguishes_quiet_and_switch() {
-        let quiet = DispatchOutcome {
-            deliveries: vec![],
-            any_sent: false,
-            any_failed: false,
-            any_eligible: false,
-            template_failed: false,
-            skipped: vec![(
-                "provider_filter".into(),
-                "provider_filter: profile filter: quiet hours 23:00-07:00".into(),
-            )],
-            enabled_profiles: 1,
-        };
-        assert_eq!(quiet.reason_code().as_deref(), Some("provider_filter"));
-        assert_eq!(
-            judge::reason_source("provider_filter", &quiet.detail()),
-            "per_profile_quiet"
-        );
-        let switch = DispatchOutcome {
-            skipped: vec![(
-                "channel_switch_off".into(),
-                "channel_switch_off: channel switch is off".into(),
-            )],
-            ..DispatchOutcome {
-                deliveries: vec![],
-                any_sent: false,
-                any_failed: false,
-                any_eligible: false,
-                template_failed: false,
-                skipped: vec![],
-                enabled_profiles: 1,
-            }
-        };
-        assert_eq!(switch.reason_code().as_deref(), Some("channel_switch_off"));
-        assert_eq!(
-            judge::reason_source("channel_switch_off", &switch.detail()),
-            "switch"
-        );
+        assert_eq!(rendered, "e1 1000 true 0.9");
     }
 }

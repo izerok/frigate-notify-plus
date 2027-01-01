@@ -57,7 +57,7 @@ async fn capabilities_default_mode_and_risk_warning() {
     let (status, body) = call(app.clone(), "GET", "/api/capabilities", None, vec![]).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["default_mode"], json!("simple"));
-    assert_eq!(body["version"], json!("v1.0.0-rs.1"));
+    assert_eq!(body["version"], json!("v1.0.0-rs.2"));
     assert_eq!(body["auth"]["password_set"], json!(false));
     assert!(
         body["auth"]["risk_warning"]
@@ -386,4 +386,135 @@ async fn spa_shell_fallback_cache_and_csp() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(headers["content-encoding"], "gzip");
     assert_eq!(&gz[..2], &[0x1f, 0x8b], "gzip magic");
+}
+
+#[tokio::test]
+async fn m2_controls_crud_scene_sensor_schedule() {
+    let app = app_with(
+        "frigate:\n  server: http://f:5000\n",
+        &fixture("switches/sample-data.json"),
+        "advanced",
+    );
+    // Custom switch CRUD + slug rules.
+    let (status, body) = call(
+        app.clone(),
+        "POST",
+        "/api/v1/controls/switches",
+        Some(json!({"slug": "night_custom", "name": "Night", "target_kind": "instant"})),
+        vec![],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, _) = call(
+        app.clone(),
+        "POST",
+        "/api/v1/controls/switches",
+        Some(json!({"slug": "camera_front", "target_kind": "instant"})),
+        vec![],
+    )
+    .await;
+    assert_ne!(status, StatusCode::OK, "camera_ prefix is reserved");
+    let (status, body) = call(
+        app.clone(),
+        "POST",
+        "/api/v1/controls/night_custom/set",
+        Some(json!({"enabled": false})),
+        vec![],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    // Schedule plan (days 1=Mon..7=Sun).
+    let (status, body) = call(
+        app.clone(),
+        "POST",
+        "/api/v1/controls/schedule/night_custom",
+        Some(json!({"schedule": [{"days": [1,2,3,4,5], "time": "07:00", "enabled": true}]})),
+        vec![],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    // Scene over the custom switch; activate ON applies, OFF no-op.
+    let (status, body) = call(
+        app.clone(),
+        "POST",
+        "/api/v1/controls/scenes",
+        Some(json!({"slug": "home_custom", "name": "Home",
+            "actions": [{"slug": "night_custom", "enabled": true}]})),
+        vec![],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["state"], json!(false));
+    let (status, body) = call(
+        app.clone(),
+        "POST",
+        "/api/v1/controls/scenes/home_custom/activate",
+        Some(json!({"enabled": true})),
+        vec![],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, body) = call(app.clone(), "GET", "/api/v1/controls/scenes", None, vec![]).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        body["scenes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|s| s["slug"] == json!("home_custom") && s["state"] == json!(true)),
+        "{body}"
+    );
+    // Channel + scheduled switches.
+    let (status, body) = call(
+        app.clone(),
+        "POST",
+        "/api/v1/controls/channel",
+        Some(json!({"provider": "webhook", "index": 0, "enabled": false})),
+        vec![],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, body) = call(
+        app.clone(),
+        "POST",
+        "/api/v1/controls/scheduled",
+        Some(json!({"enabled": false})),
+        vec![],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["scheduled_enabled"], json!(false));
+    // Sensor + reset seconds.
+    let (status, body) = call(
+        app.clone(),
+        "POST",
+        "/api/v1/controls/sensors/front/enabled",
+        Some(json!({"enabled": true})),
+        vec![],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, body) = call(
+        app.clone(),
+        "POST",
+        "/api/v1/controls/sensors/reset",
+        Some(json!({"seconds": 120})),
+        vec![],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    // Ledger surface answers honestly without an engine.
+    let (status, body) = call(
+        app.clone(),
+        "GET",
+        "/api/v1/ledger?kind=alert",
+        None,
+        vec![],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["total"], json!(0));
+    // Delete custom switch.
+    let (status, _) = call(app, "DELETE", "/api/v1/controls/night_custom", None, vec![]).await;
+    assert_eq!(status, StatusCode::OK);
 }

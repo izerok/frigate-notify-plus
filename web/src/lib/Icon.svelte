@@ -18,6 +18,15 @@
     chev: 'M9 5l7 7-7 7',
     refresh: 'M20 12a8 8 0 1 1-2.3-5.6M20 3v5h-5',
     eye: 'M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
+    grid: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
+    sliders: 'M5 7h9M18 7h1M5 12h3M12 12h7M5 17h11M20 17h-1M16 4.5v5M10 9.5v5M18 14.5v5',
+    moon: 'M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z',
+    group: 'M8 8a4 4 0 1 0 8 0 4 4 0 0 0-8 0zM4 20c1.5-3.5 4.5-5 8-5s6.5 1.5 8 5',
+    reroute: 'M4 6h7a4 4 0 0 1 4 4v8M12 15l3 3 3-3M4 18h4',
+    list: 'M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01',
+    activity: 'M3 12h4l3-8 4 16 3-8h4',
+    download: 'M12 4v11M7 11l5 5 5-5M5 20h14',
+    search: 'M11 5a6 6 0 1 0 0 12 6 6 0 0 0 0-12zM16 16l5 5',
   };
 </script>
 <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={paths[name] ?? paths.bell} /></svg>

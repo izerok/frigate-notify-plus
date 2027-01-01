@@ -37,7 +37,7 @@ function seed(o = {}) {
   ];
   const task = { id: 'simple-digest', enabled: !!o.scheduledOn, times: ['08:00', '21:30'], repeat_type: 'daily', weekdays: [], content_counts: true, content_snapshots: false, content_heartbeat: true, targets: [], simple_managed: true, legacy_derived: false };
   return {
-    caps: { version: 'v1.0.0-rs.1', default_mode: o.defaultMode ?? 'simple', language: lang,
+    caps: { version: 'v1.0.0-rs.2', default_mode: o.defaultMode ?? 'simple', language: lang,
       auth: { enabled: !!o.passwordSet, authenticated: !o.login, password_set: !!o.passwordSet },
       channels: [], enabled_profiles: profiles.filter(p => p.enabled).map(p => `${p.provider}#0`) },
     config: { version: 'tok1', config: { frigate: { server: o.noServer ? '' : 'http://192.168.1.10:5000' }, alerts: { general: { scheduled_summaries: [task] },
@@ -54,7 +54,7 @@ function seed(o = {}) {
         ? [{ var: 'FN_ALERTS__TELEGRAM__0__TOKEN', path: 'alerts.telegram[0].token' },
            { var: 'FN_FRIGATE__SERVER', path: 'frigate.server' }]
         : [] },
-    status: { version: 'v1.0.0-rs.1', default_mode: 'simple', language: lang,
+    status: { version: 'v1.0.0-rs.2', default_mode: 'simple', language: lang,
       connection: { frigate_server_configured: !o.noServer, mqtt_configured: true, healthy,
         mqtt: { state: healthy ? 'connected' : 'disconnected', disconnected_for_secs: healthy ? null : 720, subscriptions_confirmed: healthy } },
       channels: profiles.map(p => ({ provider: p.provider, index: 0, enabled: p.enabled, supported_m1: p.m1_supported,

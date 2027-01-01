@@ -480,3 +480,931 @@ fn aid_value(v: &Json) -> Option<u64> {
     v.as_u64()
         .or_else(|| v.as_str().and_then(|s| s.parse::<u64>().ok()))
 }
+
+// ---- M2 switch system: CRUD, scenes, sensors, schedules, MQTT ----
+
+/// Custom slug rule (AUDIT-GO §3.3): `^[a-z0-9_]{1,64}$`, never
+/// `global`, never the `camera_` prefix (camera slugs are derived).
+pub fn valid_custom_slug(slug: &str) -> bool {
+    !slug.is_empty()
+        && slug.len() <= 64
+        && slug != "global"
+        && !slug.starts_with("camera_")
+        && slug
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ScheduleEntry {
+    /// 1=Monday .. 7=Sunday; empty = every day.
+    pub days: Vec<i64>,
+    /// "HH:MM" local.
+    pub time: String,
+    /// Action: true = switch on, false = switch off.
+    pub enabled: bool,
+    /// Plan entry active (paused entries never fire).
+    pub active: bool,
+}
+
+impl SwitchesDoc {
+    fn section_mut(&mut self, section: &str) -> Result<&mut Map<String, Json>, SwitchError> {
+        let root = self
+            .root
+            .as_object_mut()
+            .ok_or_else(|| SwitchError::Parse("root is not an object".into()))?;
+        root.entry(section.to_string())
+            .or_insert_with(|| Json::Object(Map::new()))
+            .as_object_mut()
+            .ok_or_else(|| SwitchError::Parse(format!("{section} is not an object")))
+    }
+
+    pub fn switch_row(&self, slug: &str) -> Option<Json> {
+        self.switches().and_then(|m| m.get(slug)).cloned()
+    }
+
+    /// Create a custom switch (instant/scheduled/channel/camera/all
+    /// target kinds). Aid from the custom high-water pool.
+    #[allow(clippy::too_many_arguments)]
+    pub fn create_custom(
+        &mut self,
+        slug: &str,
+        name: &str,
+        target_kind: &str,
+        target_id: &str,
+        enabled: bool,
+        homekit_hidden: bool,
+        now: &str,
+    ) -> Result<Json, SwitchError> {
+        if !valid_custom_slug(slug) {
+            return Err(SwitchError::Parse(format!(
+                "invalid slug {slug:?}: must match ^[a-z0-9_]{{1,64}}$, not global/camera_*"
+            )));
+        }
+        if self.switches().is_some_and(|m| m.contains_key(slug)) {
+            return Err(SwitchError::Parse(format!(
+                "switch {slug:?} already exists"
+            )));
+        }
+        let kind = fnp_core::TargetKind::parse(target_kind).ok_or_else(|| {
+            SwitchError::Parse(format!(
+                "invalid target kind {target_kind:?}: all|camera|channel|instant|scheduled"
+            ))
+        })?;
+        match kind {
+            fnp_core::TargetKind::Camera if target_id.is_empty() => {
+                return Err(SwitchError::Parse(
+                    "camera target requires target id (camera id)".into(),
+                ));
+            }
+            fnp_core::TargetKind::Channel => {
+                let (provider, index) = target_id.rsplit_once('#').ok_or_else(|| {
+                    SwitchError::Parse("channel target id must be provider#index".into())
+                })?;
+                if !fnp_core::is_provider(provider) || index.parse::<usize>().is_err() {
+                    return Err(SwitchError::Parse(format!(
+                        "invalid channel target {target_id:?}"
+                    )));
+                }
+            }
+            _ => {}
+        }
+        if self.switches().map(|m| m.len()).unwrap_or(0) >= MAX_SWITCH_ROWS {
+            return Err(SwitchError::TooManyCameras("switch row cap reached".into()));
+        }
+        let aid = self.alloc_custom_aid()?;
+        let row = json!({
+            "name": if name.is_empty() { slug } else { name },
+            "type": "custom",
+            "target": {"kind": target_kind, "id": target_id},
+            "enabled": enabled,
+            "homekit_hidden": homekit_hidden,
+            "updated_at": now,
+            "aid": aid
+        });
+        self.switches_mut()?.insert(slug.to_string(), row.clone());
+        Ok(row)
+    }
+
+    /// Rename / hide / retarget a custom switch. Slug and aid never
+    /// change (MQTT topic + HomeKit identity anchors).
+    pub fn update_custom(
+        &mut self,
+        slug: &str,
+        name: Option<&str>,
+        homekit_hidden: Option<bool>,
+        now: &str,
+    ) -> Result<Json, SwitchError> {
+        let row = self
+            .switches_mut()?
+            .get_mut(slug)
+            .ok_or_else(|| SwitchError::UnknownSlug(slug.to_string()))?;
+        let obj = row
+            .as_object_mut()
+            .ok_or_else(|| SwitchError::Parse(format!("switch {slug} row is not an object")))?;
+        if let Some(name) = name {
+            if name.trim().is_empty() {
+                return Err(SwitchError::Parse("name must not be empty".into()));
+            }
+            obj.insert("name".into(), Json::String(name.to_string()));
+        }
+        if let Some(hidden) = homekit_hidden {
+            obj.insert("homekit_hidden".into(), Json::Bool(hidden));
+        }
+        obj.insert("updated_at".into(), Json::String(now.to_string()));
+        Ok(row.clone())
+    }
+
+    /// Delete a custom switch. `global` and `camera_*` rows are
+    /// system-owned and cannot be deleted here (camera rows prune
+    /// via reconciliation when the camera disappears).
+    pub fn delete_custom(&mut self, slug: &str) -> Result<Json, SwitchError> {
+        if slug == "global" || slug.starts_with("camera_") {
+            return Err(SwitchError::Parse(format!(
+                "switch {slug:?} is system-owned and cannot be deleted"
+            )));
+        }
+        self.switches_mut()?
+            .remove(slug)
+            .ok_or_else(|| SwitchError::UnknownSlug(slug.to_string()))
+    }
+
+    // -- scenes -------------------------------------------------------
+    pub fn scene_row(&self, slug: &str) -> Option<Json> {
+        self.root.get("scenes").and_then(|s| s.get(slug)).cloned()
+    }
+
+    /// Reflected scene state: ON only when every member switch is in
+    /// its target state (AUDIT-GO §1.4). Empty scene = OFF.
+    pub fn scene_state(&self, slug: &str) -> Option<bool> {
+        let scene = self.scene_row(slug)?;
+        let actions = scene.get("actions").and_then(|a| a.as_array())?;
+        if actions.is_empty() {
+            return Some(false);
+        }
+        Some(actions.iter().all(|action| {
+            let member = action.get("slug").and_then(|v| v.as_str()).unwrap_or("");
+            let want = action
+                .get("enabled")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(true);
+            self.row_enabled(member) == Some(want)
+        }))
+    }
+
+    pub fn upsert_scene(
+        &mut self,
+        slug: &str,
+        name: &str,
+        actions: &[(String, bool)],
+        frigate_profile: Option<&str>,
+        homekit_hidden: Option<bool>,
+        now: &str,
+    ) -> Result<Json, SwitchError> {
+        if !valid_custom_slug(slug) {
+            return Err(SwitchError::Parse(format!("invalid scene slug {slug:?}")));
+        }
+        if actions.len() > 32 {
+            return Err(SwitchError::Parse("scene actions capped at 32".into()));
+        }
+        for (member, _) in actions {
+            if self.switch_row(member).is_none() {
+                return Err(SwitchError::UnknownSlug(member.clone()));
+            }
+        }
+        let existing_aid = self.scene_row(slug).and_then(|r| r.get("aid").cloned());
+        let aid = match existing_aid {
+            Some(aid) => aid,
+            None => Json::from(self.alloc_custom_aid()?),
+        };
+        let mut row = json!({
+            "name": if name.is_empty() { slug } else { name },
+            "actions": actions.iter().map(|(member, enabled)| json!({"slug": member, "enabled": enabled})).collect::<Vec<_>>(),
+            "updated_at": now,
+            "aid": aid
+        });
+        if let Some(profile) = frigate_profile {
+            row["frigate_profile"] = json!(profile);
+        }
+        if let Some(hidden) = homekit_hidden {
+            row["homekit_hidden"] = json!(hidden);
+        }
+        // Preserve unknown fields of an existing scene row.
+        if let Some(old) = self.scene_row(slug) {
+            if let (Some(new_obj), Some(old_obj)) = (row.as_object_mut(), old.as_object()) {
+                for (key, value) in old_obj {
+                    new_obj.entry(key.clone()).or_insert_with(|| value.clone());
+                }
+            }
+        }
+        self.section_mut("scenes")?
+            .insert(slug.to_string(), row.clone());
+        Ok(row)
+    }
+
+    pub fn delete_scene(&mut self, slug: &str) -> Result<Json, SwitchError> {
+        self.section_mut("scenes")?
+            .remove(slug)
+            .ok_or_else(|| SwitchError::UnknownSlug(slug.to_string()))
+    }
+
+    /// Activate a scene: apply every member target state. Turning a
+    /// scene OFF is a no-op that only re-pushes reflected state.
+    /// Returns (changed slugs, frigate_profile to publish if bound).
+    pub fn activate_scene(
+        &mut self,
+        slug: &str,
+        on: bool,
+        now: &str,
+    ) -> Result<(Vec<String>, Option<String>), SwitchError> {
+        let scene = self
+            .scene_row(slug)
+            .ok_or_else(|| SwitchError::UnknownSlug(slug.to_string()))?;
+        if !on {
+            return Ok((Vec::new(), None));
+        }
+        let actions: Vec<(String, bool)> = scene
+            .get("actions")
+            .and_then(|a| a.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|a| {
+                        Some((
+                            a.get("slug")?.as_str()?.to_string(),
+                            a.get("enabled").and_then(|v| v.as_bool()).unwrap_or(true),
+                        ))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let mut changed = Vec::new();
+        for (member, enabled) in actions {
+            if self.row_enabled(&member) != Some(enabled) {
+                self.set_enabled(&member, enabled, now)?;
+                changed.push(member);
+            }
+        }
+        let profile = scene
+            .get("frigate_profile")
+            .and_then(|v| v.as_str())
+            .filter(|p| !p.is_empty())
+            .map(str::to_string);
+        Ok((changed, profile))
+    }
+
+    // -- sensors ------------------------------------------------------
+    pub fn upsert_sensor(
+        &mut self,
+        camera: &str,
+        enabled: bool,
+        homekit_hidden: Option<bool>,
+        now: &str,
+    ) -> Result<Json, SwitchError> {
+        if camera.is_empty() || camera.len() > MAX_CAMERA_ID_LEN {
+            return Err(SwitchError::InvalidCameraId(camera.to_string()));
+        }
+        let existing = self
+            .root
+            .get("sensors")
+            .and_then(|s| s.get(camera))
+            .cloned();
+        let aid = match existing.as_ref().and_then(|r| r.get("aid").cloned()) {
+            Some(aid) => aid,
+            None => Json::from(self.alloc_custom_aid()?),
+        };
+        let mut row = existing.unwrap_or_else(|| json!({}));
+        if let Some(obj) = row.as_object_mut() {
+            obj.insert("enabled".into(), Json::Bool(enabled));
+            obj.insert("aid".into(), aid);
+            obj.insert("updated_at".into(), Json::String(now.to_string()));
+            if let Some(hidden) = homekit_hidden {
+                obj.insert("homekit_hidden".into(), Json::Bool(hidden));
+            }
+        }
+        self.section_mut("sensors")?
+            .insert(camera.to_string(), row.clone());
+        Ok(row)
+    }
+
+    pub fn delete_sensor(&mut self, camera: &str) -> Result<Json, SwitchError> {
+        self.section_mut("sensors")?
+            .remove(camera)
+            .ok_or_else(|| SwitchError::UnknownSlug(camera.to_string()))
+    }
+
+    pub fn set_motion_reset_seconds(&mut self, seconds: i64) -> Result<(), SwitchError> {
+        if !(1..=3600).contains(&seconds) {
+            return Err(SwitchError::Parse(
+                "motion_reset_seconds must be 1..=3600".into(),
+            ));
+        }
+        if let Some(root) = self.root.as_object_mut() {
+            root.insert("motion_reset_seconds".into(), Json::from(seconds));
+        }
+        Ok(())
+    }
+
+    pub fn motion_reset_seconds(&self) -> i64 {
+        self.root
+            .get("motion_reset_seconds")
+            .and_then(|v| v.as_i64())
+            .unwrap_or(60)
+            .clamp(1, 3600)
+    }
+
+    // -- per-switch schedules -----------------------------------------
+    pub fn switch_schedule(&self, slug: &str) -> Vec<ScheduleEntry> {
+        self.switch_row(slug)
+            .and_then(|r| r.get("schedule").cloned())
+            .and_then(|s| s.as_array().cloned())
+            .map(|arr| {
+                arr.iter()
+                    .map(|e| ScheduleEntry {
+                        days: e
+                            .get("days")
+                            .and_then(|v| v.as_array())
+                            .map(|a| a.iter().filter_map(|d| d.as_i64()).collect())
+                            .unwrap_or_default(),
+                        time: e
+                            .get("time")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or_default()
+                            .to_string(),
+                        enabled: e.get("enabled").and_then(|v| v.as_bool()).unwrap_or(true),
+                        active: e.get("active").and_then(|v| v.as_bool()).unwrap_or(true),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    pub fn set_switch_schedule(
+        &mut self,
+        slug: &str,
+        entries: &[ScheduleEntry],
+        now: &str,
+    ) -> Result<(), SwitchError> {
+        if entries.len() > 64 {
+            return Err(SwitchError::Parse("schedule entries capped at 64".into()));
+        }
+        for entry in entries {
+            if fnp_core::judge::parse_hhmm(&entry.time).is_none() {
+                return Err(SwitchError::Parse(format!(
+                    "invalid schedule time {:?} (HH:MM)",
+                    entry.time
+                )));
+            }
+            if entry.days.iter().any(|d| !(1..=7).contains(d)) {
+                return Err(SwitchError::Parse(
+                    "schedule days must be 1..=7 (Mon..Sun)".into(),
+                ));
+            }
+        }
+        let row = self
+            .switches_mut()?
+            .get_mut(slug)
+            .ok_or_else(|| SwitchError::UnknownSlug(slug.to_string()))?;
+        let obj = row
+            .as_object_mut()
+            .ok_or_else(|| SwitchError::Parse(format!("switch {slug} row is not an object")))?;
+        obj.insert(
+            "schedule".into(),
+            json!(
+                entries
+                    .iter()
+                    .map(|e| json!({
+                        "days": e.days, "time": e.time,
+                        "enabled": e.enabled, "active": e.active
+                    }))
+                    .collect::<Vec<_>>()
+            ),
+        );
+        obj.insert("updated_at".into(), Json::String(now.to_string()));
+        Ok(())
+    }
+
+    /// Schedule flips due at local (weekday, minute): the latest
+    /// active entry at or before now today whose slot was not yet
+    /// applied. Catch-up after downtime fires once; a slot already
+    /// applied never re-fires, and applying records the slot so a
+    /// later manual flip is not overwritten by the same slot.
+    /// Returns (slug, enabled, slot_key).
+    pub fn due_schedule_flips(
+        &self,
+        weekday: i64,
+        minute_of_day: i64,
+        date_days: i64,
+    ) -> Vec<(String, bool, String)> {
+        let applied = self
+            .root
+            .get("schedule_last_applied")
+            .and_then(|v| v.as_object())
+            .cloned()
+            .unwrap_or_default();
+        let mut out = Vec::new();
+        let Some(switches) = self.switches() else {
+            return out;
+        };
+        for slug in switches.keys() {
+            let entries = self.switch_schedule(slug);
+            let mut latest: Option<(i64, bool, String)> = None;
+            for entry in &entries {
+                if !entry.active {
+                    continue;
+                }
+                if !entry.days.is_empty() && !entry.days.contains(&weekday) {
+                    continue;
+                }
+                let Some(minute) = fnp_core::judge::parse_hhmm(&entry.time) else {
+                    continue;
+                };
+                if minute > minute_of_day {
+                    continue;
+                }
+                let slot = format!("{date_days}@{}", entry.time);
+                if latest.as_ref().is_none_or(|(m, _, _)| minute >= *m) {
+                    latest = Some((minute, entry.enabled, slot));
+                }
+            }
+            if let Some((_, enabled, slot)) = latest {
+                let last = applied.get(slug).and_then(|v| v.as_str()).unwrap_or("");
+                if last != slot && self.row_enabled(slug) != Some(enabled) {
+                    out.push((slug.clone(), enabled, slot));
+                } else if last != slot {
+                    // Already in target state: still record the slot
+                    // via a no-op flip marker (enabled = current).
+                    out.push((slug.clone(), enabled, slot));
+                }
+            }
+        }
+        out
+    }
+
+    pub fn mark_schedule_applied(&mut self, slug: &str, slot: &str) {
+        if let Some(root) = self.root.as_object_mut() {
+            let applied = root
+                .entry("schedule_last_applied".to_string())
+                .or_insert_with(|| Json::Object(Map::new()));
+            if let Some(obj) = applied.as_object_mut() {
+                obj.insert(slug.to_string(), Json::String(slot.to_string()));
+            }
+        }
+    }
+}
+
+/// Controls MQTT topics (AUDIT-GO §3.3, verbatim). Payloads are
+/// `ON`/`OFF`; available is `online`/`offline` (LWT same topic).
+pub fn switch_state_topic(prefix: &str, slug: &str) -> String {
+    format!("{}/switch/{slug}/state", prefix.trim_end_matches('/'))
+}
+pub fn switch_set_topic(prefix: &str, slug: &str) -> String {
+    format!("{}/switch/{slug}/set", prefix.trim_end_matches('/'))
+}
+pub fn scene_state_topic(prefix: &str, slug: &str) -> String {
+    format!("{}/scene/{slug}/state", prefix.trim_end_matches('/'))
+}
+pub fn scene_set_topic(prefix: &str, slug: &str) -> String {
+    format!("{}/scene/{slug}/set", prefix.trim_end_matches('/'))
+}
+pub fn sensor_motion_topic(prefix: &str, camera: &str) -> String {
+    format!("{}/sensor/{camera}/motion", prefix.trim_end_matches('/'))
+}
+pub fn available_topic(prefix: &str) -> String {
+    format!("{}/available", prefix.trim_end_matches('/'))
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ControlsCommand {
+    Switch { slug: String, enabled: bool },
+    Scene { slug: String, on: bool },
+}
+
+/// Parse an inbound controls command. Payloads accept ON/OFF,
+/// true/false, 1/0 (case-insensitive); anything else is ignored.
+pub fn parse_controls_command(
+    prefix: &str,
+    topic: &str,
+    payload: &[u8],
+) -> Option<ControlsCommand> {
+    let enabled = match String::from_utf8_lossy(payload)
+        .trim()
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "on" | "true" | "1" => true,
+        "off" | "false" | "0" => false,
+        _ => return None,
+    };
+    let rest = topic
+        .strip_prefix(prefix.trim_end_matches('/'))?
+        .strip_prefix('/')?;
+    if let Some(slug) = rest
+        .strip_prefix("switch/")
+        .and_then(|r| r.strip_suffix("/set"))
+    {
+        if !slug.is_empty() && !slug.contains('/') {
+            return Some(ControlsCommand::Switch {
+                slug: slug.to_string(),
+                enabled,
+            });
+        }
+    }
+    if let Some(slug) = rest
+        .strip_prefix("scene/")
+        .and_then(|r| r.strip_suffix("/set"))
+    {
+        if !slug.is_empty() && !slug.contains('/') {
+            return Some(ControlsCommand::Scene {
+                slug: slug.to_string(),
+                on: enabled,
+            });
+        }
+    }
+    None
+}
+
+fn ha_device() -> Json {
+    json!({
+        "identifiers": ["frigate-notify-plus"],
+        "name": "Frigate Notify Plus",
+        "manufacturer": "Frigate Notify Plus",
+        "model": "FNP-Bridge",
+    })
+}
+
+/// Home Assistant MQTT discovery payloads (retained). AUDIT-GO §3.3
+/// fixes the state/command topics; discovery follows the standard
+/// HA schema with stable unique_ids derived from slug/camera so HA
+/// entities never rebuild across upgrades (SPEC §6.3). Deleting an
+/// entity publishes an empty retained payload on its config topic.
+pub fn ha_discovery_messages(doc: &SwitchesDoc, prefix: &str) -> Vec<(String, Vec<u8>)> {
+    let mut out: Vec<(String, Vec<u8>)> = Vec::new();
+    let available = available_topic(prefix);
+    if let Some(switches) = doc.switches() {
+        for (slug, row) in switches {
+            let name = row
+                .get("name")
+                .and_then(|v| v.as_str())
+                .unwrap_or(slug.as_str());
+            let payload = json!({
+                "name": name,
+                "unique_id": format!("frigate_notify_plus_switch_{slug}"),
+                "state_topic": switch_state_topic(prefix, slug),
+                "command_topic": switch_set_topic(prefix, slug),
+                "payload_on": "ON",
+                "payload_off": "OFF",
+                "availability_topic": available,
+                "payload_available": "online",
+                "payload_not_available": "offline",
+                "device": ha_device(),
+            });
+            out.push((
+                format!("homeassistant/switch/frigate_notify_plus_{slug}/config"),
+                serde_json::to_vec(&payload).unwrap_or_default(),
+            ));
+        }
+    }
+    if let Some(scenes) = doc.root.get("scenes").and_then(|s| s.as_object()) {
+        for (slug, row) in scenes {
+            let name = row
+                .get("name")
+                .and_then(|v| v.as_str())
+                .unwrap_or(slug.as_str());
+            let payload = json!({
+                "name": name,
+                "unique_id": format!("frigate_notify_plus_scene_{slug}"),
+                "state_topic": scene_state_topic(prefix, slug),
+                "command_topic": scene_set_topic(prefix, slug),
+                "payload_on": "ON",
+                "payload_off": "OFF",
+                "availability_topic": available,
+                "payload_available": "online",
+                "payload_not_available": "offline",
+                "device": ha_device(),
+            });
+            out.push((
+                format!("homeassistant/switch/frigate_notify_plus_scene_{slug}/config"),
+                serde_json::to_vec(&payload).unwrap_or_default(),
+            ));
+        }
+    }
+    if let Some(sensors) = doc.root.get("sensors").and_then(|s| s.as_object()) {
+        for (camera, row) in sensors {
+            if row.get("enabled").and_then(|v| v.as_bool()) == Some(false) {
+                continue;
+            }
+            let payload = json!({
+                "name": format!("{camera} motion"),
+                "unique_id": format!("frigate_notify_plus_sensor_{camera}"),
+                "state_topic": sensor_motion_topic(prefix, camera),
+                "payload_on": "ON",
+                "payload_off": "OFF",
+                "device_class": "motion",
+                "availability_topic": available,
+                "payload_available": "online",
+                "payload_not_available": "offline",
+                "device": ha_device(),
+            });
+            out.push((
+                format!("homeassistant/binary_sensor/frigate_notify_plus_{camera}/config"),
+                serde_json::to_vec(&payload).unwrap_or_default(),
+            ));
+        }
+    }
+    out
+}
+
+/// Retained state messages for every switch/scene/sensor plus
+/// availability (published on ConnAck and after every change).
+/// `motion` maps camera -> currently-detected.
+pub fn retained_messages(
+    doc: &SwitchesDoc,
+    prefix: &str,
+    motion: &std::collections::BTreeMap<String, bool>,
+) -> Vec<(String, Vec<u8>)> {
+    let mut out = vec![(available_topic(prefix), b"online".to_vec())];
+    for gate in doc.gates() {
+        out.push((
+            switch_state_topic(prefix, &gate.slug),
+            if gate.enabled {
+                b"ON".to_vec()
+            } else {
+                b"OFF".to_vec()
+            },
+        ));
+    }
+    if let Some(scenes) = doc.root.get("scenes").and_then(|s| s.as_object()) {
+        for slug in scenes.keys() {
+            let on = doc.scene_state(slug).unwrap_or(false);
+            out.push((
+                scene_state_topic(prefix, slug),
+                if on { b"ON".to_vec() } else { b"OFF".to_vec() },
+            ));
+        }
+    }
+    if let Some(sensors) = doc.root.get("sensors").and_then(|s| s.as_object()) {
+        for (camera, row) in sensors {
+            if row.get("enabled").and_then(|v| v.as_bool()) == Some(false) {
+                continue;
+            }
+            let on = motion.get(camera).copied().unwrap_or(false);
+            out.push((
+                sensor_motion_topic(prefix, camera),
+                if on { b"ON".to_vec() } else { b"OFF".to_vec() },
+            ));
+        }
+    }
+    out
+}
+
+/// Empty retained payloads clearing a deleted entity everywhere.
+pub fn clear_messages(prefix: &str, kind: &str, slug: &str) -> Vec<(String, Vec<u8>)> {
+    match kind {
+        "scene" => vec![
+            (scene_state_topic(prefix, slug), Vec::new()),
+            (
+                format!("homeassistant/switch/frigate_notify_plus_scene_{slug}/config"),
+                Vec::new(),
+            ),
+        ],
+        "sensor" => vec![
+            (sensor_motion_topic(prefix, slug), Vec::new()),
+            (
+                format!("homeassistant/binary_sensor/frigate_notify_plus_{slug}/config"),
+                Vec::new(),
+            ),
+        ],
+        _ => vec![
+            (switch_state_topic(prefix, slug), Vec::new()),
+            (
+                format!("homeassistant/switch/frigate_notify_plus_{slug}/config"),
+                Vec::new(),
+            ),
+        ],
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::items_after_test_module)]
+mod m2_tests {
+    use super::*;
+
+    #[test]
+    fn custom_scene_sensor_schedule_crud() {
+        let mut doc = SwitchesDoc::fresh();
+        let now = "2027-01-01T00:00:00Z";
+        doc.create_custom("night_instant", "夜间", "instant", "", false, false, now)
+            .unwrap();
+        assert!(
+            doc.create_custom("global", "x", "all", "", true, false, now)
+                .is_err()
+        );
+        assert!(
+            doc.create_custom("camera_front", "x", "all", "", true, false, now)
+                .is_err()
+        );
+        assert!(
+            doc.create_custom("Bad-Slug", "x", "all", "", true, false, now)
+                .is_err()
+        );
+        doc.create_custom("chan", "渠道", "channel", "telegram#0", true, false, now)
+            .unwrap();
+        assert!(
+            doc.create_custom("chan2", "x", "channel", "nope#0", true, false, now)
+                .is_err()
+        );
+        // Scene reflected state + activation + off no-op.
+        doc.upsert_scene(
+            "away",
+            "离家",
+            &[("night_instant".into(), true), ("chan".into(), true)],
+            Some("away_profile"),
+            None,
+            now,
+        )
+        .unwrap();
+        assert_eq!(doc.scene_state("away"), Some(false));
+        let (changed, profile) = doc.activate_scene("away", true, now).unwrap();
+        assert_eq!(changed, vec!["night_instant".to_string()]);
+        assert_eq!(profile.as_deref(), Some("away_profile"));
+        assert_eq!(doc.scene_state("away"), Some(true));
+        let (changed, _) = doc.activate_scene("away", false, now).unwrap();
+        assert!(changed.is_empty());
+        assert_eq!(doc.scene_state("away"), Some(true));
+        // Sensor + schedule.
+        doc.upsert_sensor("front", true, None, now).unwrap();
+        doc.set_switch_schedule(
+            "night_instant",
+            &[ScheduleEntry {
+                days: vec![1, 2, 3, 4, 5],
+                time: "23:00".into(),
+                enabled: false,
+                active: true,
+            }],
+            now,
+        )
+        .unwrap();
+        let due = doc.due_schedule_flips(1, 23 * 60 + 5, 20000);
+        assert_eq!(due.len(), 1);
+        assert!(!due[0].1);
+        doc.mark_schedule_applied("night_instant", &due[0].2);
+        // Slot recorded: no re-fire even though state already matches
+        // after applying the flip.
+        doc.set_enabled("night_instant", false, now).unwrap();
+        assert!(doc.due_schedule_flips(1, 23 * 60 + 10, 20000).is_empty());
+        assert!(doc.delete_custom("global").is_err());
+        doc.delete_custom("chan").unwrap();
+    }
+
+    #[test]
+    fn topics_and_ha_discovery_verbatim() {
+        let mut doc = SwitchesDoc::fresh();
+        doc.create_custom(
+            "night",
+            "Night",
+            "instant",
+            "",
+            true,
+            false,
+            "2027-01-01T00:00:00Z",
+        )
+        .unwrap();
+        doc.upsert_sensor("front", true, None, "2027-01-01T00:00:00Z")
+            .unwrap();
+        let retained = retained_messages(&doc, "frigate-notify-plus", &Default::default());
+        assert!(retained.contains(&(
+            "frigate-notify-plus/available".to_string(),
+            b"online".to_vec()
+        )));
+        assert!(retained.contains(&(
+            "frigate-notify-plus/switch/night/state".to_string(),
+            b"ON".to_vec()
+        )));
+        assert!(retained.contains(&(
+            "frigate-notify-plus/sensor/front/motion".to_string(),
+            b"OFF".to_vec()
+        )));
+        let discovery = ha_discovery_messages(&doc, "frigate-notify-plus");
+        let (topic, payload) = discovery
+            .iter()
+            .find(|(t, _)| t.contains("switch/frigate_notify_plus_night"))
+            .unwrap();
+        assert_eq!(
+            topic,
+            "homeassistant/switch/frigate_notify_plus_night/config"
+        );
+        let payload: Json = serde_json::from_slice(payload).unwrap();
+        assert_eq!(payload["unique_id"], "frigate_notify_plus_switch_night");
+        assert_eq!(
+            payload["command_topic"],
+            "frigate-notify-plus/switch/night/set"
+        );
+        assert_eq!(
+            parse_controls_command(
+                "frigate-notify-plus",
+                "frigate-notify-plus/scene/away/set",
+                b"ON"
+            ),
+            Some(ControlsCommand::Scene {
+                slug: "away".into(),
+                on: true
+            })
+        );
+        assert_eq!(
+            parse_controls_command(
+                "frigate-notify-plus",
+                "frigate-notify-plus/switch/x/set",
+                b"junk"
+            ),
+            None
+        );
+    }
+}
+
+/// Canonical scheduled-gate entity slug (mirror of instant_notify;
+/// legacy Go slug `scheduled_notify`).
+pub const SCHEDULED_NOTIFY_SLUG: &str = "scheduled_notify";
+
+impl SwitchesDoc {
+    /// Scheduled big switch: off creates the canonical entity on
+    /// first use, on only flips it (same contract as instant).
+    pub fn set_scheduled_notify(&mut self, enabled: bool, now: &str) -> Result<bool, SwitchError> {
+        let existing = self.switch_row(SCHEDULED_NOTIFY_SLUG);
+        if let Some(row) = existing {
+            let kind = row
+                .get("target")
+                .and_then(|t| t.get("kind"))
+                .and_then(|k| k.as_str())
+                .unwrap_or("");
+            if kind != "scheduled" {
+                return Err(SwitchError::Parse(format!(
+                    "scheduled_notify exists with target kind {kind:?}, not \"scheduled\"; delete and recreate it in advanced mode"
+                )));
+            }
+            if row.get("enabled").and_then(|v| v.as_bool()) == Some(enabled) {
+                return Ok(false);
+            }
+            self.set_enabled(SCHEDULED_NOTIFY_SLUG, enabled, now)?;
+            return Ok(true);
+        }
+        if enabled {
+            return Ok(false);
+        }
+        let aid = self.alloc_custom_aid()?;
+        self.switches_mut()?.insert(
+            SCHEDULED_NOTIFY_SLUG.to_string(),
+            json!({
+                "name": "定时推送",
+                "type": "custom",
+                "target": {"kind": "scheduled", "id": ""},
+                "enabled": false,
+                "updated_at": now,
+                "aid": aid
+            }),
+        );
+        Ok(true)
+    }
+
+    /// Channel switch for `provider#index`: flip the existing bound
+    /// switch, or create `channel_<provider>_<index>` on first off.
+    /// Returns (slug, changed).
+    pub fn set_channel_switch(
+        &mut self,
+        provider: &str,
+        index: usize,
+        enabled: bool,
+        now: &str,
+    ) -> Result<(String, bool), SwitchError> {
+        if !fnp_core::is_provider(provider) {
+            return Err(SwitchError::Parse(format!(
+                "unknown channel provider {provider:?}"
+            )));
+        }
+        let target = format!("{provider}#{index}");
+        let existing = self
+            .gates()
+            .into_iter()
+            .find(|g| g.kind == Some(fnp_core::TargetKind::Channel) && g.target_id == target);
+        if let Some(gate) = existing {
+            if gate.enabled == enabled {
+                return Ok((gate.slug, false));
+            }
+            self.set_enabled(&gate.slug, enabled, now)?;
+            return Ok((gate.slug, true));
+        }
+        if enabled {
+            return Ok((format!("channel_{provider}_{index}"), false));
+        }
+        let slug = format!("channel_{provider}_{index}");
+        self.create_custom(
+            &slug,
+            &format!("{provider} #{index}"),
+            "channel",
+            &target,
+            false,
+            false,
+            now,
+        )?;
+        Ok((slug, true))
+    }
+}

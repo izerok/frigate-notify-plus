@@ -190,6 +190,11 @@ pub struct Message {
     pub attach_snapshot: bool,
     /// ntfy/Gotify priority override (threat mapping done upstream).
     pub priority: Option<i64>,
+    /// Telegram disable_notification (threat silent mapping).
+    pub silent: bool,
+    /// Telegram message id to edit in place (GenAI update);
+    /// Bark/ntfy update via sequence id instead.
+    pub edit_message_id: Option<String>,
     /// Webhook default-body extras (zones/score/genai/...).
     pub webhook_extra: Map<String, Json>,
 }
@@ -686,6 +691,59 @@ async fn send_telegram(
     };
     let client = client_for(profile, opts)?;
     let thread_id = profile.get_i64("message_thread_id", 0);
+    // GenAI update edits the original message in place (caption for
+    // photo messages, text otherwise); a failed edit falls through
+    // to a fresh send so the update is never lost.
+    if let Some(edit_id) = message
+        .edit_message_id
+        .as_deref()
+        .and_then(|id| id.parse::<i64>().ok())
+    {
+        let caption = truncate_chars(&rendered.body, 1024);
+        let payload = json!({
+            "chat_id": chat_id,
+            "message_id": edit_id,
+            "caption": caption,
+            "parse_mode": "HTML",
+        });
+        let resp = client
+            .post(format!(
+                "{}/bot{token}/editMessageCaption",
+                base.trim_end_matches('/')
+            ))
+            .json(&payload)
+            .send()
+            .await
+            .map_err(|e| http::classify_reqwest_error(&e))?;
+        if let Ok((_, body)) = check_response(resp).await {
+            if let Ok(id) = expect_telegram(&body) {
+                return Ok(id.or(Some(edit_id.to_string())));
+            }
+        }
+        let payload = json!({
+            "chat_id": chat_id,
+            "message_id": edit_id,
+            "text": truncate_chars(
+                &format!("<b>{}</b>\n{}", escape_html(&rendered.title), rendered.body),
+                4096,
+            ),
+            "parse_mode": "HTML",
+        });
+        let resp = client
+            .post(format!(
+                "{}/bot{token}/editMessageText",
+                base.trim_end_matches('/')
+            ))
+            .json(&payload)
+            .send()
+            .await
+            .map_err(|e| http::classify_reqwest_error(&e))?;
+        if let Ok((_, body)) = check_response(resp).await {
+            if let Ok(id) = expect_telegram(&body) {
+                return Ok(id.or(Some(edit_id.to_string())));
+            }
+        }
+    }
     if let Some(snapshot) = snapshot_bytes(profile, message) {
         let caption = truncate_chars(&rendered.body, 1024);
         let mut form = reqwest::multipart::Form::new()
@@ -701,6 +759,9 @@ async fn send_telegram(
             );
         if thread_id != 0 {
             form = form.text("message_thread_id", thread_id.to_string());
+        }
+        if message.silent {
+            form = form.text("disable_notification", "true");
         }
         let resp = client
             .post(format!(
@@ -724,6 +785,9 @@ async fn send_telegram(
     });
     if thread_id != 0 {
         payload["message_thread_id"] = json!(thread_id);
+    }
+    if message.silent {
+        payload["disable_notification"] = json!(true);
     }
     let url = format!("{}/bot{token}/sendMessage", base.trim_end_matches('/'));
     let resp = client

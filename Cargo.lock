@@ -415,7 +415,7 @@ dependencies = [
 
 [[package]]
 name = "fnp-api"
-version = "1.0.0-rs.1"
+version = "1.0.0-rs.2"
 dependencies = [
  "axum",
  "fnp-channels",
@@ -432,7 +432,7 @@ dependencies = [
 
 [[package]]
 name = "fnp-bin"
-version = "1.0.0-rs.1"
+version = "1.0.0-rs.2"
 dependencies = [
  "fnp-runtime",
  "tokio",
@@ -442,7 +442,7 @@ dependencies = [
 
 [[package]]
 name = "fnp-channels"
-version = "1.0.0-rs.1"
+version = "1.0.0-rs.2"
 dependencies = [
  "fnp-core",
  "lettre",
@@ -457,7 +457,7 @@ dependencies = [
 
 [[package]]
 name = "fnp-config"
-version = "1.0.0-rs.1"
+version = "1.0.0-rs.2"
 dependencies = [
  "fnp-core",
  "noyalib",
@@ -468,7 +468,7 @@ dependencies = [
 
 [[package]]
 name = "fnp-core"
-version = "1.0.0-rs.1"
+version = "1.0.0-rs.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -476,7 +476,7 @@ dependencies = [
 
 [[package]]
 name = "fnp-frigate"
-version = "1.0.0-rs.1"
+version = "1.0.0-rs.2"
 dependencies = [
  "fnp-core",
  "reqwest",
@@ -491,7 +491,7 @@ dependencies = [
 
 [[package]]
 name = "fnp-homekit"
-version = "1.0.0-rs.1"
+version = "1.0.0-rs.2"
 dependencies = [
  "fnp-core",
  "serde",
@@ -499,14 +499,14 @@ dependencies = [
 
 [[package]]
 name = "fnp-homekit-hap"
-version = "1.0.0-rs.1"
+version = "1.0.0-rs.2"
 dependencies = [
  "fnp-homekit",
 ]
 
 [[package]]
 name = "fnp-runtime"
-version = "1.0.0-rs.1"
+version = "1.0.0-rs.2"
 dependencies = [
  "axum",
  "chrono",
@@ -526,7 +526,7 @@ dependencies = [
 
 [[package]]
 name = "fnp-store"
-version = "1.0.0-rs.1"
+version = "1.0.0-rs.2"
 dependencies = [
  "base64 0.22.1",
  "fnp-core",

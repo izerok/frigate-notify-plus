@@ -9,12 +9,20 @@
 //! The `homekit/` directory is never opened by this crate.
 
 pub mod auth;
+pub mod feedback;
 pub mod ledger;
+pub mod mute;
 pub mod switches;
 
 pub use auth::{AuthError, AuthStore};
-pub use ledger::{Ledger, LedgerEntry, ScheduleState};
-pub use switches::{InstantState, SwitchError, SwitchesDoc};
+pub use feedback::FeedbackStore;
+pub use ledger::{JudgeStateStore, Ledger, LedgerEntry, LedgerQuery, ScheduleState};
+pub use mute::MuteStore;
+pub use switches::{
+    ControlsCommand, InstantState, SCHEDULED_NOTIFY_SLUG, ScheduleEntry, SwitchError, SwitchesDoc,
+    clear_messages, ha_discovery_messages, parse_controls_command, retained_messages,
+    valid_custom_slug,
+};
 
 use std::path::Path;
 

@@ -74,6 +74,56 @@ pub trait Services: Send + Sync {
     fn config_changed(&self);
     /// Republish retained switch state after a switch change.
     fn switches_changed(&self);
+    // ---- M2 advanced surface (default: honest not-started) ----
+    /// Ledger filtered page. Query mirrors LedgerQuery fields.
+    fn ledger_query(&self, _query: JsonValue) -> ServiceFuture<'_> {
+        Box::pin(async { Ok(json!({"records": [], "total": 0})) })
+    }
+    fn ledger_detail(&self, _id: String) -> ServiceFuture<'_> {
+        Box::pin(async { Err(ServiceError::not_found("ledger entry not found")) })
+    }
+    /// Export: returns {content_type, filename, body}.
+    fn ledger_export(&self, _query: JsonValue) -> ServiceFuture<'_> {
+        Box::pin(async { Err(ServiceError::unavailable("engine not started")) })
+    }
+    fn ledger_summary(&self, _query: JsonValue) -> ServiceFuture<'_> {
+        Box::pin(async { Ok(json!({"total": 0})) })
+    }
+    /// Structured ask over the ledger (no GenAI, SPEC §3.3).
+    fn ask(&self, _body: JsonValue) -> ServiceFuture<'_> {
+        Box::pin(async { Err(ServiceError::unavailable("engine not started")) })
+    }
+    fn feedback_mark(&self, _body: JsonValue) -> ServiceFuture<'_> {
+        Box::pin(async { Err(ServiceError::unavailable("engine not started")) })
+    }
+    fn feedback_noise(&self, _query: JsonValue) -> ServiceFuture<'_> {
+        Box::pin(async { Ok(json!({"marked": 0})) })
+    }
+    fn mute_get(&self) -> ServiceFuture<'_> {
+        Box::pin(async { Ok(json!({"global": {"active": false}, "cameras": []})) })
+    }
+    fn mute_set(&self, _body: JsonValue) -> ServiceFuture<'_> {
+        Box::pin(async { Err(ServiceError::unavailable("engine not started")) })
+    }
+    fn mute_clear(&self, _body: JsonValue) -> ServiceFuture<'_> {
+        Box::pin(async { Err(ServiceError::unavailable("engine not started")) })
+    }
+    ///改参预演 replay: candidate config vs history, unknown明示.
+    fn replay_preview(&self, _body: JsonValue) -> ServiceFuture<'_> {
+        Box::pin(async { Err(ServiceError::unavailable("engine not started")) })
+    }
+    /// Controls MQTT/HA discovery status (topics verbatim).
+    fn controls_mqtt(&self) -> ServiceFuture<'_> {
+        Box::pin(async { Ok(json!({"enabled": false, "topics": []})) })
+    }
+    /// Acknowledge a review (stops reremind/escalation, held cancel).
+    fn ack(&self, _body: JsonValue) -> ServiceFuture<'_> {
+        Box::pin(async { Err(ServiceError::unavailable("engine not started")) })
+    }
+    /// Scene activated: publish bound Frigate profile if any.
+    fn scene_activated(&self, _slug: &str, _frigate_profile: Option<String>) {}
+    /// Entity deleted: clear retained state/discovery topics.
+    fn switch_deleted(&self, _kind: &str, _slug: &str) {}
 }
 
 /// Honest placeholder used when no engine is attached (unit tests):

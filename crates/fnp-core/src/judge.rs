@@ -254,16 +254,79 @@ pub struct JudgeConfig {
     pub instant_enabled: bool,
     /// `camera_<id>` switch state; `None` = no switch row = on.
     pub camera_switch_enabled: Option<bool>,
+    // ---- M2 advanced snapshot (advanced.rs judge_full) ----
+    pub now_unix: i64,
+    pub minute_of_day: i64,
+    pub quiet_global: crate::advanced::QuietWindow,
+    pub zones_allow: Vec<String>,
+    pub zones_block: Vec<String>,
+    pub zones_unzoned_drop: bool,
+    pub sublabels_allow: Vec<String>,
+    pub sublabels_block: Vec<String>,
+    pub sublabels_min_score: f64,
+    pub plate_enabled: bool,
+    pub plate_allow: Vec<String>,
+    pub plate_block: Vec<String>,
+    pub notify_once: bool,
+    pub profiles: Vec<crate::advanced::ProfileCfg>,
+    pub routing_rules: Vec<crate::advanced::RoutingRule>,
+    pub routing_no_match: String,
+    pub trigger_name: String,
+    pub trigger_score: f64,
+    pub mute_global_until: i64,
+    pub mute_global_reason: String,
+    pub mute_camera_until: i64,
+    pub mute_camera_reason: String,
+    /// Standing config mute (`alerts.mute.enabled`, Rust new key):
+    /// no expiry, distinct from the timed `mute.json` layers above.
+    pub mute_config_global: bool,
+    /// This camera is in `alerts.mute.cameras` (standing mute).
+    pub mute_config_camera: bool,
+    pub cooldown_secs: i64,
+    pub camera_cooldown: std::collections::BTreeMap<String, i64>,
+    pub visit_merge: String,
+    pub incident_enabled: bool,
+    pub incident_window_seconds: i64,
+    pub incident_labels: Vec<String>,
+    pub hourly_cap: i64,
+    pub genai_enabled: bool,
+    pub genai_wait_timeout_seconds: i64,
+    pub silence_recap_enabled: bool,
+    /// Test alert: bypass switches/mute/routing/cooldown/cap/merge.
+    pub bypass_advanced: bool,
+    /// System alert: only the global switch applies.
+    pub is_system: bool,
+    /// GenAI update: no cooldown/visit occupation.
+    pub is_genai_update: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Decision {
     pub send: bool,
+    /// Some/all targets held for GenAI (`send_after_genai`).
+    #[serde(default)]
+    pub held: bool,
     /// Existing reason code when suppressed; `None` when sending.
     pub reason_code: Option<String>,
     pub gates: Vec<GateOutcome>,
     /// Human detail for the ledger / simple records (no secrets).
     pub detail: String,
+    /// Profile keys `provider#index` to dispatch to now. Empty with
+    /// `send=true` and no profile snapshot means "all eligible"
+    /// (legacy minimal-funnel callers).
+    #[serde(default)]
+    pub targets: Vec<String>,
+    #[serde(default)]
+    pub held_targets: Vec<String>,
+    #[serde(default)]
+    pub matched_rules: Vec<String>,
+    #[serde(default)]
+    pub threat: Option<i64>,
+    #[serde(default)]
+    pub threat_known: bool,
+    /// Merged-visit/incident summaries to send alongside.
+    #[serde(default)]
+    pub flushes: Vec<crate::advanced::SummaryFlush>,
 }
 
 fn suppressed(reason: &str, gates: Vec<GateOutcome>, detail: String) -> Decision {
@@ -272,6 +335,7 @@ fn suppressed(reason: &str, gates: Vec<GateOutcome>, detail: String) -> Decision
         reason_code: Some(reason.to_string()),
         gates,
         detail,
+        ..Decision::default()
     }
 }
 
@@ -453,6 +517,7 @@ pub fn judge_instant(event: &ReviewEvent, cfg: &JudgeConfig) -> Decision {
         reason_code: None,
         gates,
         detail: String::new(),
+        ..Decision::default()
     }
 }
 

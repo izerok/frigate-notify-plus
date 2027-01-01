@@ -945,3 +945,39 @@ fn merge_key_file_patches_without_losing_values() {
         doc.source
     );
 }
+
+#[test]
+fn advanced_mute_patch_roundtrip_and_simple_isolation() {
+    // alerts.mute.* is a Rust-line optional key (AUDIT-GO has no such
+    // config field): advanced patch accepts it, typed view parses
+    // it, simple patch stays isolated, unknown-key report stays clean.
+    let mut doc = ConfigDoc::load_str("alerts:\n  general:\n    language: zh\n", &[]).unwrap();
+    assert!(!doc.typed().advanced.mute_enabled);
+    doc.apply_advanced_patch(&patch(vec![
+        ("alerts.mute.enabled", json!(true)),
+        ("alerts.mute.cameras", json!(["living", "garage"])),
+    ]))
+    .unwrap();
+    assert!(doc.typed().advanced.mute_enabled);
+    assert_eq!(doc.typed().advanced.mute_cameras, ["living", "garage"]);
+    assert!(
+        !doc.unknown_keys().iter().any(|k| k.contains("mute")),
+        "mute keys are registered, not unknown: {:?}",
+        doc.unknown_keys()
+    );
+    let mut doc2 = ConfigDoc::load_str("alerts:\n  general:\n    language: zh\n", &[]).unwrap();
+    assert!(
+        doc2.apply_simple_patch(&patch(vec![("alerts.mute.enabled", json!(true))]))
+            .is_err(),
+        "simple patch must not reach alerts.mute"
+    );
+    // Wrong types are validation errors, not silent coercion.
+    let bad = ConfigDoc::load_str(
+        "alerts:\n  mute:\n    enabled: yes-please\n    cameras: living\n",
+        &[],
+    )
+    .unwrap();
+    let errors = bad.validate().errors.join("\n");
+    assert!(errors.contains("alerts.mute.enabled"), "{errors}");
+    assert!(errors.contains("alerts.mute.cameras"), "{errors}");
+}

@@ -29,6 +29,14 @@ export const api = {
   migration: () => req<any>('/api/v1/migration-report'),
   patchSimple: (version: string, changes: Record<string, unknown>, onlyIfMissing: string[] = [], clear: string[] = []) =>
     req<any>('/api/v1/config/simple', { method: 'PATCH', body: JSON.stringify({ version, changes, only_if_missing: onlyIfMissing, clear }) }),
+  patchAdvanced: (version: string, changes: Record<string, unknown>, clear: string[] = []) =>
+    req<any>('/api/v1/config/advanced', { method: 'PATCH', body: JSON.stringify({ version, changes, clear }) }),
+  recordDetail: (id: string) => req<any>(`/api/v1/records/${encodeURIComponent(id)}`),
+  ledgerSummary: (qs: string) => req<any>(`/api/v1/ledger/summary?${qs}`),
+  replayPreview: (body: Record<string, unknown>) =>
+    req<any>('/api/v1/config/replay-preview', { method: 'POST', body: JSON.stringify(body) }),
+  feedback: (ledgerId: string, verdict: string) =>
+    req<any>('/api/v1/feedback', { method: 'POST', body: JSON.stringify({ ledger_id: ledgerId, verdict }) }),
   setInstant: (enabled: boolean) => req<any>('/api/v1/controls/instant', { method: 'POST', body: JSON.stringify({ enabled }) }),
   setSwitch: (slug: string, enabled: boolean) => req<any>(`/api/v1/controls/switches/${encodeURIComponent(slug)}`, { method: 'POST', body: JSON.stringify({ enabled }) }),
   reconcile: () => req<any>('/api/v1/controls/cameras/reconcile', { method: 'POST', body: '{}' }),

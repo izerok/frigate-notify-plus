@@ -28,6 +28,44 @@ pub struct TypedConfig {
     pub profiles: Vec<Profile>,
     pub monitor_enabled: bool,
     pub monitor_interval: i64,
+    pub advanced: Advanced,
+}
+
+/// M2 advanced-engine config snapshot parsed from the effective DOM
+/// (AUDIT-GO §2 keys). Defaults are the生效 values from the audit.
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct Advanced {
+    pub zones_allow: Vec<String>,
+    pub zones_block: Vec<String>,
+    pub zones_unzoned: String,
+    pub sublabels_allow: Vec<String>,
+    pub sublabels_block: Vec<String>,
+    pub sublabels_min_score: f64,
+    pub plate_enabled: bool,
+    pub plate_allow: Vec<String>,
+    pub plate_block: Vec<String>,
+    pub camera_cooldown: std::collections::BTreeMap<String, i64>,
+    pub incident_enabled: bool,
+    pub incident_window_seconds: i64,
+    pub incident_labels: Vec<String>,
+    pub silence_recap_enabled: bool,
+    pub genai_update_notif: bool,
+    pub genai_wait_timeout_seconds: i64,
+    pub threat_priority: fnp_core::advanced::ThreatPriority,
+    pub reremind_enabled: bool,
+    pub reremind_interval_minutes: i64,
+    pub reremind_max_reminders: i64,
+    pub routing_rules: Vec<fnp_core::advanced::RoutingRule>,
+    pub escalation_rules: Vec<fnp_core::advanced::EscalationRule>,
+    pub semantic_triggers_enabled: bool,
+    pub classification_rules: Vec<fnp_core::advanced::ClassificationRule>,
+    pub audio_rules: Vec<fnp_core::advanced::AudioRule>,
+    pub mute_enabled: bool,
+    pub mute_cameras: Vec<String>,
+    pub feedback_enabled: bool,
+    pub feedback_min_samples: i64,
+    pub feedback_window_days: i64,
+    pub profiles_enabled: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -320,7 +358,9 @@ pub fn typed_from_effective(v: &Value) -> TypedConfig {
             }
         }
     }
+    let advanced = parse_advanced(v);
     TypedConfig {
+        advanced,
         mode,
         api_enabled: b(v, &["app", "api", "enabled"], true),
         api_port: i(v, &["app", "api", "port"], 8000).clamp(0, 65535) as u16,
@@ -577,4 +617,203 @@ pub fn normalize_mqtt_server(raw: &str) -> String {
         }
     }
     s.to_string()
+}
+
+fn parse_advanced(v: &Value) -> Advanced {
+    let list = |path: &[&str]| str_list(get(v, path));
+    let routing_rules = get(v, &["alerts", "routing", "rules"])
+        .and_then(|x| x.as_array())
+        .map(|arr| {
+            arr.iter()
+                .map(|r| fnp_core::advanced::RoutingRule {
+                    name: r
+                        .get("name")
+                        .and_then(|x| x.as_str())
+                        .unwrap_or_default()
+                        .to_string(),
+                    enabled: r.get("enabled").and_then(|x| x.as_bool()).unwrap_or(true),
+                    cameras: str_list(r.get("cameras")),
+                    labels: str_list(r.get("labels")),
+                    zones: str_list(r.get("zones")),
+                    sublabels: str_list(r.get("sublabels")),
+                    min_threat: r.get("min_threat").and_then(|x| x.as_i64()),
+                    max_threat: r.get("max_threat").and_then(|x| x.as_i64()),
+                    triggers: str_list(r.get("triggers")),
+                    min_trigger_score: r
+                        .get("min_trigger_score")
+                        .and_then(|x| x.as_f64())
+                        .unwrap_or(0.0),
+                    targets: targets(r.get("targets"))
+                        .into_iter()
+                        .map(|t| (t.provider, t.index))
+                        .collect(),
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let escalation_rules = get(v, &["alerts", "routing", "escalation"])
+        .and_then(|x| x.as_array())
+        .map(|arr| {
+            arr.iter()
+                .map(|r| fnp_core::advanced::EscalationRule {
+                    min_threat: r.get("min_threat").and_then(|x| x.as_i64()).unwrap_or(1),
+                    targets: targets(r.get("targets"))
+                        .into_iter()
+                        .map(|t| (t.provider, t.index))
+                        .collect(),
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let classification_rules = get(v, &["alerts", "signals", "classification"])
+        .and_then(|x| x.as_array())
+        .map(|arr| {
+            arr.iter()
+                .map(|r| fnp_core::advanced::ClassificationRule {
+                    camera: r
+                        .get("camera")
+                        .and_then(|x| x.as_str())
+                        .unwrap_or_default()
+                        .to_string(),
+                    model: r
+                        .get("model")
+                        .and_then(|x| x.as_str())
+                        .unwrap_or_default()
+                        .to_string(),
+                    states: str_list(r.get("states")),
+                    cooldown_seconds: r
+                        .get("cooldown_seconds")
+                        .and_then(|x| x.as_i64())
+                        .unwrap_or(0),
+                    targets: targets(r.get("targets"))
+                        .into_iter()
+                        .map(|t| (t.provider, t.index))
+                        .collect(),
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let audio_rules = get(v, &["alerts", "signals", "audio"])
+        .and_then(|x| x.as_array())
+        .map(|arr| {
+            arr.iter()
+                .map(|r| fnp_core::advanced::AudioRule {
+                    camera: r
+                        .get("camera")
+                        .and_then(|x| x.as_str())
+                        .unwrap_or_default()
+                        .to_string(),
+                    types: str_list(r.get("types")),
+                    cooldown_seconds: r
+                        .get("cooldown_seconds")
+                        .and_then(|x| x.as_i64())
+                        .unwrap_or(300),
+                    targets: targets(r.get("targets"))
+                        .into_iter()
+                        .map(|t| (t.provider, t.index))
+                        .collect(),
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let tp =
+        |key: &str, default: i64| i(v, &["alerts", "general", "threat_priority", key], default);
+    let tpb =
+        |key: &str, default: bool| b(v, &["alerts", "general", "threat_priority", key], default);
+    Advanced {
+        zones_allow: list(&["alerts", "zones", "allow"]),
+        zones_block: list(&["alerts", "zones", "block"]),
+        zones_unzoned: {
+            let u = s(v, &["alerts", "zones", "unzoned"]);
+            if u.is_empty() { "allow".into() } else { u }
+        },
+        sublabels_allow: list(&["alerts", "sublabels", "allow"]),
+        sublabels_block: list(&["alerts", "sublabels", "block"]),
+        sublabels_min_score: get(v, &["alerts", "sublabels", "min_score"])
+            .and_then(|x| x.as_f64())
+            .unwrap_or(0.0),
+        plate_enabled: b(v, &["alerts", "license_plate", "enabled"], false),
+        plate_allow: list(&["alerts", "license_plate", "allow"]),
+        plate_block: list(&["alerts", "license_plate", "block"]),
+        camera_cooldown: get(v, &["alerts", "general", "camera_cooldown"])
+            .and_then(|x| x.as_object())
+            .map(|m| {
+                m.iter()
+                    .filter_map(|(k, val)| val.as_i64().map(|n| (k.clone(), n)))
+                    .collect()
+            })
+            .unwrap_or_default(),
+        incident_enabled: b(
+            v,
+            &["alerts", "general", "incident_grouping", "enabled"],
+            false,
+        ),
+        incident_window_seconds: i(
+            v,
+            &["alerts", "general", "incident_grouping", "window_seconds"],
+            180,
+        ),
+        incident_labels: list(&["alerts", "general", "incident_grouping", "labels"]),
+        silence_recap_enabled: b(v, &["alerts", "general", "silence_recap", "enabled"], false),
+        genai_update_notif: b(v, &["alerts", "general", "genai", "update_notif"], true),
+        genai_wait_timeout_seconds: i(
+            v,
+            &["alerts", "general", "genai", "wait_timeout_seconds"],
+            120,
+        ),
+        threat_priority: fnp_core::advanced::ThreatPriority {
+            ntfy: [
+                tp("ntfy_normal", 3),
+                tp("ntfy_suspicious", 4),
+                tp("ntfy_critical", 5),
+            ],
+            gotify: [
+                tp("gotify_normal", 5),
+                tp("gotify_suspicious", 8),
+                tp("gotify_critical", 10),
+            ],
+            pushover: [
+                tp("pushover_normal", 0),
+                tp("pushover_suspicious", 1),
+                tp("pushover_critical", 2),
+            ],
+            telegram_silent: [
+                tpb("telegram_silent_normal", true),
+                tpb("telegram_silent_suspicious", false),
+                tpb("telegram_silent_critical", false),
+            ],
+        },
+        reremind_enabled: b(
+            v,
+            &["alerts", "general", "threat_reremind", "enabled"],
+            false,
+        ),
+        reremind_interval_minutes: i(
+            v,
+            &["alerts", "general", "threat_reremind", "interval_minutes"],
+            10,
+        )
+        .clamp(5, 60),
+        reremind_max_reminders: i(
+            v,
+            &["alerts", "general", "threat_reremind", "max_reminders"],
+            2,
+        )
+        .clamp(0, 3),
+        routing_rules,
+        escalation_rules,
+        semantic_triggers_enabled: b(
+            v,
+            &["alerts", "routing", "semantic_triggers", "enabled"],
+            false,
+        ),
+        classification_rules,
+        audio_rules,
+        mute_enabled: b(v, &["alerts", "mute", "enabled"], false),
+        mute_cameras: list(&["alerts", "mute", "cameras"]),
+        feedback_enabled: b(v, &["alerts", "feedback", "enabled"], true),
+        feedback_min_samples: i(v, &["alerts", "feedback", "min_samples"], 5),
+        feedback_window_days: i(v, &["alerts", "feedback", "window_days"], 14),
+        profiles_enabled: b(v, &["alerts", "profiles", "enabled"], true),
+    }
 }

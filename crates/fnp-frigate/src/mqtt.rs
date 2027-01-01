@@ -24,6 +24,11 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::mpsc;
 
+/// QoS 1 for controls/profile publishes (AUDIT-GO §3.3).
+pub fn qos_at_least_once() -> QoS {
+    QoS::AtLeastOnce
+}
+
 pub const MAX_PACKET_SIZE: usize = 1024 * 1024;
 pub const MAX_KEEPALIVE_SECS: u64 = 15;
 

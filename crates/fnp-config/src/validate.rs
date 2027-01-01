@@ -479,6 +479,13 @@ fn validate_dom_types(v: &mut Validation, root: &Json) {
             "an integer",
             is_int,
         ),
+        (vec!["alerts", "mute"], "an object", is_obj),
+        (vec!["alerts", "mute", "enabled"], "a bool", is_bool),
+        (
+            vec!["alerts", "mute", "cameras"],
+            "a list of strings",
+            is_str_list,
+        ),
         (vec!["frigate", "server"], "a string", is_str),
         (vec!["frigate", "ignoressl"], "a bool", is_bool),
         (vec!["frigate", "public_url"], "a string", is_str),

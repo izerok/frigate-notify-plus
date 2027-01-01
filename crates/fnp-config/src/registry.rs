@@ -466,6 +466,14 @@ pub const KNOWN_PATTERNS: &[&str] = &[
 /// Keys introduced by the Rust line (SPEC §6.1 whitelist / MAPPING).
 /// Optional additions only; old keys are never renamed or redefined.
 pub const NEW_KEY_PATTERNS: &[&str] = &[
+    // Standing (config) mute. AUDIT-GO §2 has no `alerts.mute.*`
+    // config field: Go mute is timed runtime state (`mute.json` +
+    // `/api/v1/mute`). These are Rust-line optional additions
+    // (SPEC §6.1): `enabled` = standing global mute, `cameras` =
+    // standing per-camera mute; absent = off, old configs unchanged.
+    "alerts.mute",
+    "alerts.mute.enabled",
+    "alerts.mute.cameras",
     "alerts.general.attach_snapshot",
     "alerts.general.scheduled_summaries",
     "alerts.general.scheduled_summaries[].id",

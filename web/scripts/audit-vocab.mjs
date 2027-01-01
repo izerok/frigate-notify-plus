@@ -64,7 +64,10 @@ for (const rel of ['../src/App.svelte', '../src/lib/api.ts']) {
       hits.push(`${rel}: hardcoded CJK copy "${str}" (move it to i18n.ts)`);
     }
   }
-  scan(rel, strs.join('\n'));
+  // API paths are identifiers, not user-facing copy (same class as
+  // reason codes in guard 2): /api/v1/ledger/summary must not trip
+  // the banned-word scan, but any other literal still does.
+  scan(rel, strs.filter((x) => !x.startsWith('/api/')).join('\n'));
   // Template text nodes with CJK (outside script) are copy too.
   const template = src.replace(/<script[\s\S]*?<\/script>/, '');
   for (const m of template.matchAll(/>([^<{]+)</g)) {

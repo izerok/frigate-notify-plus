@@ -698,3 +698,310 @@ mod tests {
         assert_eq!(loaded.last_summary_at["simple-digest"], 123);
     }
 }
+
+/// Persisted advanced-judgement state (`judge_state.json`, 0600,
+/// atomic write). Corrupt file = start empty with the error named,
+/// never a panic; the file is kept for inspection.
+pub struct JudgeStateStore {
+    pub state: fnp_core::advanced::JudgeState,
+    path: Option<PathBuf>,
+    pub load_error: Option<String>,
+}
+
+impl JudgeStateStore {
+    pub fn in_memory() -> Self {
+        Self {
+            state: Default::default(),
+            path: None,
+            load_error: None,
+        }
+    }
+    pub fn load_file(path: PathBuf) -> Self {
+        let mut store = Self {
+            state: Default::default(),
+            path: Some(path.clone()),
+            load_error: None,
+        };
+        match std::fs::read_to_string(&path) {
+            Ok(text) => match serde_json::from_str(&text) {
+                Ok(state) => store.state = state,
+                Err(e) => {
+                    store.load_error =
+                        Some(format!("judge_state.json corrupt, starting empty: {e}"));
+                }
+            },
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => {
+                store.load_error = Some(format!("judge_state.json unreadable: {e}"));
+            }
+        }
+        store
+    }
+    pub fn save(&self) -> std::io::Result<()> {
+        let Some(path) = &self.path else {
+            return Ok(());
+        };
+        let text = serde_json::to_string_pretty(&self.state).unwrap_or_default();
+        crate::atomic_write_0600(path, format!("{text}\n").as_bytes())
+    }
+}
+
+/// Full ledger filter (M2 账本筛选/搜索/分页). All fields optional;
+/// `q` is a case-insensitive substring over camera/label/title/
+/// detail/reason/review/event/source.
+#[derive(Debug, Clone, Default)]
+pub struct LedgerQuery {
+    pub kind: Option<String>,
+    pub decision: Option<String>,
+    pub camera: Option<String>,
+    pub label: Option<String>,
+    pub reason_code: Option<String>,
+    pub source: Option<String>,
+    pub from_ts: Option<i64>,
+    pub to_ts: Option<i64>,
+    pub q: Option<String>,
+    pub limit: usize,
+    pub offset: usize,
+}
+
+impl Ledger {
+    fn matches(&self, row: &Json, query: &LedgerQuery) -> bool {
+        let eq = |keys: &[&str], want: &Option<String>| match want {
+            None => true,
+            Some(w) => row_str(row, keys) == w.as_str(),
+        };
+        if !eq(&["kind", "Kind"], &query.kind)
+            || !eq(&["decision", "Decision"], &query.decision)
+            || !eq(&["camera", "Camera"], &query.camera)
+            || !eq(&["reason_code", "ReasonCode"], &query.reason_code)
+            || !eq(&["source", "Source"], &query.source)
+        {
+            return false;
+        }
+        if let Some(label) = &query.label {
+            let labels: Vec<String> = row
+                .get("labels")
+                .and_then(|v| v.as_array())
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|v| v.as_str().map(str::to_string))
+                        .collect()
+                })
+                .unwrap_or_default();
+            if row_str(row, &["label", "Label"]) != label.as_str()
+                && !labels.iter().any(|l| l == label)
+            {
+                return false;
+            }
+        }
+        let ts = row_ts(row);
+        if query.from_ts.is_some_and(|from| ts < from) || query.to_ts.is_some_and(|to| ts > to) {
+            return false;
+        }
+        if let Some(q) = &query.q {
+            if !q.is_empty() {
+                let haystack = format!(
+                    "{} {} {} {} {} {} {} {}",
+                    row_str(row, &["camera", "Camera"]),
+                    row_str(row, &["label", "Label"]),
+                    row_str(row, &["title", "Title"]),
+                    row_str(row, &["detail", "Detail"]),
+                    row_str(row, &["reason_code", "ReasonCode"]),
+                    row_str(row, &["review_id", "ReviewID"]),
+                    row_str(row, &["event_id", "EventID"]),
+                    row_str(row, &["source", "Source"]),
+                )
+                .to_lowercase();
+                if !haystack.contains(&q.to_lowercase()) {
+                    return false;
+                }
+            }
+        }
+        true
+    }
+
+    /// Newest-first filtered page + total (pagination contract:
+    /// `total` counts every match, page is limit/offset slice).
+    pub fn query(&self, query: &LedgerQuery) -> (Vec<Json>, usize) {
+        let filtered: Vec<&Json> = self
+            .entries
+            .iter()
+            .rev()
+            .filter(|row| self.matches(row, query))
+            .collect();
+        let total = filtered.len();
+        let page = filtered
+            .into_iter()
+            .skip(query.offset)
+            .take(query.limit.min(500))
+            .cloned()
+            .collect();
+        (page, total)
+    }
+
+    /// All matches oldest-first (export order = file order).
+    pub fn export_rows(&self, query: &LedgerQuery) -> Vec<Json> {
+        self.entries
+            .iter()
+            .filter(|row| self.matches(row, query))
+            .cloned()
+            .collect()
+    }
+
+    pub fn export_jsonl(&self, query: &LedgerQuery) -> String {
+        let mut out = String::new();
+        for row in self.export_rows(query) {
+            out.push_str(&serde_json::to_string(&row).unwrap_or_default());
+            out.push('\n');
+        }
+        out
+    }
+
+    pub fn export_csv(&self, query: &LedgerQuery) -> String {
+        fn cell(value: &str) -> String {
+            if value.contains([',', '"', '\n']) {
+                format!("\"{}\"", value.replace('"', "\"\""))
+            } else {
+                value.to_string()
+            }
+        }
+        let mut out = String::from(
+            "id,time,ts,kind,decision,reason_code,camera,label,review_id,event_id,parent_id,source,title,detail\n",
+        );
+        for row in self.export_rows(query) {
+            let fields = [
+                row_str(&row, &["id", "ID"]).to_string(),
+                row_str(&row, &["time", "Time"]).to_string(),
+                row_ts(&row).to_string(),
+                row_str(&row, &["kind", "Kind"]).to_string(),
+                row_str(&row, &["decision", "Decision"]).to_string(),
+                row_str(&row, &["reason_code", "ReasonCode"]).to_string(),
+                row_str(&row, &["camera", "Camera"]).to_string(),
+                row_str(&row, &["label", "Label"]).to_string(),
+                row_str(&row, &["review_id", "ReviewID"]).to_string(),
+                row_str(&row, &["event_id", "EventID"]).to_string(),
+                row_str(&row, &["parent_id", "ParentID"]).to_string(),
+                row_str(&row, &["source", "Source"]).to_string(),
+                row_str(&row, &["title", "Title"]).to_string(),
+                row_str(&row, &["detail", "Detail"]).to_string(),
+            ];
+            out.push_str(&fields.iter().map(|f| cell(f)).collect::<Vec<_>>().join(","));
+            out.push('\n');
+        }
+        out
+    }
+
+    /// Aggregates over the filtered set (总览/问通知结构化查询).
+    pub fn summary(&self, query: &LedgerQuery) -> Json {
+        use std::collections::BTreeMap;
+        let rows = self.export_rows(query);
+        let count_by = |keys: &[&str]| -> Json {
+            let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+            for row in &rows {
+                let key = row_str(row, keys);
+                if !key.is_empty() {
+                    *counts.entry(key.to_string()).or_default() += 1;
+                }
+            }
+            let mut pairs: Vec<(String, usize)> = counts.into_iter().collect();
+            pairs.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+            json!(
+                pairs
+                    .into_iter()
+                    .map(|(key, count)| json!({"key": key, "count": count}))
+                    .collect::<Vec<_>>()
+            )
+        };
+        let (mut sent, mut suppressed, mut failed, mut held) = (0usize, 0usize, 0usize, 0usize);
+        for row in &rows {
+            match row_str(row, &["decision", "Decision"]) {
+                "sent" | "partial" => sent += 1,
+                "suppressed" => suppressed += 1,
+                "failed" => failed += 1,
+                "held" => held += 1,
+                _ => {}
+            }
+        }
+        json!({
+            "total": rows.len(),
+            "sent": sent,
+            "suppressed": suppressed,
+            "failed": failed,
+            "held": held,
+            "by_kind": count_by(&["kind", "Kind"]),
+            "by_decision": count_by(&["decision", "Decision"]),
+            "by_reason": count_by(&["reason_code", "ReasonCode"]),
+            "by_camera": count_by(&["camera", "Camera"]),
+            "by_label": count_by(&["label", "Label"]),
+            "by_source": count_by(&["source", "Source"]),
+            "from_ts": rows.first().map(row_ts),
+            "to_ts": rows.last().map(row_ts),
+        })
+    }
+
+    /// Merge fields into an existing row (feedback/ack write-back).
+    pub fn update_fields(&mut self, id: &str, fields: &Map<String, Json>) -> std::io::Result<bool> {
+        let Some(pos) = self
+            .entries
+            .iter()
+            .rposition(|row| row_str(row, &["id", "ID"]) == id)
+        else {
+            return Ok(false);
+        };
+        if let Some(obj) = self.entries[pos].as_object_mut() {
+            for (key, value) in fields {
+                obj.insert(key.clone(), value.clone());
+            }
+        }
+        match self.rewrite_file() {
+            Ok(()) => {
+                self.last_error = None;
+                Ok(true)
+            }
+            Err(e) => {
+                self.last_error = Some(format!("ledger update_fields rewrite failed: {e}"));
+                Err(e)
+            }
+        }
+    }
+
+    /// Parent chain for one entry: ancestors oldest-first + children.
+    pub fn chain(&self, id: &str) -> Json {
+        let mut ancestors: Vec<Json> = Vec::new();
+        let mut current = self.get(id).cloned();
+        let mut seen = std::collections::HashSet::new();
+        while let Some(row) = current {
+            let parent = row_str(&row, &["parent_id", "ParentID"]).to_string();
+            if parent.is_empty() || !seen.insert(parent.clone()) {
+                break;
+            }
+            match self.get(&parent) {
+                Some(parent_row) => {
+                    ancestors.push(parent_row.clone());
+                    current = Some(parent_row.clone());
+                }
+                None => break,
+            }
+        }
+        ancestors.reverse();
+        let children: Vec<Json> = self
+            .entries
+            .iter()
+            .filter(|row| row_str(row, &["parent_id", "ParentID"]) == id)
+            .cloned()
+            .collect();
+        json!({"ancestors": ancestors, "children": children})
+    }
+
+    /// Alert count in a window (feedback coverage denominator).
+    pub fn alert_count(&self, from_ts: i64, to_ts: i64) -> usize {
+        self.entries
+            .iter()
+            .filter(|row| {
+                row_str(row, &["kind", "Kind"]) == "alert"
+                    && row_ts(row) >= from_ts
+                    && row_ts(row) <= to_ts
+            })
+            .count()
+    }
+}

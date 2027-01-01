@@ -2,6 +2,7 @@
 //! R2 adds the minimal judgement funnel, summary counting/scheduling
 //! decisions, failure classification and the Go-template subset.
 
+pub mod advanced;
 pub mod failure;
 pub mod judge;
 pub mod template;
@@ -144,7 +145,7 @@ mod tests {
 
     #[test]
     fn version_is_rs1() {
-        assert_eq!(VERSION, "v1.0.0-rs.1");
+        assert_eq!(VERSION, "v1.0.0-rs.2");
     }
 
     #[test]

@@ -2,7 +2,7 @@
  {
   "id": "send-person",
   "go": "send",
-  "m1": "send",
+  "rust": "send",
   "classification": "match",
   "event": {
    "camera": "front",
@@ -17,15 +17,13 @@
  {
   "id": "label-blocked",
   "go": "suppress:label_blocked",
-  "m1": "suppress:label_blocked",
+  "rust": "suppress:label_blocked",
   "classification": "match",
   "event": {
    "camera": "front",
    "labels": [
     "cat"
-   ],
-   "severity": "alert",
-   "has_snapshot": true
+   ]
   },
   "config": {
    "labels_block": [
@@ -36,7 +34,7 @@
  {
   "id": "camera-excluded",
   "go": "suppress:camera_excluded",
-  "m1": "suppress:camera_excluded",
+  "rust": "suppress:camera_excluded",
   "classification": "match",
   "event": {
    "camera": "front",
@@ -53,7 +51,7 @@
  {
   "id": "global-off",
   "go": "suppress:global_switch_off",
-  "m1": "suppress:global_switch_off",
+  "rust": "suppress:global_switch_off",
   "classification": "match",
   "event": {
    "camera": "front",
@@ -70,7 +68,7 @@
  {
   "id": "instant-off",
   "go": "suppress:instant_switch_off",
-  "m1": "suppress:instant_switch_off",
+  "rust": "suppress:instant_switch_off",
   "classification": "match",
   "event": {
    "camera": "front",
@@ -87,7 +85,7 @@
  {
   "id": "camera-switch-off",
   "go": "suppress:camera_switch_off",
-  "m1": "suppress:camera_switch_off",
+  "rust": "suppress:camera_switch_off",
   "classification": "match",
   "event": {
    "camera": "front",
@@ -104,23 +102,22 @@
  {
   "id": "detection-only",
   "go": "suppress:detection_only",
-  "m1": "suppress:detection_only",
+  "rust": "suppress:detection_only",
   "classification": "match",
   "event": {
    "camera": "front",
    "labels": [
     "person"
    ],
-   "severity": "detection",
-   "has_snapshot": true
+   "severity": "detection"
   },
   "config": {}
  },
  {
   "id": "quiet-global",
   "go": "suppress:quiet_global",
-  "m1": "send",
-  "classification": "approved_m1_scope: global/per-profile quiet lands in M2 advanced funnel; M1 minimal surface sends and the difference is recorded, not hidden",
+  "rust": "suppress:quiet_global",
+  "classification": "match",
   "event": {
    "camera": "front",
    "labels": [
@@ -129,13 +126,19 @@
    "severity": "alert",
    "has_snapshot": true
   },
-  "config": {}
+  "config": {
+   "minute": 60,
+   "quiet_global": [
+    0,
+    420
+   ]
+  }
  },
  {
-  "id": "mute-active",
+  "id": "mute-global",
   "go": "suppress:muted_global",
-  "m1": "send",
-  "classification": "approved_m1_scope: mute lands in M2",
+  "rust": "suppress:muted_global",
+  "classification": "match",
   "event": {
    "camera": "front",
    "labels": [
@@ -144,13 +147,34 @@
    "severity": "alert",
    "has_snapshot": true
   },
-  "config": {}
+  "config": {
+   "now": 1700000000,
+   "mute_global_until": 1700003600
+  }
+ },
+ {
+  "id": "mute-camera",
+  "go": "suppress:muted_camera",
+  "rust": "suppress:muted_camera",
+  "classification": "match",
+  "event": {
+   "camera": "front",
+   "labels": [
+    "person"
+   ],
+   "severity": "alert",
+   "has_snapshot": true
+  },
+  "config": {
+   "now": 1700000000,
+   "mute_camera_until": 1700003600
+  }
  },
  {
   "id": "cooldown",
   "go": "suppress:cooldown",
-  "m1": "send",
-  "classification": "approved_m1_scope: cooldown lands in M2",
+  "rust": "suppress:cooldown",
+  "classification": "match",
   "event": {
    "camera": "front",
    "labels": [
@@ -159,13 +183,26 @@
    "severity": "alert",
    "has_snapshot": true
   },
-  "config": {}
+  "config": {
+   "now": 1700000000,
+   "cooldown_secs": 300
+  },
+  "prior": [
+   {
+    "camera": "front",
+    "labels": [
+     "person"
+    ],
+    "review_id": "p1",
+    "ts": 1699999940
+   }
+  ]
  },
  {
   "id": "visit-merge",
   "go": "suppress:visit_merged",
-  "m1": "send",
-  "classification": "approved_m1_scope: visit merge lands in M2",
+  "rust": "suppress:visit_merged",
+  "classification": "match",
   "event": {
    "camera": "front",
    "labels": [
@@ -174,13 +211,89 @@
    "severity": "alert",
    "has_snapshot": true
   },
-  "config": {}
+  "config": {
+   "now": 1700000000,
+   "visit_merge": "balanced"
+  },
+  "prior": [
+   {
+    "camera": "front",
+    "labels": [
+     "person"
+    ],
+    "review_id": "p1",
+    "ts": 1699999940
+   }
+  ]
+ },
+ {
+  "id": "incident-merge",
+  "go": "suppress:incident_merged",
+  "rust": "suppress:incident_merged",
+  "classification": "match",
+  "event": {
+   "camera": "front",
+   "labels": [
+    "person"
+   ],
+   "severity": "alert",
+   "has_snapshot": true
+  },
+  "config": {
+   "now": 1700000000,
+   "incident_enabled": true,
+   "incident_window_seconds": 180,
+   "incident_labels": [
+    "person"
+   ]
+  },
+  "prior": [
+   {
+    "camera": "back",
+    "labels": [
+     "person"
+    ],
+    "review_id": "p1",
+    "ts": 1699999940
+   }
+  ]
+ },
+ {
+  "id": "incident-critical-not-merged",
+  "go": "send",
+  "rust": "send",
+  "classification": "match",
+  "event": {
+   "camera": "front",
+   "labels": [
+    "person"
+   ],
+   "threat_level": "Critical"
+  },
+  "config": {
+   "now": 1700000000,
+   "incident_enabled": true,
+   "incident_window_seconds": 180,
+   "incident_labels": [
+    "person"
+   ]
+  },
+  "prior": [
+   {
+    "camera": "back",
+    "labels": [
+     "person"
+    ],
+    "review_id": "p1",
+    "ts": 1699999940
+   }
+  ]
  },
  {
   "id": "routing-no-match",
   "go": "suppress:routing_no_target",
-  "m1": "send",
-  "classification": "approved_m1_scope: routing lands in M2; M1 sends to all eligible profiles",
+  "rust": "suppress:routing_no_target",
+  "classification": "match",
   "event": {
    "camera": "front",
    "labels": [
@@ -189,13 +302,415 @@
    "severity": "alert",
    "has_snapshot": true
   },
-  "config": {}
+  "config": {
+   "routing_no_match": "none",
+   "routing_rules": [
+    {
+     "name": "cars",
+     "enabled": true,
+     "labels": [
+      "car"
+     ],
+     "targets": [
+      [
+       "webhook",
+       0
+      ]
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "id": "routing-threat-below",
+  "go": "suppress:threat_below",
+  "rust": "suppress:threat_below",
+  "classification": "match",
+  "event": {
+   "camera": "front",
+   "labels": [
+    "person"
+   ],
+   "threat_level": "Normal"
+  },
+  "config": {
+   "routing_no_match": "none",
+   "routing_rules": [
+    {
+     "name": "crit",
+     "enabled": true,
+     "min_threat": 2,
+     "targets": [
+      [
+       "webhook",
+       0
+      ]
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "id": "routing-threat-match",
+  "go": "send",
+  "rust": "send",
+  "classification": "match",
+  "event": {
+   "camera": "front",
+   "labels": [
+    "person"
+   ],
+   "threat_level": "Critical"
+  },
+  "config": {
+   "routing_no_match": "none",
+   "routing_rules": [
+    {
+     "name": "crit",
+     "enabled": true,
+     "min_threat": 2,
+     "targets": [
+      [
+       "webhook",
+       0
+      ]
+     ]
+    }
+   ]
+  }
  },
  {
   "id": "hourly-cap",
   "go": "suppress:hourly_cap",
-  "m1": "send",
-  "classification": "approved_m1_scope: hourly cap lands in M2",
+  "rust": "suppress:hourly_cap",
+  "classification": "match",
+  "event": {
+   "camera": "front",
+   "labels": [
+    "person"
+   ],
+   "severity": "alert",
+   "has_snapshot": true
+  },
+  "config": {
+   "now": 1700000000,
+   "hourly_cap": 1
+  },
+  "prior": [
+   {
+    "camera": "front",
+    "labels": [
+     "person"
+    ],
+    "review_id": "p1",
+    "ts": 1699999940
+   }
+  ]
+ },
+ {
+  "id": "zone-blocked",
+  "go": "suppress:zone_blocked",
+  "rust": "suppress:zone_blocked",
+  "classification": "match",
+  "event": {
+   "camera": "front",
+   "labels": [
+    "person"
+   ],
+   "zones": [
+    "street"
+   ]
+  },
+  "config": {
+   "zones_allow": [
+    "yard"
+   ]
+  }
+ },
+ {
+  "id": "zone-unzoned",
+  "go": "suppress:zone_unzoned",
+  "rust": "suppress:zone_unzoned",
+  "classification": "match",
+  "event": {
+   "camera": "front",
+   "labels": [
+    "person"
+   ],
+   "zones": []
+  },
+  "config": {
+   "zones_unzoned_drop": true
+  }
+ },
+ {
+  "id": "sublabel-blocked",
+  "go": "suppress:sublabel_blocked",
+  "rust": "suppress:sublabel_blocked",
+  "classification": "match",
+  "event": {
+   "camera": "front",
+   "labels": [
+    "person"
+   ],
+   "sub_label": "stranger"
+  },
+  "config": {
+   "sublabels_block": [
+    "stranger"
+   ]
+  }
+ },
+ {
+  "id": "license-plate-blocked",
+  "go": "suppress:license_plate",
+  "rust": "suppress:license_plate",
+  "classification": "match",
+  "event": {
+   "camera": "front",
+   "labels": [
+    "car"
+   ],
+   "license_plate": "BAD123"
+  },
+  "config": {
+   "plate_enabled": true,
+   "plate_block": [
+    "BAD123"
+   ]
+  }
+ },
+ {
+  "id": "min-score",
+  "go": "suppress:min_score",
+  "rust": "suppress:min_score",
+  "classification": "match",
+  "event": {
+   "camera": "front",
+   "labels": [
+    "person"
+   ],
+   "score": 0.42
+  },
+  "config": {
+   "labels_min_score": 0.9
+  }
+ },
+ {
+  "id": "nosnap-drop",
+  "go": "suppress:nosnap",
+  "rust": "suppress:nosnap",
+  "classification": "match",
+  "event": {
+   "camera": "front",
+   "labels": [
+    "person"
+   ],
+   "has_snapshot": false,
+   "has_clip": true
+  },
+  "config": {
+   "nosnap_drop": true
+  }
+ },
+ {
+  "id": "provider-quiet",
+  "go": "suppress:provider_filter",
+  "rust": "suppress:provider_filter",
+  "classification": "match",
+  "event": {
+   "camera": "front",
+   "labels": [
+    "person"
+   ],
+   "severity": "alert",
+   "has_snapshot": true
+  },
+  "config": {
+   "minute": 60,
+   "profiles": [
+    {
+     "provider": "webhook",
+     "index": 0,
+     "quiet": [
+      0,
+      420
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "id": "channel-switch-off",
+  "go": "suppress:channel_switch_off",
+  "rust": "suppress:channel_switch_off",
+  "classification": "match",
+  "event": {
+   "camera": "front",
+   "labels": [
+    "person"
+   ],
+   "severity": "alert",
+   "has_snapshot": true
+  },
+  "config": {
+   "profiles": [
+    {
+     "provider": "webhook",
+     "index": 0,
+     "channel_enabled": false
+    }
+   ]
+  }
+ },
+ {
+  "id": "genai-hold",
+  "go": "held",
+  "rust": "held",
+  "classification": "match",
+  "event": {
+   "camera": "front",
+   "labels": [
+    "person"
+   ],
+   "severity": "alert",
+   "has_snapshot": true
+  },
+  "config": {
+   "profiles": [
+    {
+     "provider": "webhook",
+     "index": 0,
+     "send_after_genai": true
+    }
+   ]
+  }
+ },
+ {
+  "id": "trigger-no-rule",
+  "go": "suppress:trigger_no_rule",
+  "rust": "suppress:trigger_no_rule",
+  "classification": "match",
+  "event": {
+   "camera": "front",
+   "labels": [
+    "person"
+   ],
+   "severity": "alert",
+   "has_snapshot": true
+  },
+  "config": {
+   "trigger_name": "doorbell",
+   "trigger_score": 0.9,
+   "routing_rules": []
+  }
+ },
+ {
+  "id": "notify-once",
+  "go": "suppress:notify_once",
+  "rust": "suppress:notify_once",
+  "classification": "match",
+  "event": {
+   "camera": "front",
+   "labels": [
+    "person"
+   ],
+   "review_id": "same"
+  },
+  "config": {
+   "now": 1700000000,
+   "notify_once": true
+  },
+  "prior": [
+   {
+    "camera": "front",
+    "labels": [
+     "person"
+    ],
+    "review_id": "same",
+    "ts": 1699999940
+   }
+  ]
+ },
+ {
+  "id": "signal-classification",
+  "go": "send",
+  "rust": "send",
+  "classification": "match",
+  "event": {
+   "camera": "front",
+   "labels": [
+    "person"
+   ],
+   "severity": "alert",
+   "has_snapshot": true
+  },
+  "config": {},
+  "signal": {
+   "kind": "classification",
+   "camera": "front",
+   "model": "gate",
+   "prev": "closed",
+   "state": "open",
+   "rules": [
+    {
+     "camera": "front",
+     "model": "gate",
+     "states": [
+      "open"
+     ],
+     "cooldown_seconds": 300,
+     "targets": [
+      [
+       "webhook",
+       0
+      ]
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "id": "signal-audio",
+  "go": "send",
+  "rust": "send",
+  "classification": "match",
+  "event": {
+   "camera": "front",
+   "labels": [
+    "person"
+   ],
+   "severity": "alert",
+   "has_snapshot": true
+  },
+  "config": {},
+  "signal": {
+   "kind": "audio",
+   "camera": "front",
+   "type": "speech",
+   "on": true,
+   "rules": [
+    {
+     "camera": "front",
+     "types": [
+      "speech"
+     ],
+     "cooldown_seconds": 300,
+     "targets": [
+      [
+       "webhook",
+       0
+      ]
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "id": "genai-update-edit",
+  "go": "send update message (telegram editMessageCaption/Text, bark/ntfy sequence id; fallback to new message)",
+  "rust": "send update message (telegram editMessageCaption/Text, bark/ntfy sequence id; fallback to new message)",
+  "classification": "match",
   "event": {
    "camera": "front",
    "labels": [
@@ -209,7 +724,7 @@
  {
   "id": "summary-counting",
   "go": "digest counts sent only",
-  "m1": "summary counts raw events incl. blocked",
+  "rust": "summary counts raw events incl. blocked",
   "classification": "approved_semantic_change: SPEC §1.3 scheduled summary counting replaces Go stats digest semantics",
   "event": {
    "camera": "front",
@@ -224,23 +739,8 @@
  {
   "id": "smtp-sleep",
   "go": "smtp sleeps 5s before send",
-  "m1": "no sleep",
-  "classification": "approved_semantic_change: Go hard-coded 5s SMTP sleep not replicated; revisit in M2 channel parity",
-  "event": {
-   "camera": "front",
-   "labels": [
-    "person"
-   ],
-   "severity": "alert",
-   "has_snapshot": true
-  },
-  "config": {}
- },
- {
-  "id": "genai-update",
-  "go": "edit/update original message where supported",
-  "m1": "send update message",
-  "classification": "approved_m1_scope: GenAI in-place edit lands with M2 channel parity; M1 sends an update message",
+  "rust": "no sleep",
+  "classification": "approved_semantic_change: Go hard-coded 5s SMTP sleep not replicated (channel parity line owns SMTP)",
   "event": {
    "camera": "front",
    "labels": [

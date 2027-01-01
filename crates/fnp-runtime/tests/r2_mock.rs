@@ -67,6 +67,8 @@ fn message() -> fnp_channels::Message {
         language: "zh".into(),
         attach_snapshot: true,
         priority: None,
+        silent: false,
+        edit_message_id: None,
         webhook_extra: Map::new(),
     }
 }

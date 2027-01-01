@@ -1,5 +1,7 @@
 <script lang="ts">
   import Icon from './lib/Icon.svelte';
+  import Advanced from './lib/Advanced.svelte';
+  import { ADV_GROUPS, advPath, advPathForCategory, advGroupOf } from './lib/advanced';
   import { api, ApiError, COMMON, MORE, CHANNEL_NAMES, CHANNEL_FIELDS } from './lib/api';
   import { dict, fmt, type Lang, type SimpleKey, type AdvKey } from './lib/i18n';
 
@@ -59,6 +61,15 @@
     return ['home', 'connect', 'cameras', 'channels', 'push'].includes(seg) ? seg : 'home';
   });
   const wizardStep = $derived(Math.min(4, Math.max(1, parseInt(route.split('/')[2] ?? '1') || 1)));
+  const advPage = $derived.by(() => {
+    const seg = route.split('#')[0].replace('/advanced/', '').replace('/advanced', '');
+    return seg || 'overview';
+  });
+  // Advanced rule-page drafts register their dirty state and
+  // save/discard handlers so the one navigation guard covers them.
+  let advDirty = $state(false);
+  let advSave: (() => Promise<void>) | null = null;
+  let advDiscard: (() => void) | null = null;
 
   // Mode fact source is the route; localStorage mirrors the last
   // visited mode and only decides where `/` lands. Deep links
@@ -80,7 +91,7 @@
   }
   addEventListener('popstate', () => {
     const target = location.pathname + location.hash;
-    if (dirtyPage && target.split('#')[0] !== route.split('#')[0]) {
+    if (anyDirty && target.split('#')[0] !== route.split('#')[0]) {
       // Stay on the current page until the user decides; the
       // pending action re-navigates to the popstate target.
       history.pushState(null, '', route);
@@ -91,7 +102,7 @@
     reconcileMode(target);
   });
   addEventListener('beforeunload', (e) => {
-    if (dirtyPage) e.preventDefault();
+    if (anyDirty) e.preventDefault();
   });
 
   // ---------- forms (dirty-tracked) ----------
@@ -125,6 +136,7 @@
     }
     return '';
   });
+  const anyDirty = $derived(!!dirtyPage || (mode === 'advanced' && advDirty));
 
   function initForms() {
     const f = typed?.frigate ?? {};
@@ -646,7 +658,7 @@
   let showSwitchConfirm = $state(false);
   let dontRemind = $state(false);
   function requestGuarded(run: () => void | Promise<void>) {
-    if (dirtyPage) { pendingAction = { run }; return; }
+    if (anyDirty) { pendingAction = { run }; return; }
     void run();
   }
   function go(path: string) {
@@ -654,11 +666,9 @@
     requestGuarded(() => navigate(path));
   }
   function switchMode(target: 'simple' | 'advanced', cat?: string) {
-    const dest = target === 'advanced'
-      ? '/advanced' + (cat ? `#cat-${cat}` : '')
-      : '/simple/home';
+    const dest = target === 'advanced' ? advPathForCategory(cat) : '/simple/home';
     if (target === mode && !cat) return;
-    if (dirtyPage) { pendingAction = { run: () => switchMode(target, cat) }; return; }
+    if (anyDirty) { pendingAction = { run: () => switchMode(target, cat) }; return; }
     if (target === 'simple' && mode === 'advanced' && !ls.get('fnp_no_switch_remind_v1')) {
       showSwitchConfirm = true;
       return;
@@ -677,12 +687,16 @@
   }
   async function pendingSave() {
     const action = pendingAction; pendingAction = null;
-    try { await saveCurrent(); } catch (e) { await handleSaveError(e); return; }
+    try {
+      if (mode === 'advanced' && advDirty && advSave) await advSave();
+      else await saveCurrent();
+    } catch (e) { await handleSaveError(e); return; }
     if (action) await action.run();
   }
   async function pendingDiscard() {
     const action = pendingAction; pendingAction = null;
     initForms();
+    if (advDiscard) advDiscard();
     if (action) await action.run();
   }
 
@@ -1200,7 +1214,7 @@
 {:else}
 <div class="shell">
   {#if page !== 'wizard'}
-    <nav class="rail" aria-label="simple">
+    <nav class={['rail', mode === 'advanced' && 'adv']} aria-label="main">
       <div class="logo"><Icon name="shield" /></div>
       {#if mode === 'simple'}
         {#each navItems as item}
@@ -1209,8 +1223,14 @@
             <Icon name={item.icon} size={21} />{t(item.key)}</a>
         {/each}
       {:else}
-        <a href="/advanced" class="active" onclick={(e) => { e.preventDefault(); go('/advanced'); }}>
-          <Icon name="layers" size={21} />{t('advanced')}</a>
+        {#each ADV_GROUPS as g}
+          {#if g.pages.length > 1}<div class="rail-group">{ta(g.key)}</div>{/if}
+          {#each g.pages as p}
+            <a href={advPath(p.id)} class={[advPage === p.id && 'active']}
+              onclick={(e) => { e.preventDefault(); go(advPath(p.id)); }}>
+              <Icon name={p.icon} size={19} />{ta(p.key)}</a>
+          {/each}
+        {/each}
       {/if}
     </nav>
   {/if}
@@ -1598,50 +1618,13 @@
       </div>
 
     {:else if page === 'advanced'}
-      <h1>{ta('title')}</h1><p class="sub">{ta('readonly')}</p>
-      <div class="card">
-        <div class="card-head"><div class="tile violet"><Icon name="layers" /></div>
-          <div class="grow"><h2>{ta('later')}</h2><p>{ta('laterSub')}</p></div></div>
-        <p style="color:var(--sub)">{ta('homekit')}</p>
-        <button class="btn primary" onclick={() => switchMode('simple')}>{t('simpleMode')}</button>
-      </div>
-      <div class="card" id="rules">
-        <h2>{ta('enabledRules')}</h2>
-        {#if advPresent}<p class="sub" style="margin:8px 0 0">{t('advBanner')}</p>{/if}
-        {#if !advDetails.length}
-          <p class="sub" style="margin:10px 0 0">{ta('noRules')}</p>
-        {:else}
-          {#each advDetails as d}
-            <div class="kv" id={`cat-${d.category}`}>
-              <span>{ta((`cat_${d.category}` in dict[lang].adv ? `cat_${d.category}` : 'cat_other') as AdvKey)}
-                {#if d.names?.length}<small style="color:var(--small)"> · {d.names.join(t('listJoin'))}</small>{/if}
-              </span>
-              <span class="tag violet">{ta('catCount').replace('{n}', String(d.count ?? d.names?.length ?? 0))}</span>
-            </div>
-          {/each}
-        {/if}
-      </div>
-      <div class="card">
-        <div class="card-head"><div class="grow"><h2>{ta('migration')}</h2><p>{ta('migrationSub')}</p></div>
-          <button class="btn" onclick={toggleMigration}>{t('view')}</button></div>
-        {#if showMigration && migration}
-          <h3 style="margin:16px 0 4px">{t('migrationHumanTitle')}</h3>
-          {#each migrationRows(migration) as row}<div class="kv"><span>{row}</span></div>{/each}
-          <details style="margin-top:12px">
-            <summary>{t('migrationRaw')}</summary>
-            <pre class="report">{JSON.stringify(migration, null, 2)}</pre>
-          </details>
-        {/if}
-      </div>
-      <div class="card">
-        <h2>{ta('connectSignals')}</h2>
-        <div class="kv"><span class="k">{ta('attempts')}</span><span>{signals().attempts ?? 0}</span></div>
-        <div class="kv"><span class="k">{ta('failures')}</span><span>{signals().failures ?? 0}</span></div>
-        <div class="kv"><span class="k">{ta('lastStep')}</span><span>{
-          signals().lastStep === 'frigate' ? t('signalStepFrigate')
-          : signals().lastStep === 'message-server' ? t('signalStepMsg')
-          : t('signalStepNone')}</span></div>
-      </div>
+      <Advanced page={advPage} {lang} {cfg} {status} {controls} {cams} {caps}
+        {go} reload={loadAll} toast={showToast}
+        openSettings={() => { window.scrollTo(0, 0); showSettings = true; }}
+        {theme} setTheme={(v) => { theme = v; applyTheme(); }}
+        {changeLang} switchSimple={() => switchMode('simple')} {signals}
+        onDirty={(d) => { if (advDirty !== d) advDirty = d; }}
+        onRegister={(h) => { advSave = h.save; advDiscard = h.discard; }} />
     {/if}
   </main>
   {#if page !== 'wizard' && mode === 'simple'}
@@ -1650,6 +1633,15 @@
         <a href={item.path} class={[page === item.page && 'active']}
           onclick={(e) => { e.preventDefault(); go(item.path); }}>
           <Icon name={item.icon} size={21} />{t(item.key)}</a>
+      {/each}
+    </nav>
+  {:else if page !== 'wizard' && mode === 'advanced'}
+    <nav class="bottom-nav" aria-label="advanced-mobile">
+      {#each ADV_GROUPS as g}
+        <a href={advPath(g.pages[0].id)}
+          class={[advGroupOf(advPage).id === g.id && 'active']}
+          onclick={(e) => { e.preventDefault(); go(advPath(g.pages[0].id)); }}>
+          <Icon name={g.icon} size={21} />{ta(g.key)}</a>
       {/each}
     </nav>
   {/if}

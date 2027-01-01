@@ -1,0 +1,1082 @@
+[
+ {
+  "id": "m2-pipe-multi",
+  "category": "pipeline",
+  "template": "{{ .Label | printf \"%s-%s\" .Camera }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-pipe-len-not",
+  "category": "pipeline",
+  "template": "{{ if .Zones | len | not }}empty{{ else }}has{{ end }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-pipe-paren-arg",
+  "category": "pipeline",
+  "template": "{{ printf \"%d zones\" (len .Zones) }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-pipe-into-index",
+  "category": "pipeline",
+  "template": "{{ .Zones | index 0 }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-pipe-chain3",
+  "category": "pipeline",
+  "template": "{{ .Extra.GenAIObservations | len | printf \"n=%d\" }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-pipe-eq",
+  "category": "pipeline",
+  "template": "{{ if eq .Label \"person\" }}P{{ end }}{{ if .Label | eq \"person\" }}Q{{ end }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-paren-field",
+  "category": "pipeline",
+  "template": "{{ (index .Zones 0) }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-paren-pipeline-field",
+  "category": "pipeline",
+  "template": "{{ (printf \"%s\" .Label) }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-var-shadow",
+  "category": "variable",
+  "template": "{{ $x := \"outer\" }}{{ if true }}{{ $x := \"inner\" }}{{ $x }}{{ end }} {{ $x }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-var-assign-outer",
+  "category": "variable",
+  "template": "{{ $x := \"a\" }}{{ if true }}{{ $x = \"b\" }}{{ end }}{{ $x }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-var-root-in-range",
+  "category": "variable",
+  "template": "{{ range .Zones }}{{ $.Camera }}:{{ . }};{{ end }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-var-field-chain",
+  "category": "variable",
+  "template": "{{ $e := .Extra }}{{ $e.CameraName }}/{{ $e.GenAIThreatLevel }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-var-undefined",
+  "category": "variable",
+  "template": "{{ $nope }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-var-assign-undeclared",
+  "category": "variable",
+  "template": "{{ $nope = \"x\" }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-var-redeclare",
+  "category": "variable",
+  "template": "{{ $x := 1 }}{{ $x := 2 }}{{ $x }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-var-scope-leak",
+  "category": "variable",
+  "template": "{{ if true }}{{ $y := 1 }}{{ end }}{{ $y }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-var-range-scope",
+  "category": "variable",
+  "template": "{{ range $i, $z := .Zones }}{{ $i }}{{ end }}{{ $i }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-if-var-decl",
+  "category": "variable",
+  "template": "{{ if $l := .Label }}got {{ $l }}{{ else }}none{{ end }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-with-var",
+  "category": "variable",
+  "template": "{{ with $e := .Extra }}{{ $e.CameraName }}|{{ .CameraName }}{{ end }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-range-var-assign",
+  "category": "variable",
+  "template": "{{ $n := 0 }}{{ range .Zones }}{{ $n = 1 }}{{ end }}{{ $n }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-eq-multi",
+  "category": "compare",
+  "template": "{{ if eq .Label \"car\" \"person\" \"dog\" }}hit{{ else }}miss{{ end }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-ne-multi",
+  "category": "compare",
+  "template": "{{ if ne .Label \"car\" \"dog\" }}hit{{ else }}miss{{ end }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-lt-string",
+  "category": "compare",
+  "template": "{{ if lt .Camera \"zebra\" }}lt{{ end }}{{ if gt .Label \"aaa\" }}gt{{ end }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-le-ge-float",
+  "category": "compare",
+  "template": "{{ if ge .TopScore 0.9 }}hi{{ else }}lo{{ end }}{{ if le .TopScore 0.92 }}le{{ end }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-eq-bool-nil",
+  "category": "compare",
+  "template": "{{ if eq .HasClip true }}clip{{ end }}{{ if eq .PlusID nil }}noplus{{ end }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-eq-slice",
+  "category": "compare",
+  "template": "{{ if eq .Zones .Zones }}same{{ end }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-lt-int-float",
+  "category": "compare",
+  "template": "{{ if lt 1 1.5 }}x{{ end }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-and3",
+  "category": "logic",
+  "template": "{{ and \"a\" \"\" \"c\" }}|{{ and \"a\" \"b\" \"c\" }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-or3",
+  "category": "logic",
+  "template": "{{ or \"\" 0 \"third\" }}|{{ or \"\" 0 }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-and-shortcircuit",
+  "category": "logic",
+  "template": "{{ and false .Extra.Nope }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-or-shortcircuit",
+  "category": "logic",
+  "template": "{{ or true .Extra.Nope }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-not-pipe",
+  "category": "logic",
+  "template": "{{ if not .HasSnapshot }}nosnap{{ else }}snap{{ end }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-truthiness",
+  "category": "logic",
+  "template": "{{ if 0 }}a{{ else }}b{{ end }}{{ if \"\" }}c{{ else }}d{{ end }}{{ if .Zones }}e{{ else }}f{{ end }}{{ if .Extra }}g{{ end }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-range-one-var",
+  "category": "range",
+  "template": "{{ range $z := .Zones }}[{{ $z }}]{{ end }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-range-map",
+  "category": "range",
+  "template": "{{ range $k, $v := .Area }}{{ $k }}={{ $v }};{{ end }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-range-int",
+  "category": "range",
+  "template": "{{ range 3 }}{{ . }}{{ end }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-range-int-zero",
+  "category": "range",
+  "template": "{{ range 0 }}x{{ else }}empty{{ end }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-range-string",
+  "category": "range",
+  "template": "{{ range .Label }}{{ . }}{{ end }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-range-nil",
+  "category": "range",
+  "template": "{{ range .PlusID }}x{{ else }}nilrange{{ end }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-range-nested",
+  "category": "range",
+  "template": "{{ range .Zones }}{{ range $.Extra.GenAIObservations }}{{ . }},{{ end }};{{ end }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-range-break",
+  "category": "range",
+  "template": "{{ range .Zones }}{{ if eq . \"porch\" }}{{ break }}{{ end }}{{ . }};{{ end }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-range-continue",
+  "category": "range",
+  "template": "{{ range .Zones }}{{ if eq . \"porch\" }}{{ continue }}{{ end }}{{ . }};{{ end }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-with-falsy",
+  "category": "with",
+  "template": "{{ with .SubLabel }}sub={{ . }}{{ else }}nosub {{ $.Camera }}{{ end }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-with-zero",
+  "category": "with",
+  "template": "{{ with 0 }}zero{{ else }}else{{ end }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-else-if-chain",
+  "category": "if",
+  "template": "{{ if eq .Extra.GenAIThreatLevel \"Critical\" }}C{{ else if eq .Extra.GenAIThreatLevel \"Suspicious\" }}S{{ else }}N{{ end }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-if-pipeline",
+  "category": "if",
+  "template": "{{ if len .Zones }}has{{ else }}none{{ end }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-index-nested",
+  "category": "index",
+  "template": "{{ index .Data.Attributes 0 }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-index-struct-field",
+  "category": "index",
+  "template": "{{ (index .Data.Attributes 0).Label }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-index-map-missing",
+  "category": "index",
+  "template": "{{ index .Area \"nope\" }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-index-string",
+  "category": "index",
+  "template": "{{ index .Label 0 }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-index-negative",
+  "category": "index",
+  "template": "{{ index .Zones -1 }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-index-var",
+  "category": "index",
+  "template": "{{ $i := 1 }}{{ index .Zones $i }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-field-through-nil",
+  "category": "field",
+  "template": "{{ .PlusID.deep.deeper }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-field-on-string",
+  "category": "field",
+  "template": "{{ .Label.X }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-field-deep-missing",
+  "category": "field",
+  "template": "{{ .Extra.Nope.Deep }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-dot-struct",
+  "category": "field",
+  "template": "{{ .Extra }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-dot-root",
+  "category": "field",
+  "template": "{{ . }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-data-struct",
+  "category": "field",
+  "template": "{{ .Data }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-env-present",
+  "category": "env",
+  "template": "{{ env \"FN_TOKEN\" }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-env-missing",
+  "category": "env",
+  "template": "{{ env \"FN_NOT_SET_XYZ\" }}end",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-env-nonprefix",
+  "category": "env",
+  "template": "{{ env \"HOME\" }}end",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-env-lowercase",
+  "category": "env",
+  "template": "{{ env \"fn_token\" }}end",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-env-pipe",
+  "category": "env",
+  "template": "{{ \"FN_TOKEN\" | env }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-env-var-arg",
+  "category": "env",
+  "template": "{{ $k := \"FN_TOKEN\" }}{{ env $k }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-env-two-args",
+  "category": "env",
+  "template": "{{ env \"FN_TOKEN\" \"x\" }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-env-nonstring",
+  "category": "env",
+  "template": "{{ env 42 }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-env-in-if",
+  "category": "env",
+  "template": "{{ if env \"FN_TOKEN\" }}hastoken{{ else }}notoken{{ end }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-esc-html",
+  "category": "escape",
+  "template": "{{ html \"<b>&\\\"x\\\"</b>\" }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-esc-js",
+  "category": "escape",
+  "template": "{{ js \"a\\\"b<c>&d\" }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-esc-urlquery",
+  "category": "escape",
+  "template": "{{ urlquery \"a b&c=d/有人\" }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-string-escapes",
+  "category": "escape",
+  "template": "{{ \"a\\nb\\tc\\\"d\\\\e\" }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-string-hex-unicode",
+  "category": "escape",
+  "template": "{{ \"\\x41B\" }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-string-octal",
+  "category": "escape",
+  "template": "{{ \"\\101\" }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-raw-string",
+  "category": "escape",
+  "template": "{{ `a\\nb` }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-char-literal",
+  "category": "escape",
+  "template": "{{ 'a' }} {{ '\\n' }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-lit-hex",
+  "category": "literal",
+  "template": "{{ 0x10 }} {{ 0Xff }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-lit-octal-bin",
+  "category": "literal",
+  "template": "{{ 0o17 }} {{ 0b101 }} {{ 017 }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-lit-underscore",
+  "category": "literal",
+  "template": "{{ 1_000_000 }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-lit-float-forms",
+  "category": "literal",
+  "template": "{{ 1e3 }} {{ .5 }} {{ 5. }} {{ -2.5 }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-lit-imaginary",
+  "category": "literal",
+  "template": "{{ 1i }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-lit-negative-pipe",
+  "category": "literal",
+  "template": "{{ -5 | printf \"%d\" }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-printf-verbs",
+  "category": "printf",
+  "template": "{{ printf \"%s|%d|%t|%q\" .Label 42 true .Camera }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-printf-width",
+  "category": "printf",
+  "template": "{{ printf \"[%8s][%-8s][%05d]\" .Label .Label 42 }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-printf-float",
+  "category": "printf",
+  "template": "{{ printf \"%.2f|%e|%g|%.3g\" .TopScore .TopScore .StartTime .TopScore }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-printf-bases",
+  "category": "printf",
+  "template": "{{ printf \"%x|%X|%b|%o|%c|%U\" 255 255 5 8 65 65 }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-printf-plus-v",
+  "category": "printf",
+  "template": "{{ printf \"%+v\" .Extra }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-printf-sharp-v",
+  "category": "printf",
+  "template": "{{ printf \"%#v\" .Zones }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-printf-index-arg",
+  "category": "printf",
+  "template": "{{ printf \"%[2]s-%[1]s-%[2]s\" \"a\" \"b\" }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-printf-star-width",
+  "category": "printf",
+  "template": "{{ printf \"[%*s]\" 8 .Label }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-printf-missing-extra",
+  "category": "printf",
+  "template": "{{ printf \"%s %s\" \"a\" }}|{{ printf \"%s\" \"a\" \"b\" 3 }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-printf-bad-verb",
+  "category": "printf",
+  "template": "{{ printf \"%z\" .Label }}|{{ printf \"%d\" .TopScore }}|{{ printf \"%s\" 42 }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-printf-percent",
+  "category": "printf",
+  "template": "{{ printf \"100%%\" }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-printf-q-unicode",
+  "category": "printf",
+  "template": "{{ printf \"%q\" .Extra.GenAITitle }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-print-spacing",
+  "category": "printf",
+  "template": "{{ print \"a\" \"b\" }}|{{ print 1 2 }}|{{ print \"a\" 1 }}|{{ print 1 \"a\" }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-println-spacing",
+  "category": "printf",
+  "template": "{{ println \"a\" 1 true }}end",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-printf-huge-width",
+  "category": "printf",
+  "template": "{{ printf \"%100000d\" 1 }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-slice-list",
+  "category": "builtin",
+  "template": "{{ slice .Zones 1 }}|{{ slice .Zones 0 1 }}|{{ slice .Zones }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-slice-string",
+  "category": "builtin",
+  "template": "{{ slice .Label 1 3 }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-slice-oob",
+  "category": "builtin",
+  "template": "{{ slice .Zones 5 }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-len-map-nil",
+  "category": "builtin",
+  "template": "{{ len .Area }} {{ len .PlusID }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-len-int",
+  "category": "builtin",
+  "template": "{{ len 42 }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-define-redefine",
+  "category": "define",
+  "template": "{{ define \"x\" }}first{{ end }}{{ define \"x\" }}second{{ end }}{{ template \"x\" }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-template-missing",
+  "category": "define",
+  "template": "{{ template \"nope\" . }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-template-noarg",
+  "category": "define",
+  "template": "{{ define \"x\" }}dot={{ . }}{{ end }}{{ template \"x\" }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-block-basic",
+  "category": "define",
+  "template": "{{ block \"b\" .Label }}block {{ . }}{{ end }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-define-in-if",
+  "category": "define",
+  "template": "{{ if true }}{{ define \"y\" }}inner{{ end }}{{ end }}{{ template \"y\" }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-template-recursion",
+  "category": "define",
+  "template": "{{ define \"r\" }}{{ template \"r\" . }}{{ end }}{{ template \"r\" . }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-trim-all",
+  "category": "trim",
+  "template": "a  \n\t {{- .Label -}} \n\t  b",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-trim-comment",
+  "category": "trim",
+  "template": "a {{- /* note */ -}} b",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-comment-multiline",
+  "category": "trim",
+  "template": "a{{/* line1\nline2 */}}b",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-action-newline",
+  "category": "trim",
+  "template": "{{\n  .Label\n}}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-empty-action",
+  "category": "error",
+  "template": "{{}}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-unclosed-if",
+  "category": "error",
+  "template": "{{ if true }}x",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-stray-end",
+  "category": "error",
+  "template": "x{{ end }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-stray-else",
+  "category": "error",
+  "template": "{{ else }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-unknown-func-line3",
+  "category": "error",
+  "template": "line1\nline2\n{{ upper .Label }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-missing-field-line2",
+  "category": "error",
+  "template": "ok\n{{ .Extra.Nope }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-bad-pipe",
+  "category": "error",
+  "template": "{{ .Label | }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-call-env",
+  "category": "error",
+  "template": "{{ call env \"FN_TOKEN\" }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "m2-sprig-pipe",
+  "category": "error",
+  "template": "{{ .Label | upper }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "p-map-missing-chain",
+  "category": "probe",
+  "template": "{{ .Area.nope.deep }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "p-map-missing-print-var",
+  "category": "probe",
+  "template": "{{ $x := index .Area \"nope\" }}[{{ $x }}]",
+  "note": "m2 battery"
+ },
+ {
+  "id": "p-map-missing-printf",
+  "category": "probe",
+  "template": "{{ printf \"%v|%s\" (index .Area \"nope\") (index .Area \"nope\") }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "p-map-missing-eq-nil",
+  "category": "probe",
+  "template": "{{ if eq (index .Area \"nope\") nil }}eqnil{{ else }}nenil{{ end }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "p-map-missing-len",
+  "category": "probe",
+  "template": "{{ len (index .Area \"nope\") }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "p-map-missing-if",
+  "category": "probe",
+  "template": "{{ if index .Area \"nope\" }}t{{ else }}f{{ end }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "p-nil-print-var",
+  "category": "probe",
+  "template": "{{ $x := .PlusID }}[{{ $x }}]",
+  "note": "m2 battery"
+ },
+ {
+  "id": "p-nil-printf",
+  "category": "probe",
+  "template": "{{ printf \"%v\" .PlusID }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "p-block-nested",
+  "category": "probe",
+  "template": "{{ if true }}{{ block \"b\" .Label }}in {{ . }}{{ end }}{{ end }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "p-block-define-dup",
+  "category": "probe",
+  "template": "{{ define \"b\" }}def{{ end }}{{ block \"b\" . }}blk{{ end }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "p-define-after-use",
+  "category": "probe",
+  "template": "{{ template \"x\" .Label }}{{ define \"x\" }}hi {{ . }}{{ end }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "p-trailing-pipe-paren",
+  "category": "probe",
+  "template": "{{ printf \"%s\" (.Label |) }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "p-leading-pipe",
+  "category": "probe",
+  "template": "{{ | .Label }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "p-and-noargs",
+  "category": "probe",
+  "template": "{{ and }}|{{ or }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "p-not-two",
+  "category": "probe",
+  "template": "{{ not true false }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "p-slice-unicode",
+  "category": "probe",
+  "template": "{{ slice \"héllo\" 1 3 }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "p-if-var-else-scope",
+  "category": "probe",
+  "template": "{{ if $l := .SubLabel }}{{ $l }}{{ else }}else {{ $l }}{{ end }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "p-range-else-var",
+  "category": "probe",
+  "template": "{{ range $z := .CurrentZones }}{{ $z }}{{ else }}none{{ end }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "p-printf-flags",
+  "category": "probe",
+  "template": "{{ printf \"%+d|% d|%#x|%#o|%+v\" 42 42 255 8 .Zones }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "p-printf-sharpv-scalars",
+  "category": "probe",
+  "template": "{{ printf \"%#v|%#v|%#v|%#v\" \"a\" 42 0.92 true }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "p-printf-sharpv-map",
+  "category": "probe",
+  "template": "{{ printf \"%#v\" .Area }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "p-printf-plusv-map",
+  "category": "probe",
+  "template": "{{ printf \"%+v\" .Area }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "p-eq-complex",
+  "category": "probe",
+  "template": "{{ if eq 1i 1i }}eq{{ end }} {{ 2.5i }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "p-if-complex-zero",
+  "category": "probe",
+  "template": "{{ if 0i }}t{{ else }}f{{ end }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "p-index-chain-map",
+  "category": "probe",
+  "template": "{{ index .Area \"x\" }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "p-len-string-unicode",
+  "category": "probe",
+  "template": "{{ len \"héllo\" }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "p-printf-q-control",
+  "category": "probe",
+  "template": "{{ printf \"%q\" \"a\\nb\\u0001c\" }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "p-char-unicode",
+  "category": "probe",
+  "template": "{{ '有' }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "p-float-print-forms",
+  "category": "probe",
+  "template": "{{ 100000.0 }} {{ 1000000.0 }} {{ 0.0001 }} {{ 0.00001 }} {{ 123456789.0 }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "p-printf-g-prec",
+  "category": "probe",
+  "template": "{{ printf \"%.3g|%.10g|%g\" 12345.0 0.92 100000.0 }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "p-break-outside",
+  "category": "probe",
+  "template": "{{ break }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "p-continue-in-if",
+  "category": "probe",
+  "template": "{{ range .Zones }}{{ if eq . \"yard\" }}{{ continue }}{{ end }}{{ . }}{{ end }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "p-with-assign",
+  "category": "probe",
+  "template": "{{ $x := \"a\" }}{{ with $x = .Label }}{{ . }}{{ end }} {{ $x }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "p-range-assign-vars",
+  "category": "probe",
+  "template": "{{ $i := 9 }}{{ $z := \"q\" }}{{ range $i, $z = .Zones }}{{ $i }}={{ $z }};{{ end }}{{ $i }}/{{ $z }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "p-template-pipe-arg",
+  "category": "probe",
+  "template": "{{ define \"x\" }}[{{ . }}]{{ end }}{{ template \"x\" .Label | printf \"%s\" }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "p-env-empty-name",
+  "category": "probe",
+  "template": "{{ env \"\" }}end",
+  "note": "m2 battery"
+ },
+ {
+  "id": "p-printf-s-list",
+  "category": "probe",
+  "template": "{{ printf \"%s\" .Zones }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "p-print-nil",
+  "category": "probe",
+  "template": "{{ print .PlusID \"x\" }}|{{ print \"x\" .PlusID }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "p-eq-int-char",
+  "category": "probe",
+  "template": "{{ if eq 'a' 97 }}eq{{ end }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "p-nested-paren-pipe",
+  "category": "probe",
+  "template": "{{ if (len .Zones | eq 2) }}two{{ end }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "q-index-nil",
+  "category": "probe",
+  "template": "{{ index .PlusID \"x\" }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "q-index-invalid",
+  "category": "probe",
+  "template": "{{ index (index .Area \"nope\") \"x\" }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "q-range-invalid",
+  "category": "probe",
+  "template": "{{ range index .Area \"nope\" }}x{{ else }}empty{{ end }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "q-with-invalid",
+  "category": "probe",
+  "template": "{{ with index .Area \"nope\" }}t{{ else }}f{{ end }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "q-block-outer-var",
+  "category": "probe",
+  "template": "{{ $x := \"outer\" }}{{ block \"b\" .Label }}{{ $x }}-{{ . }}{{ end }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "q-define-outer-var",
+  "category": "probe",
+  "template": "{{ $x := \"outer\" }}{{ define \"d\" }}{{ $x }}{{ end }}{{ template \"d\" }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "q-assign-dead-branch",
+  "category": "probe",
+  "template": "{{ if false }}{{ $nope = 1 }}{{ end }}ok",
+  "note": "m2 battery"
+ },
+ {
+  "id": "q-undefined-dead-branch",
+  "category": "probe",
+  "template": "{{ if false }}{{ $nope }}{{ end }}ok",
+  "note": "m2 battery"
+ },
+ {
+  "id": "q-with-else-var",
+  "category": "probe",
+  "template": "{{ with $s := .SubLabel }}{{ $s }}{{ else }}else[{{ $s }}]{{ end }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "q-slice-invalid",
+  "category": "probe",
+  "template": "{{ slice (index .Area \"nope\") }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "q-printf-v-invalid-list",
+  "category": "probe",
+  "template": "{{ printf \"%v\" .Zones }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "q-eq-invalid-invalid",
+  "category": "probe",
+  "template": "{{ if eq (index .Area \"nope\") (index .Area \"nah\") }}eq{{ end }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "q-range-int-var",
+  "category": "probe",
+  "template": "{{ range $i := 3 }}{{ $i }}{{ end }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "q-printf-star-prec",
+  "category": "probe",
+  "template": "{{ printf \"%.*f\" 2 .TopScore }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "q-printf-index-star",
+  "category": "probe",
+  "template": "{{ printf \"%[2]*[1]s\" 8 \"x\" }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "q-js",
+  "category": "probe",
+  "template": "{{ js \"a=b;c-d/e\" }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "q-eq-label-nil",
+  "category": "probe",
+  "template": "{{ if eq .Label nil }}x{{ else }}y{{ end }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "q-range-else-vars",
+  "category": "probe",
+  "template": "{{ range $i, $z := .CurrentZones }}{{ $i }}{{ else }}[{{ $i }}|{{ $z }}]{{ end }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "q-printf-negzero",
+  "category": "probe",
+  "template": "{{ printf \"%f|%g\" -0.0 -0.0 }}",
+  "note": "m2 battery"
+ },
+ {
+  "id": "q-len-invalid-chain",
+  "category": "probe",
+  "template": "{{ .Area.nope }}",
+  "note": "m2 battery"
+ }
+]

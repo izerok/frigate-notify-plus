@@ -14,7 +14,7 @@ use axum::{
     http::{HeaderMap, StatusCode, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
-    routing::{get, patch, post},
+    routing::{delete, get, patch, post},
 };
 use serde::Deserialize;
 use serde_json::{Value as JsonValue, json};
@@ -108,6 +108,62 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/cameras", get(get_cameras))
         .route("/api/v1/summaries", get(get_summaries))
         .route("/api/v1/summaries/{id}/run", post(run_summary))
+        // M2 advanced surface: ledger / feedback / ask / mute /
+        // replay / switch system (legacy path names where AUDIT-GO
+        // §1.6 fixes them).
+        .route("/api/v1/ledger", get(get_ledger))
+        .route("/api/v1/ledger/summary", get(get_ledger_summary))
+        .route("/api/v1/ledger/{id}", get(get_ledger_detail))
+        .route("/api/v1/history", get(get_ledger))
+        .route("/api/v1/history/export", get(export_ledger))
+        .route("/api/v1/feedback", post(post_feedback))
+        .route("/api/v1/feedback/noise", get(get_feedback_noise))
+        .route("/api/v1/ask", post(post_ask))
+        .route(
+            "/api/v1/mute",
+            get(get_mute).post(post_mute).delete(delete_mute),
+        )
+        .route("/api/v1/config/replay-preview", post(post_replay))
+        .route("/api/v1/actions/ack", post(post_ack))
+        .route("/api/v1/controls/scheduled", post(set_scheduled))
+        .route("/api/v1/controls/channel", post(set_channel))
+        .route("/api/v1/controls/switches", post(create_switch))
+        .route("/api/v1/controls/mqtt", get(get_controls_mqtt))
+        .route("/api/v1/controls/scenes", get(get_scenes).post(post_scene))
+        .route(
+            "/api/v1/controls/scenes/{slug}",
+            post(post_scene_update).delete(delete_scene),
+        )
+        .route(
+            "/api/v1/controls/scenes/{slug}/activate",
+            post(activate_scene),
+        )
+        .route(
+            "/api/v1/controls/scenes/{slug}/homekit-hidden",
+            post(scene_homekit_hidden),
+        )
+        .route("/api/v1/controls/sensors", get(get_sensors))
+        .route("/api/v1/controls/sensors/reset", post(sensor_reset))
+        .route(
+            "/api/v1/controls/sensors/{camera}/enabled",
+            post(sensor_enabled),
+        )
+        .route(
+            "/api/v1/controls/sensors/{camera}/homekit-hidden",
+            post(sensor_homekit_hidden),
+        )
+        .route("/api/v1/controls/sensors/{camera}", delete(delete_sensor))
+        .route(
+            "/api/v1/controls/schedule/{slug}",
+            get(get_schedule).post(post_schedule),
+        )
+        .route("/api/v1/controls/{slug}/set", post(set_switch))
+        .route("/api/v1/controls/{slug}/rename", post(rename_switch))
+        .route(
+            "/api/v1/controls/{slug}/homekit-hidden",
+            post(switch_homekit_hidden),
+        )
+        .route("/api/v1/controls/{slug}", delete(delete_switch))
         .fallback(get(assets::fallback))
         .layer(middleware::from_fn_with_state(state.clone(), auth_gate))
         .with_state(state)
@@ -271,11 +327,19 @@ async fn capabilities(State(state): State<AppState>, headers: HeaderMap) -> impl
             "ledger": true,
             "scheduled_summaries": true,
             "template_subset": true,
+            "advanced_funnel": true,
+            "ledger_query_export": true,
+            "feedback_noise": true,
+            "structured_ask": true,
+            "mute": true,
+            "replay_preview": true,
+            "switch_system": true,
+            "ha_discovery": true,
             "homekit_protocol": false,
         },
         "known_limitations": [
             "homekit_protocol_not_delivered",
-            "advanced_funnel_m2_quiet_mute_cooldown_routing",
+
             "five_channels_unsupported_m1",
             "smtp_proxy_not_supported",
         ],
@@ -535,9 +599,35 @@ async fn auth_disable(
 
 async fn get_controls(State(state): State<AppState>) -> impl IntoResponse {
     let switches = lock(&state.switches);
+    let gates = switches.gates();
+    let scenes: Vec<JsonValue> = switches
+        .root
+        .get("scenes")
+        .and_then(|s| s.as_object())
+        .map(|m| {
+            m.iter()
+                .map(|(slug, row)| {
+                    json!({
+                        "slug": slug,
+                        "name": row.get("name"),
+                        "actions": row.get("actions"),
+                        "frigate_profile": row.get("frigate_profile"),
+                        "homekit_hidden": row.get("homekit_hidden"),
+                        "aid": row.get("aid"),
+                        "state": switches.scene_state(slug).unwrap_or(false),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
     Json(json!({
         "switches": switches.root,
         "instant": switches.instant_state(),
+        "scheduled_enabled": fnp_core::scheduled_enabled(&gates),
+        "global_enabled": switches.row_enabled("global").unwrap_or(true),
+        "scenes": scenes,
+        "sensors": switches.root.get("sensors").cloned().unwrap_or_else(|| json!({})),
+        "motion_reset_seconds": switches.motion_reset_seconds(),
     }))
 }
 
@@ -756,5 +846,735 @@ async fn run_summary(
     match state.services.run_summary(id, body).await {
         Ok(value) => Json(value).into_response(),
         Err(e) => service_error_response(e),
+    }
+}
+
+// ---- M2 advanced handlers -------------------------------------------
+
+#[derive(Deserialize, Default)]
+struct LedgerQueryParams {
+    kind: Option<String>,
+    decision: Option<String>,
+    camera: Option<String>,
+    label: Option<String>,
+    reason_code: Option<String>,
+    source: Option<String>,
+    from_ts: Option<i64>,
+    to_ts: Option<i64>,
+    q: Option<String>,
+    limit: Option<usize>,
+    offset: Option<usize>,
+    format: Option<String>,
+}
+
+impl LedgerQueryParams {
+    fn to_json(&self) -> JsonValue {
+        json!({
+            "kind": self.kind, "decision": self.decision,
+            "camera": self.camera, "label": self.label,
+            "reason_code": self.reason_code, "source": self.source,
+            "from_ts": self.from_ts, "to_ts": self.to_ts, "q": self.q,
+            "limit": self.limit.unwrap_or(50).min(500),
+            "offset": self.offset.unwrap_or(0),
+            "format": self.format.clone().unwrap_or_else(|| "jsonl".into()),
+        })
+    }
+}
+
+async fn get_ledger(
+    State(state): State<AppState>,
+    Query(query): Query<LedgerQueryParams>,
+) -> Response {
+    match state.services.ledger_query(query.to_json()).await {
+        Ok(value) => Json(value).into_response(),
+        Err(e) => service_error_response(e),
+    }
+}
+
+async fn get_ledger_summary(
+    State(state): State<AppState>,
+    Query(query): Query<LedgerQueryParams>,
+) -> Response {
+    match state.services.ledger_summary(query.to_json()).await {
+        Ok(value) => Json(value).into_response(),
+        Err(e) => service_error_response(e),
+    }
+}
+
+async fn get_ledger_detail(State(state): State<AppState>, Path(id): Path<String>) -> Response {
+    match state.services.ledger_detail(id).await {
+        Ok(value) => Json(value).into_response(),
+        Err(e) => service_error_response(e),
+    }
+}
+
+async fn export_ledger(
+    State(state): State<AppState>,
+    Query(query): Query<LedgerQueryParams>,
+) -> Response {
+    match state.services.ledger_export(query.to_json()).await {
+        Ok(value) => {
+            let content_type = value
+                .get("content_type")
+                .and_then(|v| v.as_str())
+                .unwrap_or("application/x-ndjson")
+                .to_string();
+            let filename = value
+                .get("filename")
+                .and_then(|v| v.as_str())
+                .unwrap_or("history.jsonl")
+                .to_string();
+            let body = value
+                .get("body")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default()
+                .to_string();
+            (
+                StatusCode::OK,
+                [
+                    (header::CONTENT_TYPE, content_type),
+                    (
+                        header::CONTENT_DISPOSITION,
+                        format!("attachment; filename=\"{filename}\""),
+                    ),
+                ],
+                body,
+            )
+                .into_response()
+        }
+        Err(e) => service_error_response(e),
+    }
+}
+
+async fn post_feedback(State(state): State<AppState>, body: Option<Json<JsonValue>>) -> Response {
+    let body = body.map(|Json(v)| v).unwrap_or_else(|| json!({}));
+    match state.services.feedback_mark(body).await {
+        Ok(value) => Json(value).into_response(),
+        Err(e) => service_error_response(e),
+    }
+}
+
+async fn get_feedback_noise(
+    State(state): State<AppState>,
+    Query(query): Query<std::collections::HashMap<String, String>>,
+) -> Response {
+    let body = json!({
+        "window_days": query.get("window_days").and_then(|v| v.parse::<i64>().ok()),
+        "min_samples": query.get("min_samples").and_then(|v| v.parse::<i64>().ok()),
+    });
+    match state.services.feedback_noise(body).await {
+        Ok(value) => Json(value).into_response(),
+        Err(e) => service_error_response(e),
+    }
+}
+
+async fn post_ask(State(state): State<AppState>, body: Option<Json<JsonValue>>) -> Response {
+    let body = body.map(|Json(v)| v).unwrap_or_else(|| json!({}));
+    match state.services.ask(body).await {
+        Ok(value) => Json(value).into_response(),
+        Err(e) => service_error_response(e),
+    }
+}
+
+async fn get_mute(State(state): State<AppState>) -> Response {
+    match state.services.mute_get().await {
+        Ok(value) => Json(value).into_response(),
+        Err(e) => service_error_response(e),
+    }
+}
+
+async fn post_mute(State(state): State<AppState>, body: Option<Json<JsonValue>>) -> Response {
+    let body = body.map(|Json(v)| v).unwrap_or_else(|| json!({}));
+    match state.services.mute_set(body).await {
+        Ok(value) => Json(value).into_response(),
+        Err(e) => service_error_response(e),
+    }
+}
+
+async fn delete_mute(
+    State(state): State<AppState>,
+    Query(query): Query<std::collections::HashMap<String, String>>,
+) -> Response {
+    let body = json!({
+        "scope": query.get("scope").cloned().unwrap_or_else(|| "all".into()),
+        "camera": query.get("camera").cloned().unwrap_or_default(),
+    });
+    match state.services.mute_clear(body).await {
+        Ok(value) => Json(value).into_response(),
+        Err(e) => service_error_response(e),
+    }
+}
+
+async fn post_replay(State(state): State<AppState>, body: Option<Json<JsonValue>>) -> Response {
+    let body = body.map(|Json(v)| v).unwrap_or_else(|| json!({}));
+    match state.services.replay_preview(body).await {
+        Ok(value) => Json(value).into_response(),
+        Err(e) => service_error_response(e),
+    }
+}
+
+async fn post_ack(State(state): State<AppState>, body: Option<Json<JsonValue>>) -> Response {
+    let body = body.map(|Json(v)| v).unwrap_or_else(|| json!({}));
+    match state.services.ack(body).await {
+        Ok(value) => Json(value).into_response(),
+        Err(e) => service_error_response(e),
+    }
+}
+
+async fn get_controls_mqtt(State(state): State<AppState>) -> Response {
+    match state.services.controls_mqtt().await {
+        Ok(value) => Json(value).into_response(),
+        Err(e) => service_error_response(e),
+    }
+}
+
+/// Clone-apply-save-swap for switch mutations; records + republishes.
+fn mutate_switches<F>(
+    state: &AppState,
+    detail: &str,
+    changed_path: &str,
+    apply: F,
+) -> Result<JsonValue, Response>
+where
+    F: FnOnce(&mut fnp_store::SwitchesDoc) -> Result<JsonValue, fnp_store::SwitchError>,
+{
+    let mut switches = lock(&state.switches);
+    let mut work = switches.clone();
+    match apply(&mut work) {
+        Ok(value) => match work.save() {
+            Ok(()) => {
+                *switches = work;
+                drop(switches);
+                state
+                    .services
+                    .record_system("api", detail, vec![changed_path.to_string()]);
+                state.services.switches_changed();
+                Ok(value)
+            }
+            Err(e) => Err(switch_error_response(&e)),
+        },
+        Err(e) => Err(switch_error_response(&e)),
+    }
+}
+
+async fn set_scheduled(State(state): State<AppState>, Json(body): Json<EnabledBody>) -> Response {
+    match mutate_switches(
+        &state,
+        &format!(
+            "scheduled notify {}",
+            if body.enabled { "enabled" } else { "disabled" }
+        ),
+        "controls.scheduled_notify",
+        |doc| {
+            let changed = doc.set_scheduled_notify(body.enabled, &fnp_store::now_rfc3339())?;
+            Ok(json!({"status": "ok", "changed": changed,
+                "scheduled_enabled": fnp_core::scheduled_enabled(&doc.gates())}))
+        },
+    ) {
+        Ok(value) => Json(value).into_response(),
+        Err(resp) => resp,
+    }
+}
+
+#[derive(Deserialize)]
+struct ChannelSwitchBody {
+    provider: String,
+    index: Option<usize>,
+    enabled: bool,
+}
+
+async fn set_channel(
+    State(state): State<AppState>,
+    Json(body): Json<ChannelSwitchBody>,
+) -> Response {
+    let index = body.index.unwrap_or(0);
+    match mutate_switches(
+        &state,
+        &format!("channel {}#{} {}", body.provider, index, body.enabled),
+        &format!("controls.channel.{}#{}", body.provider, index),
+        |doc| {
+            let (slug, changed) = doc.set_channel_switch(
+                &body.provider,
+                index,
+                body.enabled,
+                &fnp_store::now_rfc3339(),
+            )?;
+            Ok(json!({"status": "ok", "slug": slug, "changed": changed, "enabled": body.enabled}))
+        },
+    ) {
+        Ok(value) => Json(value).into_response(),
+        Err(resp) => resp,
+    }
+}
+
+#[derive(Deserialize)]
+struct CreateSwitchBody {
+    slug: String,
+    name: Option<String>,
+    target_kind: String,
+    target_id: Option<String>,
+    enabled: Option<bool>,
+    homekit_hidden: Option<bool>,
+}
+
+async fn create_switch(
+    State(state): State<AppState>,
+    Json(body): Json<CreateSwitchBody>,
+) -> Response {
+    match mutate_switches(
+        &state,
+        &format!("switch {} created", body.slug),
+        &format!("controls.switches.{}", body.slug),
+        |doc| {
+            let row = doc.create_custom(
+                &body.slug,
+                body.name.as_deref().unwrap_or(""),
+                &body.target_kind,
+                body.target_id.as_deref().unwrap_or(""),
+                body.enabled.unwrap_or(true),
+                body.homekit_hidden.unwrap_or(false),
+                &fnp_store::now_rfc3339(),
+            )?;
+            Ok(json!({"status": "ok", "slug": body.slug, "switch": row}))
+        },
+    ) {
+        Ok(value) => Json(value).into_response(),
+        Err(resp) => resp,
+    }
+}
+
+async fn delete_switch(State(state): State<AppState>, Path(slug): Path<String>) -> Response {
+    match mutate_switches(
+        &state,
+        &format!("switch {slug} deleted"),
+        &format!("controls.switches.{slug}"),
+        |doc| {
+            let row = doc.delete_custom(&slug)?;
+            Ok(json!({"status": "ok", "slug": slug, "deleted": row}))
+        },
+    ) {
+        Ok(value) => {
+            state.services.switch_deleted("switch", &slug);
+            Json(value).into_response()
+        }
+        Err(resp) => resp,
+    }
+}
+
+#[derive(Deserialize)]
+struct RenameBody {
+    name: String,
+}
+
+async fn rename_switch(
+    State(state): State<AppState>,
+    Path(slug): Path<String>,
+    Json(body): Json<RenameBody>,
+) -> Response {
+    match mutate_switches(
+        &state,
+        &format!("switch {slug} renamed"),
+        &format!("controls.switches.{slug}"),
+        |doc| {
+            let row =
+                doc.update_custom(&slug, Some(&body.name), None, &fnp_store::now_rfc3339())?;
+            Ok(json!({"status": "ok", "slug": slug, "switch": row}))
+        },
+    ) {
+        Ok(value) => Json(value).into_response(),
+        Err(resp) => resp,
+    }
+}
+
+#[derive(Deserialize)]
+struct HiddenBody {
+    hidden: bool,
+}
+
+async fn switch_homekit_hidden(
+    State(state): State<AppState>,
+    Path(slug): Path<String>,
+    Json(body): Json<HiddenBody>,
+) -> Response {
+    match mutate_switches(
+        &state,
+        &format!("switch {slug} homekit_hidden={}", body.hidden),
+        &format!("controls.switches.{slug}"),
+        |doc| {
+            let row =
+                doc.update_custom(&slug, None, Some(body.hidden), &fnp_store::now_rfc3339())?;
+            Ok(json!({"status": "ok", "slug": slug, "switch": row}))
+        },
+    ) {
+        Ok(value) => Json(value).into_response(),
+        Err(resp) => resp,
+    }
+}
+
+async fn get_scenes(State(state): State<AppState>) -> impl IntoResponse {
+    let switches = lock(&state.switches);
+    let scenes: Vec<JsonValue> = switches
+        .root
+        .get("scenes")
+        .and_then(|s| s.as_object())
+        .map(|m| {
+            m.iter()
+                .map(|(slug, row)| {
+                    json!({"slug": slug, "scene": row,
+                        "state": switches.scene_state(slug).unwrap_or(false)})
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    Json(json!({"scenes": scenes}))
+}
+
+#[allow(clippy::type_complexity)]
+fn parse_scene_body(
+    body: &JsonValue,
+    slug_override: Option<&str>,
+) -> Result<
+    (
+        String,
+        String,
+        Vec<(String, bool)>,
+        Option<String>,
+        Option<bool>,
+    ),
+    Response,
+> {
+    let slug = slug_override
+        .map(str::to_string)
+        .or_else(|| {
+            body.get("slug")
+                .and_then(|v| v.as_str())
+                .map(str::to_string)
+        })
+        .unwrap_or_default();
+    if slug.is_empty() {
+        return Err(error_response(
+            StatusCode::BAD_REQUEST,
+            "bad_request",
+            "scene slug is required",
+        ));
+    }
+    let name = body
+        .get("name")
+        .and_then(|v| v.as_str())
+        .unwrap_or_default()
+        .to_string();
+    let actions: Vec<(String, bool)> = body
+        .get("actions")
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|a| {
+                    Some((
+                        a.get("slug")?.as_str()?.to_string(),
+                        a.get("enabled").and_then(|v| v.as_bool()).unwrap_or(true),
+                    ))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let profile = body
+        .get("frigate_profile")
+        .and_then(|v| v.as_str())
+        .map(str::to_string);
+    let hidden = body.get("homekit_hidden").and_then(|v| v.as_bool());
+    Ok((slug, name, actions, profile, hidden))
+}
+
+async fn post_scene(State(state): State<AppState>, Json(body): Json<JsonValue>) -> Response {
+    scene_upsert(&state, &body, None)
+}
+
+async fn post_scene_update(
+    State(state): State<AppState>,
+    Path(slug): Path<String>,
+    Json(body): Json<JsonValue>,
+) -> Response {
+    scene_upsert(&state, &body, Some(&slug))
+}
+
+fn scene_upsert(state: &AppState, body: &JsonValue, slug_override: Option<&str>) -> Response {
+    let (slug, name, actions, profile, hidden) = match parse_scene_body(body, slug_override) {
+        Ok(parsed) => parsed,
+        Err(resp) => return resp,
+    };
+    match mutate_switches(
+        state,
+        &format!("scene {slug} saved"),
+        &format!("controls.scenes.{slug}"),
+        |doc| {
+            let row = doc.upsert_scene(
+                &slug,
+                &name,
+                &actions,
+                profile.as_deref(),
+                hidden,
+                &fnp_store::now_rfc3339(),
+            )?;
+            Ok(json!({"status": "ok", "slug": slug, "scene": row,
+                "state": doc.scene_state(&slug).unwrap_or(false)}))
+        },
+    ) {
+        Ok(value) => Json(value).into_response(),
+        Err(resp) => resp,
+    }
+}
+
+async fn delete_scene(State(state): State<AppState>, Path(slug): Path<String>) -> Response {
+    match mutate_switches(
+        &state,
+        &format!("scene {slug} deleted"),
+        &format!("controls.scenes.{slug}"),
+        |doc| {
+            let row = doc.delete_scene(&slug)?;
+            Ok(json!({"status": "ok", "slug": slug, "deleted": row}))
+        },
+    ) {
+        Ok(value) => {
+            state.services.switch_deleted("scene", &slug);
+            Json(value).into_response()
+        }
+        Err(resp) => resp,
+    }
+}
+
+async fn activate_scene(
+    State(state): State<AppState>,
+    Path(slug): Path<String>,
+    body: Option<Json<JsonValue>>,
+) -> Response {
+    let on = body
+        .as_ref()
+        .and_then(|Json(v)| v.get("enabled").and_then(|x| x.as_bool()))
+        .unwrap_or(true);
+    let mut profile_out: Option<String> = None;
+    let result = mutate_switches(
+        &state,
+        &format!(
+            "scene {slug} {}",
+            if on { "activated" } else { "off (no-op)" }
+        ),
+        &format!("controls.scenes.{slug}"),
+        |doc| {
+            let (changed, profile) = doc.activate_scene(&slug, on, &fnp_store::now_rfc3339())?;
+            profile_out = profile.clone();
+            Ok(json!({"status": "ok", "slug": slug, "changed": changed,
+                "frigate_profile": profile,
+                "state": doc.scene_state(&slug).unwrap_or(false)}))
+        },
+    );
+    match result {
+        Ok(value) => {
+            if on {
+                state.services.scene_activated(&slug, profile_out);
+            }
+            Json(value).into_response()
+        }
+        Err(resp) => resp,
+    }
+}
+
+async fn scene_homekit_hidden(
+    State(state): State<AppState>,
+    Path(slug): Path<String>,
+    Json(body): Json<HiddenBody>,
+) -> Response {
+    match mutate_switches(
+        &state,
+        &format!("scene {slug} homekit_hidden={}", body.hidden),
+        &format!("controls.scenes.{slug}"),
+        |doc| {
+            let scene = doc
+                .scene_row(&slug)
+                .ok_or_else(|| fnp_store::SwitchError::UnknownSlug(slug.clone()))?;
+            let actions: Vec<(String, bool)> = scene
+                .get("actions")
+                .and_then(|a| a.as_array())
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|a| {
+                            Some((
+                                a.get("slug")?.as_str()?.to_string(),
+                                a.get("enabled").and_then(|v| v.as_bool()).unwrap_or(true),
+                            ))
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            let name = scene
+                .get("name")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default()
+                .to_string();
+            let profile = scene
+                .get("frigate_profile")
+                .and_then(|v| v.as_str())
+                .map(str::to_string);
+            let row = doc.upsert_scene(
+                &slug,
+                &name,
+                &actions,
+                profile.as_deref(),
+                Some(body.hidden),
+                &fnp_store::now_rfc3339(),
+            )?;
+            Ok(json!({"status": "ok", "slug": slug, "scene": row}))
+        },
+    ) {
+        Ok(value) => Json(value).into_response(),
+        Err(resp) => resp,
+    }
+}
+
+async fn get_sensors(State(state): State<AppState>) -> impl IntoResponse {
+    let switches = lock(&state.switches);
+    Json(json!({
+        "sensors": switches.root.get("sensors").cloned().unwrap_or_else(|| json!({})),
+        "motion_reset_seconds": switches.motion_reset_seconds(),
+    }))
+}
+
+async fn sensor_enabled(
+    State(state): State<AppState>,
+    Path(camera): Path<String>,
+    Json(body): Json<EnabledBody>,
+) -> Response {
+    match mutate_switches(
+        &state,
+        &format!("sensor {camera} enabled={}", body.enabled),
+        &format!("controls.sensors.{camera}"),
+        |doc| {
+            let row = doc.upsert_sensor(&camera, body.enabled, None, &fnp_store::now_rfc3339())?;
+            Ok(json!({"status": "ok", "camera": camera, "sensor": row}))
+        },
+    ) {
+        Ok(value) => Json(value).into_response(),
+        Err(resp) => resp,
+    }
+}
+
+async fn sensor_homekit_hidden(
+    State(state): State<AppState>,
+    Path(camera): Path<String>,
+    Json(body): Json<HiddenBody>,
+) -> Response {
+    match mutate_switches(
+        &state,
+        &format!("sensor {camera} homekit_hidden={}", body.hidden),
+        &format!("controls.sensors.{camera}"),
+        |doc| {
+            let enabled = doc
+                .root
+                .get("sensors")
+                .and_then(|s| s.get(&camera))
+                .and_then(|r| r.get("enabled"))
+                .and_then(|v| v.as_bool())
+                .unwrap_or(true);
+            let row = doc.upsert_sensor(
+                &camera,
+                enabled,
+                Some(body.hidden),
+                &fnp_store::now_rfc3339(),
+            )?;
+            Ok(json!({"status": "ok", "camera": camera, "sensor": row}))
+        },
+    ) {
+        Ok(value) => Json(value).into_response(),
+        Err(resp) => resp,
+    }
+}
+
+async fn delete_sensor(State(state): State<AppState>, Path(camera): Path<String>) -> Response {
+    match mutate_switches(
+        &state,
+        &format!("sensor {camera} deleted"),
+        &format!("controls.sensors.{camera}"),
+        |doc| {
+            let row = doc.delete_sensor(&camera)?;
+            Ok(json!({"status": "ok", "camera": camera, "deleted": row}))
+        },
+    ) {
+        Ok(value) => {
+            state.services.switch_deleted("sensor", &camera);
+            Json(value).into_response()
+        }
+        Err(resp) => resp,
+    }
+}
+
+async fn sensor_reset(State(state): State<AppState>, body: Option<Json<JsonValue>>) -> Response {
+    let seconds = body
+        .as_ref()
+        .and_then(|Json(v)| v.get("motion_reset_seconds").and_then(|x| x.as_i64()));
+    match seconds {
+        Some(seconds) => match mutate_switches(
+            &state,
+            &format!("motion_reset_seconds={seconds}"),
+            "controls.motion_reset_seconds",
+            |doc| {
+                doc.set_motion_reset_seconds(seconds)?;
+                Ok(json!({"status": "ok", "motion_reset_seconds": seconds}))
+            },
+        ) {
+            Ok(value) => Json(value).into_response(),
+            Err(resp) => resp,
+        },
+        None => {
+            let switches = lock(&state.switches);
+            Json(json!({"motion_reset_seconds": switches.motion_reset_seconds()})).into_response()
+        }
+    }
+}
+
+async fn get_schedule(State(state): State<AppState>, Path(slug): Path<String>) -> Response {
+    let switches = lock(&state.switches);
+    if switches.switch_row(&slug).is_none() {
+        return error_response(StatusCode::NOT_FOUND, "not_found", "switch not found");
+    }
+    Json(json!({"slug": slug, "schedule": switches.switch_schedule(&slug)})).into_response()
+}
+
+async fn post_schedule(
+    State(state): State<AppState>,
+    Path(slug): Path<String>,
+    Json(body): Json<JsonValue>,
+) -> Response {
+    let entries: Vec<fnp_store::ScheduleEntry> = body
+        .get("schedule")
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .map(|e| fnp_store::ScheduleEntry {
+                    days: e
+                        .get("days")
+                        .and_then(|v| v.as_array())
+                        .map(|a| a.iter().filter_map(|d| d.as_i64()).collect())
+                        .unwrap_or_default(),
+                    time: e
+                        .get("time")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or_default()
+                        .to_string(),
+                    enabled: e.get("enabled").and_then(|v| v.as_bool()).unwrap_or(true),
+                    active: e.get("active").and_then(|v| v.as_bool()).unwrap_or(true),
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    match mutate_switches(
+        &state,
+        &format!("switch {slug} schedule saved"),
+        &format!("controls.schedule.{slug}"),
+        |doc| {
+            doc.set_switch_schedule(&slug, &entries, &fnp_store::now_rfc3339())?;
+            Ok(json!({"status": "ok", "slug": slug, "schedule": doc.switch_schedule(&slug)}))
+        },
+    ) {
+        Ok(value) => Json(value).into_response(),
+        Err(resp) => resp,
     }
 }

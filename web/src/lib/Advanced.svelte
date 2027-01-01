@@ -1,0 +1,1323 @@
+<script lang="ts">
+  // Advanced mode: 5 groups / 11 pages (SPEC §2.2). Overview and the
+  // three rule pages are wired to real data (status / config /
+  // controls / records + config/advanced patch + switch toggles);
+  // the rest are honest skeletons over existing capability entries
+  // with milestone labels. No fake controls, no fake data: where an
+  // API does not exist yet the page says so instead of showing 0.
+  import Icon from './Icon.svelte';
+  import { api, ApiError, CHANNEL_NAMES } from './api';
+  import { dict, fmt, type Lang, type AdvKey, type SimpleKey } from './i18n';
+  import { advPageOf, advGroupOf, advPath } from './advanced';
+
+  let { page, lang, cfg, status, controls, cams, caps, go, reload, toast,
+    openSettings, theme, setTheme, changeLang, switchSimple, signals,
+    onDirty, onRegister }:
+    { page: string; lang: Lang; cfg: any; status: any; controls: any; cams: any;
+      caps: any; go: (p: string) => void; reload: () => Promise<void>;
+      toast: (text: string, ok?: boolean) => void; openSettings: () => void;
+      theme: string; setTheme: (v: string) => void; changeLang: (v: Lang) => void;
+      switchSimple: () => void; signals: () => any;
+      onDirty: (d: boolean) => void;
+      onRegister: (h: { save: () => Promise<void>; discard: () => void }) => void } = $props();
+
+  const ta = (k: AdvKey, vars: Record<string, string | number> = {}) => fmt(dict[lang].adv[k], vars);
+  const ts = (k: SimpleKey, vars: Record<string, string | number> = {}) => fmt(dict[lang].simple[k], vars);
+  const meta = $derived(advPageOf(page));
+  const group = $derived(advGroupOf(page));
+
+  const raw = $derived<any>(cfg?.config ?? {});
+  const typed = $derived<any>(cfg?.typed ?? {});
+  const alerts = $derived<any>(raw.alerts ?? {});
+  const general = $derived<any>(alerts.general ?? {});
+  const profiles = $derived<any[]>(typed.profiles ?? []);
+  const healthy = $derived(!!status?.connection?.healthy);
+  const serverSet = $derived(!!typed.frigate?.server);
+  const mqttSet = $derived(!!status?.connection?.mqtt_configured);
+
+  function envFor(path: string): string | null {
+    for (const e of cfg?.env_managed ?? []) {
+      const p = String(e.path ?? '');
+      if (path === p || path.startsWith(p + '.') || path.startsWith(p + '[')
+        || p.startsWith(path + '.') || p.startsWith(path + '[')) return String(e.var ?? '');
+    }
+    return null;
+  }
+  const asList = (v: any): string[] =>
+    Array.isArray(v) ? v.map((x) => String(x)) : v === undefined || v === null || v === '' ? [] : [String(v)];
+  const listText = (v: any) => asList(v).join('\n');
+  const parseList = (s: string) =>
+    [...new Set(s.split(/[\n,]/).map((x) => x.trim()).filter(Boolean))];
+  const chanName = (p: string) => (p === 'smtp' ? ts('smtpName') : (CHANNEL_NAMES[p] ?? p));
+  const profileKey = (p: any) => `${p.provider}#${p.index}`;
+  function fmtTime(tsv: number) {
+    if (!tsv) return ta('dash');
+    const d = new Date(tsv * 1000);
+    const hm = d.toLocaleTimeString(lang === 'zh' ? 'zh-CN' : 'en-US',
+      { hour: '2-digit', minute: '2-digit', hour12: false });
+    if (d.toDateString() === new Date().toDateString()) return hm;
+    return d.toLocaleDateString(lang === 'zh' ? 'zh-CN' : 'en-US') + ' ' + hm;
+  }
+  function durationText(secs: number) {
+    if (secs < 90) return ts('seconds', { n: Math.max(1, Math.round(secs)) });
+    if (secs < 5400) return ts('minutes', { n: Math.round(secs / 60) });
+    return ts('hours', { n: Math.round(secs / 360) / 10 });
+  }
+  const errCode = (e: unknown) => (e instanceof ApiError ? e.code : 'error');
+
+  // ---------- saving (config/advanced patch, version token) ----------
+  let saving = $state(false);
+  let conflict = $state(false);
+  async function save(changes: Record<string, unknown>, clear: string[] = []) {
+    if (!Object.keys(changes).length && !clear.length) { toast(ts('noChanges')); return; }
+    saving = true;
+    try {
+      await api.patchAdvanced(cfg.version, changes, clear);
+      conflict = false;
+      await reload();
+      toast(ta('saved'));
+    } catch (e) {
+      if (e instanceof ApiError && (e.code === 'version_conflict' || e.code === 'external_change')) {
+        conflict = true;
+      } else {
+        toast(ta('saveFailed', { code: errCode(e) }), false);
+      }
+    } finally { saving = false; }
+  }
+  async function reloadAll() {
+    conflict = false;
+    try { await reload(); } catch (e) { toast(ta('saveFailed', { code: errCode(e) }), false); }
+  }
+
+  // ---------- drafts for the editable rule pages ----------
+  let draft = $state<any>({});
+  let draftKey = '';
+  function initDraft() {
+    const a = alerts, g = general;
+    draft = {
+      zonesAllow: listText(a.zones?.allow), zonesBlock: listText(a.zones?.block),
+      unzoned: a.zones?.unzoned ?? 'allow',
+      labelsAllow: listText(a.labels?.allow), labelsBlock: listText(a.labels?.block),
+      minScore: a.labels?.min_score ?? 0,
+      subAllow: listText(a.sublabels?.allow), subBlock: listText(a.sublabels?.block),
+      plateEnabled: !!a.license_plate?.enabled,
+      plateAllow: listText(a.license_plate?.allow), plateBlock: listText(a.license_plate?.block),
+      nosnap: g.nosnap ?? 'allow', audioOnly: g.audio_only ?? 'allow',
+      genaiEnabled: g.genai?.enabled !== false, genaiUpdate: g.genai?.update_notif !== false,
+      noMatch: a.routing?.no_match ?? 'all',
+      quietStart: a.quiet?.start ?? '', quietEnd: a.quiet?.end ?? '',
+      muteEnabled: !!a.mute?.enabled, muteCameras: listText(a.mute?.cameras),
+      cooldown: g.cooldown ?? 0, hourlyCap: g.max_notifications_per_hour ?? 0,
+      visitMerge: g.visit_merge ?? '',
+      incidentEnabled: !!g.incident_grouping?.enabled,
+      incidentWindow: g.incident_grouping?.window_seconds ?? 180,
+      incidentLabels: listText(g.incident_grouping?.labels),
+      recapEnabled: !!g.silence_recap?.enabled,
+      reremindEnabled: !!g.threat_reremind?.enabled,
+      reremindInterval: g.threat_reremind?.interval_minutes ?? 10,
+      reremindMax: g.threat_reremind?.max_reminders ?? 2,
+      genaiIdle: g.genai?.summary_idle_time ?? 300,
+    };
+  }
+  let draftSnap = '';
+  $effect(() => {
+    const key = `${page}|${cfg?.version ?? ''}`;
+    if (key !== draftKey) {
+      draftKey = key;
+      initDraft();
+      draftSnap = JSON.stringify(draft);
+    }
+  });
+  // Unsaved-edit guard registration (SPEC §1.1): navigation and
+  // mode switches ask save/discard instead of dropping drafts.
+  $effect(() => {
+    const editable = ['rules', 'silence', 'grouping'].includes(page);
+    const tplDirty = page === 'rules' && tplProfile
+      && tplText !== (typeof tplProfile.fields?.template === 'string'
+        ? tplProfile.fields.template : '');
+    onDirty(editable && (JSON.stringify(draft) !== draftSnap || !!tplDirty));
+  });
+  $effect(() => {
+    const p = page;
+    onRegister({
+      save: async () => {
+        if (p === 'rules') await saveRules();
+        else if (p === 'silence') await saveSilence();
+        else if (p === 'grouping') await saveGrouping();
+      },
+      discard: () => { initDraft(); draftSnap = JSON.stringify(draft); tplLoadedFor = ''; },
+    });
+  });
+
+  function rulesChanges(): Record<string, unknown> {
+    const a = alerts, g = general;
+    const ch: Record<string, unknown> = {};
+    const putList = (path: string, text: string, old: any) => {
+      const next = parseList(text);
+      if (JSON.stringify(next) !== JSON.stringify(asList(old))) ch[path] = next;
+    };
+    putList('alerts.zones.allow', draft.zonesAllow, a.zones?.allow);
+    putList('alerts.zones.block', draft.zonesBlock, a.zones?.block);
+    if (draft.unzoned !== (a.zones?.unzoned ?? 'allow')) ch['alerts.zones.unzoned'] = draft.unzoned;
+    putList('alerts.labels.allow', draft.labelsAllow, a.labels?.allow);
+    putList('alerts.labels.block', draft.labelsBlock, a.labels?.block);
+    if (Number(draft.minScore) !== Number(a.labels?.min_score ?? 0)) {
+      ch['alerts.labels.min_score'] = Number(draft.minScore);
+    }
+    putList('alerts.sublabels.allow', draft.subAllow, a.sublabels?.allow);
+    putList('alerts.sublabels.block', draft.subBlock, a.sublabels?.block);
+    if (draft.plateEnabled !== !!a.license_plate?.enabled) {
+      ch['alerts.license_plate.enabled'] = draft.plateEnabled;
+    }
+    putList('alerts.license_plate.allow', draft.plateAllow, a.license_plate?.allow);
+    putList('alerts.license_plate.block', draft.plateBlock, a.license_plate?.block);
+    if (draft.nosnap !== (g.nosnap ?? 'allow')) ch['alerts.general.nosnap'] = draft.nosnap;
+    if (draft.audioOnly !== (g.audio_only ?? 'allow')) ch['alerts.general.audio_only'] = draft.audioOnly;
+    if (draft.genaiEnabled !== (g.genai?.enabled !== false)) ch['alerts.general.genai.enabled'] = draft.genaiEnabled;
+    if (draft.genaiUpdate !== (g.genai?.update_notif !== false)) ch['alerts.general.genai.update_notif'] = draft.genaiUpdate;
+    if (draft.noMatch !== (a.routing?.no_match ?? 'all')) ch['alerts.routing.no_match'] = draft.noMatch;
+    for (const k of Object.keys(ch)) if (envFor(k)) delete ch[k];
+    return ch;
+  }
+  function saveRules() { return save(rulesChanges()); }
+  function saveSilence() {
+    const a = alerts;
+    const ch: Record<string, unknown> = {};
+    const clear: string[] = [];
+    const qs = String(draft.quietStart ?? '').trim(), qe = String(draft.quietEnd ?? '').trim();
+    if (qs !== (a.quiet?.start ?? '')) { if (qs) ch['alerts.quiet.start'] = qs; else clear.push('alerts.quiet.start'); }
+    if (qe !== (a.quiet?.end ?? '')) { if (qe) ch['alerts.quiet.end'] = qe; else clear.push('alerts.quiet.end'); }
+    if (draft.muteEnabled !== !!a.mute?.enabled) ch['alerts.mute.enabled'] = draft.muteEnabled;
+    const muteCams = parseList(draft.muteCameras);
+    if (JSON.stringify(muteCams) !== JSON.stringify(asList(a.mute?.cameras))) {
+      ch['alerts.mute.cameras'] = muteCams;
+    }
+    for (const k of Object.keys(ch)) if (envFor(k)) delete ch[k];
+    return save(ch, clear.filter((k) => !envFor(k)));
+  }
+  function saveGrouping() {
+    const g = general;
+    const ch: Record<string, unknown> = {};
+    const num = (path: string, v: any, old: any) => {
+      if (Number(v) !== Number(old ?? 0)) ch[path] = Number(v);
+    };
+    num('alerts.general.cooldown', draft.cooldown, g.cooldown);
+    num('alerts.general.max_notifications_per_hour', draft.hourlyCap, g.max_notifications_per_hour);
+    if (draft.visitMerge !== (g.visit_merge ?? '')) ch['alerts.general.visit_merge'] = draft.visitMerge;
+    if (draft.incidentEnabled !== !!g.incident_grouping?.enabled) {
+      ch['alerts.general.incident_grouping.enabled'] = draft.incidentEnabled;
+    }
+    num('alerts.general.incident_grouping.window_seconds', draft.incidentWindow,
+      g.incident_grouping?.window_seconds ?? 180);
+    const il = parseList(draft.incidentLabels);
+    if (JSON.stringify(il) !== JSON.stringify(asList(g.incident_grouping?.labels))) {
+      ch['alerts.general.incident_grouping.labels'] = il;
+    }
+    if (draft.recapEnabled !== !!g.silence_recap?.enabled) {
+      ch['alerts.general.silence_recap.enabled'] = draft.recapEnabled;
+    }
+    if (draft.reremindEnabled !== !!g.threat_reremind?.enabled) {
+      ch['alerts.general.threat_reremind.enabled'] = draft.reremindEnabled;
+    }
+    num('alerts.general.threat_reremind.interval_minutes', draft.reremindInterval,
+      g.threat_reremind?.interval_minutes ?? 10);
+    num('alerts.general.threat_reremind.max_reminders', draft.reremindMax,
+      g.threat_reremind?.max_reminders ?? 2);
+    num('alerts.general.genai.summary_idle_time', draft.genaiIdle,
+      g.genai?.summary_idle_time ?? 300);
+    for (const k of Object.keys(ch)) if (envFor(k)) delete ch[k];
+    return save(ch);
+  }
+
+  // ---------- template editing ----------
+  let tplKey = $state('');
+  let tplText = $state('');
+  let tplLoadedFor = '';
+  const tplProfile = $derived(profiles.find((p) => profileKey(p) === tplKey) ?? profiles[0] ?? null);
+  $effect(() => {
+    if (page !== 'rules') return;
+    const p = tplProfile;
+    const key = p ? `${profileKey(p)}|${cfg?.version ?? ''}` : '';
+    if (key && key !== tplLoadedFor) {
+      tplLoadedFor = key;
+      tplKey = profileKey(p);
+      tplText = typeof p.fields?.template === 'string' ? p.fields.template : '';
+    }
+  });
+  function saveTemplate() {
+    const p = tplProfile;
+    if (!p) return;
+    const path = `alerts.${p.provider}[${p.index}].template`;
+    if (envFor(path)) { toast(ta('envNote', { var: envFor(path) ?? '' }), false); return; }
+    return save({ [path]: tplText });
+  }
+
+  // ---------- change preview (replay) ----------
+  let replayWindow = $state(24 * 7);
+  let replayBusy = $state(false);
+  let replayResult = $state<any>(null);
+  let replayError = $state('');
+  async function runReplay() {
+    replayBusy = true;
+    replayError = '';
+    try {
+      replayResult = await api.replayPreview({
+        patch: rulesChanges(),
+        window_hours: replayWindow,
+        limit: 200,
+      });
+    } catch (e) {
+      replayResult = null;
+      replayError = errCode(e);
+    } finally { replayBusy = false; }
+  }
+  const replayCounts = $derived(replayResult?.counts ?? {});
+
+  // ---------- feedback mark (ledger detail) ----------
+  async function markFeedback(verdict: string) {
+    if (!recDetail?.id) return;
+    try {
+      await api.feedback(recDetail.id, verdict);
+      recDetail = { ...recDetail, feedback: verdict || undefined };
+      toast(ta('feedbackSaved'));
+    } catch (e) { toast(ta('feedbackFailed', { code: errCode(e) }), false); }
+  }
+
+  // ---------- switches ----------
+  const switchRows = $derived.by(() => {
+    const root = controls?.switches ?? {};
+    const rows = Object.entries<any>(root.switches ?? {}).map(([slug, r]) => ({
+      slug, name: r.name || slug, type: r.type || 'custom',
+      kind: r.target?.kind || '', targetId: r.target?.id || '',
+      enabled: r.enabled !== false, aid: r.aid,
+    }));
+    const order = ['global', 'camera', 'custom'];
+    return rows.sort((x, y) =>
+      (order.indexOf(x.type) - order.indexOf(y.type)) || x.slug.localeCompare(y.slug));
+  });
+  const scenes = $derived(Object.entries<any>(controls?.switches?.scenes ?? {}));
+  const sensors = $derived(Object.entries<any>(controls?.switches?.sensors ?? {}));
+  function kindLabel(kind: string, type: string) {
+    const k = type === 'global' ? 'kindGlobal'
+      : kind === 'instant' ? 'kindInstant' : kind === 'scheduled' ? 'kindScheduled'
+      : kind === 'camera' ? 'kindCamera' : kind === 'channel' ? 'kindChannel'
+      : kind === 'all' ? 'kindAll' : 'kindCustom';
+    return ta(k as AdvKey);
+  }
+  async function toggleSwitch(slug: string, next: boolean) {
+    try {
+      await api.setSwitch(slug, next);
+      await reload();
+      toast(ta('saved'));
+    } catch (e) { toast(ta('switchToggleFailed', { code: errCode(e) }), false); }
+  }
+  async function toggleRoutingRule(i: number, next: boolean) {
+    await save({ [`alerts.routing.rules[${i}].enabled`]: next });
+  }
+
+  // ---------- overview records sample ----------
+  let sample = $state<any[] | null>(null);
+  let sampleTotal = $state(0);
+  let sampleError = $state('');
+  let sampleFor = '';
+  async function loadSample() {
+    sampleError = '';
+    try {
+      const r = await api.records('limit=500');
+      sample = r.records ?? [];
+      sampleTotal = r.total ?? (sample?.length ?? 0);
+    } catch (e) { sample = null; sampleError = errCode(e); }
+  }
+  $effect(() => {
+    if (page === 'overview' && sampleFor !== 'overview') {
+      sampleFor = 'overview';
+      void loadSample();
+      void loadAgg();
+    }
+    if (page !== 'overview') sampleFor = '';
+  });
+  const todayStart = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime() / 1000; };
+  // Server-side aggregate (/ledger/summary over the full ledger);
+  // the 500-row sample below only feeds recent rows + the 7d
+  // per-channel success rate, and is labelled as a sample there.
+  let agg = $state<any>(null);
+  let aggTrend = $state<{ label: string; n: number }[] | null>(null);
+  let aggError = $state('');
+  async function loadAgg() {
+    aggError = '';
+    try {
+      const lo = todayStart();
+      agg = await api.ledgerSummary(`from_ts=${lo}&to_ts=${lo + 86400}`);
+      const days: { label: string; n: number }[] = [];
+      for (let i = 6; i >= 0; i--) {
+        const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - i);
+        const dlo = d.getTime() / 1000;
+        const sum = await api.ledgerSummary(`from_ts=${dlo}&to_ts=${dlo + 86400}`);
+        const byDec = Object.fromEntries((sum.by_decision ?? []).map((x: any) => [x.key, x.count]));
+        days.push({ label: `${d.getMonth() + 1}/${d.getDate()}`,
+          n: (byDec.sent ?? 0) + (byDec.suppressed ?? 0) + (byDec.failed ?? 0) + (byDec.partial ?? 0) });
+      }
+      aggTrend = days;
+    } catch (e) { agg = null; aggTrend = null; aggError = errCode(e); }
+  }
+  const today = $derived.by(() => {
+    const byDec = Object.fromEntries((agg?.by_decision ?? []).map((x: any) => [x.key, x.count]));
+    const byKind = Object.fromEntries((agg?.by_kind ?? []).map((x: any) => [x.key, x.count]));
+    return {
+      events: byKind.alert ?? 0,
+      entries: agg?.total ?? 0,
+      sent: byDec.sent ?? 0, suppressed: byDec.suppressed ?? 0,
+      failed: byDec.failed ?? 0, partial: byDec.partial ?? 0,
+    };
+  });
+  const trend = $derived(aggTrend ?? []);
+  const trendMax = $derived(Math.max(1, ...trend.map((d) => d.n)));
+  const success7d = $derived.by(() => {
+    const lo = Date.now() / 1000 - 7 * 86400;
+    const per = new Map<string, { sent: number; failed: number }>();
+    for (const r of sample ?? []) {
+      if ((r.ts ?? 0) < lo) continue;
+      for (const d of r.deliveries ?? []) {
+        if (d.status !== 'sent' && d.status !== 'failed') continue;
+        const key = `${d.provider}#${d.index ?? 0}`;
+        const cur = per.get(key) ?? { sent: 0, failed: 0 };
+        cur[d.status as 'sent' | 'failed'] += 1;
+        per.set(key, cur);
+      }
+    }
+    return [...per.entries()].map(([key, v]) => ({
+      key, ...v, rate: Math.round((v.sent / (v.sent + v.failed)) * 100),
+    })).sort((a, b) => a.key.localeCompare(b.key));
+  });
+  const inQuietNow = $derived.by(() => {
+    const s = alerts.quiet?.start, e = alerts.quiet?.end;
+    if (!s || !e) return null;
+    const mins = (v: string) => {
+      const m = /^(\d{1,2}):(\d{2})$/.exec(String(v).trim());
+      return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+    };
+    const a = mins(s), b = mins(e);
+    if (a === null || b === null) return null;
+    const now = new Date().getHours() * 60 + new Date().getMinutes();
+    const inside = a <= b ? now >= a && now < b : now >= a || now < b;
+    return inside ? `${s}–${e}` : null;
+  });
+  const offSwitches = $derived(switchRows.filter((r) => !r.enabled).map((r) => r.slug));
+
+  // ---------- ledger page ----------
+  let fDecision = $state('');
+  let fKind = $state('');
+  let fCamera = $state('');
+  let fQ = $state('');
+  let recRows = $state<any[] | null>(null);
+  let recTotal = $state(0);
+  let recOffset = $state(0);
+  let recError = $state('');
+  let recDetail = $state<any>(null);
+  const PAGE_SIZE = 20;
+  async function loadRecords(offset = 0) {
+    recError = '';
+    recOffset = offset;
+    const qs = new URLSearchParams({ limit: String(PAGE_SIZE), offset: String(offset) });
+    if (fDecision) qs.set('decision', fDecision);
+    if (fKind.trim()) qs.set('kind', fKind.trim());
+    if (fCamera.trim()) qs.set('camera', fCamera.trim());
+    if (fQ.trim()) qs.set('q', fQ.trim());
+    try {
+      const r = await api.records(qs.toString());
+      recRows = r.records ?? [];
+      recTotal = r.total ?? (recRows?.length ?? 0);
+    } catch (e) { recRows = null; recError = errCode(e); }
+  }
+  let recFor = '';
+  $effect(() => {
+    if (page === 'records' && recFor !== 'records') { recFor = 'records'; void loadRecords(0); }
+    if (page !== 'records') recFor = '';
+  });
+  async function openDetail(row: any) {
+    recDetail = row;
+    try {
+      const d = await api.recordDetail(row.id);
+      if (d && typeof d === 'object') recDetail = { ...row, ...(d.record ?? d) };
+    } catch { /* list row already carries gates/deliveries */ }
+  }
+  function exportPage() {
+    const blob = new Blob([JSON.stringify(recRows ?? [], null, 2)],
+      { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'ledger-page.json';
+    a.click();
+    URL.revokeObjectURL(a.href);
+  }
+  const decLabel = (d: string) => ta(({
+    sent: 'decSent', suppressed: 'decSuppressed', failed: 'decFailed',
+    partial: 'decPartial', held: 'decHeld',
+  } as Record<string, AdvKey>)[d] ?? 'dash');
+  const decTag = (d: string) =>
+    d === 'sent' ? 'ok' : d === 'failed' ? 'bad' : d === 'partial' || d === 'held' ? 'warn' : 'grey';
+
+  // ---------- channels page ----------
+  async function testProfile(p: any) {
+    try {
+      const out = await api.channelTest(p.provider, {}, p.index);
+      if (out?.status === 'sent') toast(ta('testOk'));
+      else toast(ta('testBad', { code: out?.status ?? 'failed' }), false);
+      await reload();
+    } catch (e) { toast(ta('testBad', { code: errCode(e) }), false); }
+  }
+  async function toggleProfile(p: any, next: boolean) {
+    await save({ [`alerts.${p.provider}[${p.index}].enabled`]: next });
+  }
+  function fieldRows(p: any): [string, string][] {
+    return Object.entries<any>(p.fields ?? {})
+      .filter(([k]) => k !== 'template')
+      .map(([k, v]) => [k,
+        v && typeof v === 'object' ? (v.set ? ta('secretSet') : ta('secretUnset'))
+        : v === '' || v === null || v === undefined ? ta('dash') : String(v)]);
+  }
+
+  // ---------- migration (system page) ----------
+  let migration = $state<any>(null);
+  let migError = $state('');
+  let migFor = '';
+  $effect(() => {
+    if (page === 'system' && migFor !== 'system') {
+      migFor = 'system';
+      api.migration().then((m) => { migration = m; })
+        .catch((e) => { migError = errCode(e); });
+    }
+    if (page !== 'system') migFor = '';
+  });
+</script>
+
+{#snippet sw(checked: boolean, label: string, onchange: (v: boolean) => void, disabled = false)}
+  <button type="button" class="switch" role="switch" aria-checked={checked} aria-label={label}
+    {disabled} onclick={() => onchange(!checked)}></button>
+{/snippet}
+{#snippet envNote(path: string)}
+  {#if envFor(path)}<p class="adv-env">{ta('envNote', { var: envFor(path) ?? '' })}</p>{/if}
+{/snippet}
+{#snippet mtag(k: AdvKey)}<span class="tag violet">{ta(k)}</span>{/snippet}
+{#snippet saveBar(onclick: () => void)}
+  <div class="adv-savebar">
+    <button class="btn primary" disabled={saving} onclick={onclick}>{ta('save')}</button>
+  </div>
+{/snippet}
+{#snippet listField(label: string, value: string, set: (v: string) => void, path: string)}
+  <label>{label}<textarea rows="4" value={value} disabled={!!envFor(path)}
+    oninput={(e) => set((e.currentTarget as HTMLTextAreaElement).value)}></textarea></label>
+  {@render envNote(path)}
+{/snippet}
+
+<div class="head-row">
+  <div>
+    <h1>{ta(meta.key)}</h1>
+    <p class="sub">{ta(meta.sub)}</p>
+  </div>
+</div>
+{#if group.pages.length > 1}
+  <nav class="adv-subnav" aria-label={ta(group.key)}>
+    {#each group.pages as p}
+      <button class={['chip', page === p.id && 'on']} onclick={() => go(advPath(p.id))}>
+        <Icon name={p.icon} size={15} />{ta(p.key)}</button>
+    {/each}
+  </nav>
+{/if}
+<div class="banner"><Icon name="layers" size={19} /><span class="grow">{ta('modeNote')}</span>
+  <button class="btn small" onclick={switchSimple}>{ts('simpleMode')}</button></div>
+{#if conflict}
+  <div class="note bad"><Icon name="alert" size={18} /><span class="grow" style="flex:1">{ta('conflictNote')}</span>
+    <button class="btn small" onclick={reloadAll}>{ta('reload')}</button></div>
+{/if}
+
+{#if page === 'overview'}
+  <div class="adv-kpis">
+    <div class="card adv-kpi">
+      <div class="card-head"><span class={['dot', healthy && 'ok', serverSet && !healthy && 'bad', !serverSet && 'warn']}></span>
+        <div class="grow"><h2>{ta('connTitle')}</h2></div></div>
+      <div class="kv"><span class="k">{ta('connFrigate')}</span>
+        <span>{!serverSet ? ta('connUnset') : healthy ? ta('connOk') : ta('connBad')}</span></div>
+      <div class="kv"><span class="k">{ta('connMqtt')}</span>
+        <span>{!mqttSet ? ta('connUnset')
+          : status?.connection?.mqtt?.state === 'connected' ? ta('connOk') : ta('connBad')}
+          {#if status?.connection?.mqtt?.disconnected_for_secs}
+            · {ta('discFor', { time: durationText(status.connection.mqtt.disconnected_for_secs) })}{/if}</span></div>
+      <div class="kv"><span class="k">{ta('subsLabel')}</span>
+        <span>{status?.connection?.mqtt?.subscriptions_confirmed ? ta('subsOk') : ta('subsBad')}</span></div>
+      <div class="kv"><span class="k">{ta('camsTitle')}</span>
+        <span>{ta('camsCount', { n: cams?.cameras?.length ?? 0 })}
+          {#if typed.cameras_exclude?.length}· {ta('camsExcluded', { n: typed.cameras_exclude.length })}{/if}</span></div>
+    </div>
+    <div class="card adv-kpi">
+      <h2>{ta('todayTitle')}</h2>
+      {#if aggError}
+        <div class="note bad"><span class="grow" style="flex:1">{ta('countTruncated')}（{aggError}）</span>
+          <button class="btn small" onclick={loadAgg}>{ta('retry')}</button></div>
+      {:else if agg === null}
+        <p class="sub">{ta('loading')}</p>
+      {:else}
+        <div class="adv-counts">
+          <div><b>{today.events}</b><span>{ta('todayEvents')}</span></div>
+          <div><b>{today.entries}</b><span>{ta('todayEntries')}</span></div>
+          <div><b>{today.sent}</b><span>{ta('todaySent')}</span></div>
+          <div><b>{today.suppressed}</b><span>{ta('todaySuppressed')}</span></div>
+          <div><b>{today.failed}</b><span>{ta('todayFailed')}</span></div>
+          <div><b>{today.partial}</b><span>{ta('todayPartial')}</span></div>
+        </div>
+      {/if}
+      <p class="adv-note">{ta('countNote')}</p>
+    </div>
+    <div class="card adv-kpi">
+      <h2>{ta('silenceNow')}</h2>
+      {#if inQuietNow}<div class="kv"><span>{ta('silenceQuiet', { range: inQuietNow })}</span></div>{/if}
+      {#if alerts.mute?.enabled}<div class="kv"><span>{ta('silenceMute')}</span></div>{/if}
+      {#if alerts.mute?.cameras?.length}
+        <div class="kv"><span>{ta('silenceMuteCams', { names: asList(alerts.mute.cameras).join(ts('listJoin')) })}</span></div>
+      {/if}
+      {#if status?.mute?.global?.active}
+        <div class="kv"><span>{ta('silenceMuteTimed', { time: fmtTime(status.mute.global.until) })}</span></div>
+      {/if}
+      {#if offSwitches.length}
+        <div class="kv"><span>{ta('silenceSwitchOff', { names: offSwitches.join(ts('listJoin')) })}</span></div>
+      {/if}
+      {#if !inQuietNow && !alerts.mute?.enabled && !alerts.mute?.cameras?.length
+        && !status?.mute?.global?.active && !offSwitches.length}
+        <p class="sub" style="margin:8px 0 0">{ta('silenceNone')}</p>
+      {/if}
+      <h2 style="margin-top:18px">{ta('pendingTitle')}</h2>
+      <p class="adv-note">{ta('pendingUnknown')}</p>
+      <div class="kv"><span class="k">{ta('queueTitle')}</span>
+        <span>{general.delivery_retry?.enabled || typed.general?.delivery_retry_enabled
+          ? ta('pendingRetryOn') : ta('pendingRetryOff')}</span></div>
+    </div>
+  </div>
+
+  <div class="grid2">
+    <div class="card">
+      <h2>{ta('chanHealth')}</h2>
+      {#if !(status?.channels ?? []).some((c: any) => c.enabled)}
+        <p class="sub" style="margin:10px 0 0">{ta('chanNone')}</p>
+      {:else}
+        {#each (status?.channels ?? []).filter((c: any) => c.enabled) as c}
+          <div class="kv">
+            <span>{chanName(c.provider)}{c.index ? ` #${c.index + 1}` : ''}
+              {#if !c.supported_m1}<small class="adv-dim"> · {ta('unsupportedM1')}</small>{/if}</span>
+            <span class={['tag', c.last_status === 'sent' ? 'ok' : c.last_status === 'failed' ? 'bad' : 'grey']}>
+              {c.last_status === 'sent' ? ta('lastOk') : c.last_status === 'failed' ? ta('lastFail') : ta('lastNone')}
+              {#if c.last_at}· {fmtTime(c.last_at)}{/if}</span>
+          </div>
+        {/each}
+      {/if}
+      <h2 style="margin-top:20px">{ta('success7d')}</h2>
+      {#if sample === null}<p class="sub">{ta('loading')}</p>
+      {:else if !success7d.length}<p class="sub" style="margin:8px 0 0">{ta('dash')} · {ta('noData')}</p>
+      {:else}
+        {#each success7d as s}
+          <div class="kv"><span>{chanName(s.key.split('#')[0])}{s.key.endsWith('#0') ? '' : ' ' + s.key.split('#')[1]}</span>
+            <span><b>{s.rate}%</b> <small class="adv-dim">({s.sent}/{s.sent + s.failed})</small></span></div>
+        {/each}
+      {/if}
+      <p class="adv-note">{ta('successNote')}</p>
+    </div>
+    <div class="card">
+      <h2>{ta('trendTitle')}</h2>
+      {#if aggError}<p class="sub">{ta('loadFailed')}（{aggError}）</p>
+      {:else if aggTrend === null}<p class="sub">{ta('loading')}</p>
+      {:else}
+        <div class="adv-trend" role="img" aria-label={ta('trendTitle')}>
+          {#each trend as d}
+            <div class="adv-bar-wrap">
+              <span class="adv-bar-n">{d.n}</span>
+              <div class="adv-bar" style={`height:${Math.max(3, (d.n / trendMax) * 72)}px`}></div>
+              <span class="adv-bar-x">{d.label}</span>
+            </div>
+          {/each}
+        </div>
+      {/if}
+      <p class="adv-note">{ta('trendNote')}</p>
+      <div class="card-head" style="margin-top:16px">
+        <div class="grow"><h2>{ta('recentLedger')}</h2></div>
+        <button class="btn small" onclick={() => go(advPath('records'))}>{ta('viewLedger')}</button>
+      </div>
+      {#if sampleError}<p class="sub">{ta('loadFailed')}（{sampleError}）</p>
+      {:else if sample === null}<p class="sub">{ta('loading')}</p>
+      {:else if !sample.length}<p class="sub" style="margin:8px 0 0">{ta('recentEmpty')}</p>
+      {:else}
+        {#each sample.slice(0, 6) as r}
+          <div class="kv">
+            <span>{fmtTime(r.ts)} · {r.camera || r.kind || ''}{r.label ? ` · ${r.label}` : ''}
+              {#if r.reason_code}<small class="adv-dim"> · {r.reason_code}</small>{/if}</span>
+            <span class={['tag', decTag(r.decision)]}>{decLabel(r.decision)}</span>
+          </div>
+        {/each}
+      {/if}
+    </div>
+  </div>
+
+{:else if page === 'rules'}
+  <div class="grid2">
+    <div class="card">
+      <h2>{ta('zonesTitle')}</h2>
+      {@render listField(ta('zonesAllow'), draft.zonesAllow, (v) => (draft.zonesAllow = v), 'alerts.zones.allow')}
+      {@render listField(ta('zonesBlock'), draft.zonesBlock, (v) => (draft.zonesBlock = v), 'alerts.zones.block')}
+      <label>{ta('unzoned')}
+        <select bind:value={draft.unzoned} disabled={!!envFor('alerts.zones.unzoned')}>
+          <option value="allow">{ta('allowOpt')}</option>
+          <option value="drop">{ta('dropOpt')}</option>
+        </select></label>
+      {@render envNote('alerts.zones.unzoned')}
+      <p class="adv-note">{ta('listHint')}</p>
+      <h2 style="margin-top:20px">{ta('labelsTitle')}</h2>
+      {@render listField(ta('labelsAllow'), draft.labelsAllow, (v) => (draft.labelsAllow = v), 'alerts.labels.allow')}
+      {@render listField(ta('labelsBlock'), draft.labelsBlock, (v) => (draft.labelsBlock = v), 'alerts.labels.block')}
+      <label>{ta('minScore')}
+        <input type="number" min="0" max="1" step="0.05" bind:value={draft.minScore}
+          disabled={!!envFor('alerts.labels.min_score')} /></label>
+      {@render envNote('alerts.labels.min_score')}
+    </div>
+    <div class="card">
+      <h2>{ta('sublabelsTitle')}</h2>
+      {@render listField(ta('subAllow'), draft.subAllow, (v) => (draft.subAllow = v), 'alerts.sublabels.allow')}
+      {@render listField(ta('subBlock'), draft.subBlock, (v) => (draft.subBlock = v), 'alerts.sublabels.block')}
+      <h2 style="margin-top:20px">{ta('plateTitle')}</h2>
+      <div class="kv"><span>{ta('plateEnabled')}</span>
+        {@render sw(draft.plateEnabled, ta('plateEnabled'),
+          (v) => (draft.plateEnabled = v), !!envFor('alerts.license_plate.enabled'))}</div>
+      {@render listField(ta('plateAllow'), draft.plateAllow, (v) => (draft.plateAllow = v), 'alerts.license_plate.allow')}
+      {@render listField(ta('plateBlock'), draft.plateBlock, (v) => (draft.plateBlock = v), 'alerts.license_plate.block')}
+      <div class="kv"><span>{ta('nosnapTitle')}</span>
+        <select style="width:auto" bind:value={draft.nosnap} disabled={!!envFor('alerts.general.nosnap')}>
+          <option value="allow">{ta('allowOpt')}</option>
+          <option value="drop">{ta('dropOpt')}</option>
+        </select></div>
+      <div class="kv"><span>{ta('audioTitle')}</span>
+        <select style="width:auto" bind:value={draft.audioOnly} disabled={!!envFor('alerts.general.audio_only')}>
+          <option value="allow">{ta('allowOpt')}</option>
+          <option value="drop">{ta('dropOpt')}</option>
+        </select></div>
+    </div>
+  </div>
+  <div class="grid2">
+    <div class="card">
+      <h2>{ta('genaiTitle')}</h2>
+      <div class="kv"><span>{ta('genaiEnabled')}</span>
+        {@render sw(draft.genaiEnabled, ta('genaiEnabled'),
+          (v) => (draft.genaiEnabled = v), !!envFor('alerts.general.genai.enabled'))}</div>
+      <div class="kv"><span>{ta('genaiUpdate')}</span>
+        {@render sw(draft.genaiUpdate, ta('genaiUpdate'),
+          (v) => (draft.genaiUpdate = v), !!envFor('alerts.general.genai.update_notif'))}</div>
+      <h2 style="margin-top:20px">{ta('signalsTitle')}</h2>
+      {#if !(alerts.signals?.classification?.length || alerts.signals?.audio?.length)}
+        <p class="sub" style="margin:8px 0 0">{ta('signalsNone')}</p>
+      {:else}
+        <div class="kv"><span>{ta('signalsClass', { n: alerts.signals?.classification?.length ?? 0 })}</span></div>
+        <div class="kv"><span>{ta('signalsAudio', { n: alerts.signals?.audio?.length ?? 0 })}</span></div>
+      {/if}
+      <h2 style="margin-top:20px">{ta('profilesTitle')}</h2>
+      <p class="sub" style="margin:8px 0 0">{alerts.profiles?.enabled ? ta('profilesOn') : ta('profilesOff')}</p>
+    </div>
+    <div class="card">
+      <h2>{ta('threatTitle')}</h2>
+      <div class="kv"><span>{alerts.routing?.semantic_triggers?.enabled ? ta('semanticOn') : ta('semanticOff')}</span></div>
+      <label>{ta('routingNoMatch')}
+        <select bind:value={draft.noMatch} disabled={!!envFor('alerts.routing.no_match')}>
+          <option value="all">{ta('noMatchAll')}</option>
+          <option value="none">{ta('noMatchNone')}</option>
+        </select></label>
+      {@render envNote('alerts.routing.no_match')}
+      <h3 class="adv-h3">{ta('routingRules')}</h3>
+      {#if !(alerts.routing?.rules?.length)}
+        <p class="sub" style="margin:8px 0 0">{ta('routingNone')}</p>
+      {:else}
+        {#each alerts.routing.rules as r, i}
+          <div class="kv">
+            <span><b>{r.name || `#${i + 1}`}</b>
+              <small class="adv-dim">
+                {#if r.cameras?.length}· {asList(r.cameras).join(ts('listJoin'))}{/if}
+                {#if r.labels?.length}· {asList(r.labels).join(ts('listJoin'))}{/if}
+                {#if r.zones?.length}· {asList(r.zones).join(ts('listJoin'))}{/if}
+                {#if r.min_threat !== undefined && r.max_threat !== undefined}
+                  · {ta('threatRange', { min: r.min_threat, max: r.max_threat })}
+                {:else if r.max_threat !== undefined}· {ta('threatMax', { max: r.max_threat })}
+                {:else if r.min_threat !== undefined}· {ta('threatMin', { min: r.min_threat })}{/if}
+                {#if r.triggers?.length}· {ta('triggersLabel')}: {asList(r.triggers).join(ts('listJoin'))}{/if}
+                <br />{ta('targetsTo')}: {(r.targets ?? []).map((t: any) =>
+                  `${chanName(t.provider)}${t.index > 0 ? ' #' + (t.index + 1) : t.index === -1 ? ' *' : ''}`).join(ts('listJoin')) || ta('dash')}
+              </small></span>
+            {@render sw(r.enabled !== false, r.name || ta('routingRules'),
+              (v) => toggleRoutingRule(i, v), saving)}
+          </div>
+        {/each}
+      {/if}
+    </div>
+  </div>
+  {@render saveBar(saveRules)}
+  <div class="card">
+    <h2>{ta('templateTitle')}</h2>
+    {#if !profiles.length}
+      <p class="sub" style="margin:8px 0 0">{ta('chanNone')}</p>
+    {:else}
+      <label>{ta('templatePick')}
+        <select bind:value={tplKey} onchange={() => { tplLoadedFor = ''; }}>
+          {#each profiles as p}
+            <option value={profileKey(p)}>{chanName(p.provider)}{p.index ? ` #${p.index + 1}` : ''}{p.title ? ` · ${p.title}` : ''}</option>
+          {/each}
+        </select></label>
+      <label>{ta('templateTitle')}
+        <textarea rows="4" bind:value={tplText} placeholder={ta('templateEmpty')}></textarea></label>
+      <p class="adv-note">{ta('templateHint')}</p>
+      {@render saveBar(saveTemplate)}
+    {/if}
+  </div>
+  <div class="card">
+    <h2>{ta('replayTitle')}</h2>
+    <p class="adv-note">{ta('replayNote')}</p>
+    <div class="note info"><Icon name="alert" size={18} /><span>{ta('replayUnknown')}</span></div>
+    <div class="adv-filters" style="margin-top:12px">
+      <label>{ta('replayWindow')}
+        <select bind:value={replayWindow}>
+          <option value={24}>{ta('replay24h')}</option>
+          <option value={168}>{ta('replay7d')}</option>
+        </select></label>
+      <button class="btn primary" disabled={replayBusy} onclick={runReplay}>
+        {replayBusy ? ta('replayRunning') : ta('replayRun')}</button>
+    </div>
+    {#if replayError}
+      <div class="note bad" style="margin-top:12px"><span>{ta('replayFailed', { code: replayError })}</span></div>
+    {:else if replayResult}
+      <div class="adv-counts" style="margin-top:14px">
+        <div><b>{replayResult.total ?? 0}</b><span>{ta('replayTotal')}</span></div>
+        <div><b>{replayCounts.changed ?? 0}</b><span>{ta('replayChanged')}</span></div>
+        <div><b>{replayCounts.replay_unknown ?? 0}</b><span>{ta('replayUnknownCount')}</span></div>
+      </div>
+      <div class="kv"><span class="k">{ta('replayOriginal')}</span>
+        <span>{ta('decSent')} {replayCounts.original_sent ?? 0} · {ta('decSuppressed')} {replayCounts.original_suppressed ?? 0} · {ta('decHeld')} {replayCounts.original_held ?? 0}</span></div>
+      <div class="kv"><span class="k">{ta('replayReplay')}</span>
+        <span>{ta('decSent')} {replayCounts.replay_sent ?? 0} · {ta('decSuppressed')} {replayCounts.replay_suppressed ?? 0} · {ta('decHeld')} {replayCounts.replay_held ?? 0} · unknown {replayCounts.replay_unknown ?? 0}</span></div>
+      {#if !(replayResult.diffs?.length)}
+        <p class="sub" style="margin:10px 0 0">{ta('replayNoDiff')}</p>
+      {:else}
+        <h3 class="adv-h3">{ta('replayDiffs')}</h3>
+        {#each replayResult.diffs.slice(0, 20) as d}
+          <div class="kv">
+            <span>{fmtTime(d.ts)} · {d.camera || ''}{d.label ? ` · ${d.label}` : ''}
+              <small class="adv-dim"> · {ta('replayOriginal')} {d.original}{d.original_reason ? ` (${d.original_reason})` : ''}
+                → {ta('replayReplay')} {d.replay}{d.replay_reason ? ` (${d.replay_reason})` : ''}</small>
+              {#if d.unknown_dimensions?.length}
+                <br /><small class="adv-dim warn-text">{ta('replayUnknownDims', { dims: d.unknown_dimensions.join(ts('listJoin')) })}</small>
+              {/if}</span>
+            <span class={['tag', d.replay === 'unknown' ? 'warn' : decTag(d.replay)]}>{d.replay}</span>
+          </div>
+        {/each}
+      {/if}
+    {/if}
+  </div>
+
+{:else if page === 'silence'}
+  <div class="grid2">
+    <div class="card">
+      <h2>{ta('quietTitle')}</h2>
+      {#if !alerts.quiet?.start && !alerts.quiet?.end}
+        <p class="sub" style="margin:8px 0 0">{ta('quietNone')}</p>
+      {/if}
+      <div class="adv-two">
+        <label>{ta('quietStart')}
+          <input type="text" inputmode="numeric" placeholder="23:00" bind:value={draft.quietStart} disabled={!!envFor('alerts.quiet.start')} /></label>
+        <label>{ta('quietEnd')}
+          <input type="text" inputmode="numeric" placeholder="07:00" bind:value={draft.quietEnd} disabled={!!envFor('alerts.quiet.end')} /></label>
+      </div>
+      {@render envNote('alerts.quiet.start')}
+      {#if profiles.some((p) => p.has_filters)}
+        <h3 class="adv-h3">{ta('quietPerProfile')}</h3>
+        {#each profiles.filter((p) => p.has_filters) as p}
+          <div class="kv"><span>{chanName(p.provider)}{p.index ? ` #${p.index + 1}` : ''}</span>
+            <span class="tag grey">{ta('filtersOn')}</span></div>
+        {/each}
+      {/if}
+      <h2 style="margin-top:20px">{ta('muteTitle')}</h2>
+      <div class="kv"><span>{ta('muteEnabled')}</span>
+        {@render sw(draft.muteEnabled, ta('muteEnabled'),
+          (v) => (draft.muteEnabled = v), !!envFor('alerts.mute.enabled'))}</div>
+      {@render envNote('alerts.mute.enabled')}
+      <label>{ta('muteCameras')}
+        <textarea rows="4" bind:value={draft.muteCameras}
+          disabled={!!envFor('alerts.mute.cameras')}></textarea></label>
+      {@render envNote('alerts.mute.cameras')}
+      <p class="adv-note">{ta('muteCamerasHint')}</p>
+      <p class="adv-note">{ta('muteNote')}</p>
+      {@render saveBar(saveSilence)}
+    </div>
+    <div>
+      <div class="card">
+        <div class="card-head"><div class="grow"><h2>{ta('schedulesTitle')}</h2></div>{@render mtag('laterTag')}</div>
+        {#if !(alerts.schedules?.length)}
+          <p class="sub" style="margin:8px 0 0">{ta('schedulesNone')}</p>
+        {:else}
+          {#each alerts.schedules as s, i}
+            <div class="kv"><span>{s.name || `#${i + 1}`}</span>
+              <span class="adv-dim">{s.start ?? ''}{s.end ? `–${s.end}` : ''}</span></div>
+          {/each}
+        {/if}
+        <p class="adv-note">{ta('schedulesNote')}</p>
+      </div>
+      <div class="card">
+        <div class="card-head"><div class="grow"><h2>{ta('scenesTitle')}</h2></div>{@render mtag('laterTag')}</div>
+        {#if !scenes.length}
+          <p class="sub" style="margin:8px 0 0">{ta('scenesNone')}</p>
+        {:else}
+          {#each scenes as [slug, r]}
+            <div class="kv"><span>{r.name || slug} <small class="adv-dim">{slug}</small></span>
+              <span class={['tag', r.enabled === false ? 'grey' : 'ok']}>
+                {r.enabled === false ? ta('switchOff') : ta('switchOn')}</span></div>
+          {/each}
+        {/if}
+        <p class="adv-note">{ta('scenesNote')}</p>
+      </div>
+    </div>
+  </div>
+  <div class="card">
+    <h2>{ta('switchesTitle')}</h2>
+    {#each switchRows as r}
+      <div class="kv">
+        <span><b>{r.name}</b> <small class="adv-dim">{r.slug} · {kindLabel(r.kind, r.type)}
+          {#if r.targetId}· {r.targetId}{/if}
+          {#if r.aid !== undefined}· {ta('aidLabel', { n: r.aid })}{/if}</small></span>
+        {@render sw(r.enabled, r.name, (v) => toggleSwitch(r.slug, v))}
+      </div>
+    {/each}
+  </div>
+
+{:else if page === 'grouping'}
+  <div class="grid2">
+    <div class="card">
+      <h2>{ta('cooldownTitle')}</h2>
+      <label>{ta('cooldown')}
+        <input type="number" min="0" bind:value={draft.cooldown}
+          disabled={!!envFor('alerts.general.cooldown')} /></label>
+      {@render envNote('alerts.general.cooldown')}
+      <label>{ta('hourlyCap')}
+        <input type="number" min="0" bind:value={draft.hourlyCap}
+          disabled={!!envFor('alerts.general.max_notifications_per_hour')} /></label>
+      {@render envNote('alerts.general.max_notifications_per_hour')}
+      {#if general.camera_cooldown && Object.keys(general.camera_cooldown).length}
+        <h3 class="adv-h3">{ta('cameraCooldown')}</h3>
+        {#each Object.entries(general.camera_cooldown) as [cam, secs]}
+          <div class="kv"><span>{cam}</span><span>{secs}s</span></div>
+        {/each}
+      {/if}
+      <h2 style="margin-top:20px">{ta('visitTitle')}</h2>
+      <label>{ta('visitTitle')}
+        <select bind:value={draft.visitMerge} disabled={!!envFor('alerts.general.visit_merge')}>
+          <option value="">{ta('visitUnset')}</option>
+          <option value="quiet">{ta('visitQuiet')}</option>
+          <option value="balanced">{ta('visitBalanced')}</option>
+          <option value="sensitive">{ta('visitSensitive')}</option>
+          <option value="off">{ta('visitOff')}</option>
+        </select></label>
+      {@render envNote('alerts.general.visit_merge')}
+    </div>
+    <div class="card">
+      <h2>{ta('incidentTitle')}</h2>
+      <div class="kv"><span>{ta('incidentEnabled')}</span>
+        {@render sw(draft.incidentEnabled, ta('incidentEnabled'),
+          (v) => (draft.incidentEnabled = v), !!envFor('alerts.general.incident_grouping.enabled'))}</div>
+      <label>{ta('incidentWindow')}
+        <input type="number" min="0" bind:value={draft.incidentWindow} /></label>
+      {@render listField(ta('incidentLabels'), draft.incidentLabels,
+        (v) => (draft.incidentLabels = v), 'alerts.general.incident_grouping.labels')}
+      <h2 style="margin-top:20px">{ta('recapTitle')}</h2>
+      <div class="kv"><span>{ta('recapEnabled')}</span>
+        {@render sw(draft.recapEnabled, ta('recapEnabled'),
+          (v) => (draft.recapEnabled = v), !!envFor('alerts.general.silence_recap.enabled'))}</div>
+      <h2 style="margin-top:20px">{ta('reremindTitle')}</h2>
+      <div class="kv"><span>{ta('reremindEnabled')}</span>
+        {@render sw(draft.reremindEnabled, ta('reremindEnabled'),
+          (v) => (draft.reremindEnabled = v), !!envFor('alerts.general.threat_reremind.enabled'))}</div>
+      <div class="adv-two">
+        <label>{ta('reremindInterval')}
+          <input type="number" min="0" bind:value={draft.reremindInterval} /></label>
+        <label>{ta('reremindMax')}
+          <input type="number" min="0" bind:value={draft.reremindMax} /></label>
+      </div>
+    </div>
+  </div>
+  <div class="grid2">
+    <div class="card">
+      <div class="card-head"><div class="grow"><h2>{ta('escalationTitle')}</h2></div>{@render mtag('laterTag')}</div>
+      {#if !(alerts.routing?.escalation?.length)}
+        <p class="sub" style="margin:8px 0 0">{ta('escalationNone')}</p>
+      {:else}
+        {#each alerts.routing.escalation as e, i}
+          <div class="kv"><span>#{i + 1} · {e.min_threat !== undefined ? ta('threatMin', { min: e.min_threat }) : ta('dash')}</span>
+            <span class="adv-dim">{ta('targetsTo')}: {(e.targets ?? []).map((t: any) => chanName(t.provider)).join(ts('listJoin'))}</span></div>
+        {/each}
+      {/if}
+      <p class="adv-note">{ta('escalationNote')}</p>
+    </div>
+    <div class="card">
+      <h2>{ta('genaiHoldTitle')}</h2>
+      <label>{ta('genaiIdle')}
+        <input type="number" min="0" bind:value={draft.genaiIdle}
+          disabled={!!envFor('alerts.general.genai.summary_idle_time')} /></label>
+      {@render envNote('alerts.general.genai.summary_idle_time')}
+      <div class="kv"><span>{ta('genaiSchedules', { n: typed.general?.genai_schedules_enabled ?? 0 })}</span></div>
+    </div>
+  </div>
+  {@render saveBar(saveGrouping)}
+
+{:else if page === 'channels'}
+  <div class="note info"><Icon name="alert" size={18} /><span>{ta('chanProfileNote')}</span></div>
+  {#if !profiles.length}
+    <div class="card"><p class="sub" style="margin:0">{ta('chanNone')}</p></div>
+  {:else}
+    <div class="grid2">
+      {#each profiles as p}
+        <div class="card">
+          <div class="card-head">
+            <div class="grow"><h2>{chanName(p.provider)}{p.index ? ` #${p.index + 1}` : ''}
+              {#if p.title}<small class="adv-dim"> · {p.title}</small>{/if}</h2>
+              <p>{p.has_filters ? ta('filtersOn') : ta('filtersOff')}
+                {#if p.send_after_genai}· {ta('sendAfterGenai')}{/if}
+                {#if p.fallback}· {ta('fallbackTo', { name: chanName(p.fallback.provider) })}{/if}
+                {#if !p.m1_supported}· {ta('unsupportedM1')}{/if}</p></div>
+            {@render sw(p.enabled, chanName(p.provider), (v) => toggleProfile(p, v), saving)}
+          </div>
+          <h3 class="adv-h3">{ta('fieldsTitle')}</h3>
+          {#each fieldRows(p) as [k, v]}
+            <div class="kv"><span class="k">{k}</span><span class="adv-break">{v}</span></div>
+          {/each}
+          {#if p.m1_supported}
+            <div class="adv-savebar">
+              <button class="btn" onclick={() => testProfile(p)}>{ta('testSend')}</button>
+            </div>
+          {/if}
+        </div>
+      {/each}
+    </div>
+  {/if}
+  <div class="card">
+    <div class="card-head"><div class="grow"><h2>{ta('actionsTitle')}</h2></div>{@render mtag('m3Tag')}</div>
+    <p class="adv-note">{ta('actionsNote')}</p>
+  </div>
+
+{:else if page === 'reroute'}
+  <div class="note info"><Icon name="alert" size={18} /><span>{ta('readonlyNote')}</span></div>
+  <div class="card">
+    <div class="card-head"><div class="grow"><h2>{ta('chainTitle')}</h2></div>{@render mtag('m3Tag')}</div>
+    {#if !profiles.some((p) => p.fallback)}
+      <p class="sub" style="margin:8px 0 0">{ta('chainNone')}</p>
+    {:else}
+      {#each profiles.filter((p) => p.fallback) as p}
+        <div class="kv">
+          <span>{chanName(p.provider)}{p.index ? ` #${p.index + 1}` : ''}</span>
+          <span>{ta('fallbackTo', { name: chanName(p.fallback.provider) + (p.fallback.index > 0 ? ` #${p.fallback.index + 1}` : '') })}</span>
+        </div>
+      {/each}
+    {/if}
+    <p class="adv-note">{ta('chainNote')}</p>
+  </div>
+  <div class="grid2">
+    <div class="card">
+      <div class="card-head"><div class="grow"><h2>{ta('queueTitle')}</h2></div>{@render mtag('m3Tag')}</div>
+      <p class="adv-note">{ta('pendingUnknown')}</p>
+      <div class="kv"><span class="k">{ta('queueTitle')}</span>
+        <span>{general.delivery_retry?.enabled || typed.general?.delivery_retry_enabled
+          ? ta('pendingRetryOn') : ta('pendingRetryOff')}</span></div>
+      <p class="adv-note">{ta('queueNote')}</p>
+    </div>
+    <div class="card">
+      <div class="card-head"><div class="grow"><h2>{ta('backfillTitle')}</h2></div>{@render mtag('m3Tag')}</div>
+      <div class="kv"><span>{general.mqtt_backfill?.enabled ? ta('backfillOn') : ta('backfillOff')}</span></div>
+      <p class="adv-note">{ta('backfillNote')}</p>
+    </div>
+  </div>
+
+{:else if page === 'records'}
+  <div class="card">
+    <div class="adv-filters">
+      <label>{ta('filterDecision')}
+        <select bind:value={fDecision}>
+          <option value="">{ta('allOpt')}</option>
+          <option value="sent">{ta('decSent')}</option>
+          <option value="suppressed">{ta('decSuppressed')}</option>
+          <option value="failed">{ta('decFailed')}</option>
+          <option value="partial">{ta('decPartial')}</option>
+          <option value="held">{ta('decHeld')}</option>
+        </select></label>
+      <label>{ta('filterKind')}<input bind:value={fKind} placeholder="alert" /></label>
+      <label>{ta('filterCamera')}<input bind:value={fCamera} /></label>
+      <label>{ta('filterQ')}<input bind:value={fQ} /></label>
+      <button class="btn primary" onclick={() => loadRecords(0)}>
+        <Icon name="search" size={15} />{ta('searchBtn')}</button>
+      <button class="btn" disabled={!recRows?.length} onclick={exportPage}>
+        <Icon name="download" size={15} />{ta('exportBtn')}</button>
+    </div>
+    <p class="adv-note">{ta('feedbackNote')}</p>
+    {#if recError}
+      <div class="note bad"><span class="grow" style="flex:1">{ta('loadFailed')}（{recError}）</span>
+        <button class="btn small" onclick={() => loadRecords(recOffset)}>{ta('retry')}</button></div>
+    {:else if recRows === null}
+      <p class="sub">{ta('loading')}</p>
+    {:else if !recRows.length}
+      <p class="sub">{ta('recentEmpty')}</p>
+    {:else}
+      {#each recRows as r}
+        <button class="recent-row" onclick={() => openDetail(r)}>
+          <span class="grow"><b>{fmtTime(r.ts)}</b> · {r.kind || ''}{r.camera ? ` · ${r.camera}` : ''}
+            {r.label ? ` · ${r.label}` : ''}
+            {#if r.reason_code}<small class="adv-dim"> · {r.reason_code}</small>{/if}</span>
+          <span class={['tag', decTag(r.decision)]}>{decLabel(r.decision)}</span>
+        </button>
+      {/each}
+      <div class="adv-pager">
+        <span>{ta('totalCount', { n: recTotal })} · {ta('pageInfo', { page: Math.floor(recOffset / PAGE_SIZE) + 1 })}</span>
+        <button class="btn small" disabled={recOffset === 0}
+          onclick={() => loadRecords(Math.max(0, recOffset - PAGE_SIZE))}>{ta('prevPage')}</button>
+        <button class="btn small" disabled={recOffset + PAGE_SIZE >= recTotal}
+          onclick={() => loadRecords(recOffset + PAGE_SIZE)}>{ta('nextPage')}</button>
+      </div>
+    {/if}
+  </div>
+
+{:else if page === 'link'}
+  <div class="card">
+    <div class="adv-chain" role="img" aria-label={ta('pLink')}>
+      <div class="adv-node">
+        <span class={['dot', healthy && 'ok', serverSet && !healthy && 'bad', !serverSet && 'warn']}></span>
+        <b>{ta('chainFrigate')}</b>
+        <small>{!serverSet ? ta('connUnset') : healthy ? ta('segOk') : ta('segBad')}</small>
+      </div>
+      <div class="adv-arrow"></div>
+      <div class="adv-node">
+        <span class="dot ok"></span><b>{ta('chainEngine')}</b>
+        <small>{status?.ledger?.healthy === false ? ta('segBad') : ta('segOk')}</small>
+      </div>
+      <div class="adv-arrow"></div>
+      <div class="adv-node">
+        <span class={['dot',
+          (status?.channels ?? []).some((c: any) => c.enabled && c.last_status === 'failed') && 'bad',
+          (status?.channels ?? []).some((c: any) => c.enabled) && 'ok']}></span>
+        <b>{ta('chainChannels')}</b>
+        <small>{!(status?.channels ?? []).some((c: any) => c.enabled) ? ta('chanNone')
+          : (status?.channels ?? []).some((c: any) => c.enabled && c.last_status === 'failed')
+            ? ta('segBad') : ta('segOk')}</small>
+      </div>
+    </div>
+    <div class="adv-chain-sub">
+      <div class="adv-node branch">
+        <span class="dot"></span><b>{ta('chainHomekit')}</b>
+        <small>{caps?.homekit?.status ?? status?.homekit?.status ?? ta('segUnknown')} · {ta('m4Tag')}</small>
+      </div>
+    </div>
+    <div class="kv"><span class="k">{ta('connFrigate')}</span>
+      <span>{typed.frigate?.server || ta('connUnset')}</span></div>
+    <div class="kv"><span class="k">{ta('connMqtt')}</span>
+      <span>{!mqttSet ? ta('connUnset')
+        : status?.connection?.mqtt?.state === 'connected' ? ta('connOk') : ta('connBad')}
+        {#if status?.connection?.mqtt?.disconnected_for_secs}
+          · {ta('discFor', { time: durationText(status.connection.mqtt.disconnected_for_secs) })}{/if}</span></div>
+    <div class="kv"><span class="k">{ta('subsLabel')}</span>
+      <span>{status?.connection?.mqtt?.subscriptions_confirmed ? ta('subsOk') : ta('subsBad')}</span></div>
+    <div class="kv"><span class="k">{ta('camsTitle')}</span>
+      <span>{ta('camsCount', { n: cams?.cameras?.length ?? 0 })}</span></div>
+  </div>
+  <div class="grid2">
+    <div class="card">
+      <h2>{ta('heartbeatTitle')}</h2>
+      <div class="kv"><span>{raw.monitor?.enabled ? ta('heartbeatOn') : ta('heartbeatOff')}</span>
+        {#if raw.monitor?.interval}<span class="adv-dim">{raw.monitor.interval}s</span>{/if}</div>
+      <h2 style="margin-top:20px">{ta('disconnectTitle')}</h2>
+      <div class="kv"><span>{general.disconnect_alerts?.enabled ? ta('disconnectOn') : ta('disconnectOff')}</span>
+        {#if general.disconnect_alerts?.threshold_minutes}
+          <span class="adv-dim">{general.disconnect_alerts.threshold_minutes} min</span>{/if}</div>
+      <h2 style="margin-top:20px">{ta('metricsTitle')}</h2>
+      <div class="kv"><span>{typed.general?.metrics_enabled ? ta('metricsOn') : ta('metricsOff')}</span></div>
+    </div>
+    <div class="card">
+      <h2>{ta('ledgerHealth')}</h2>
+      <div class="kv"><span class="k">{ta('ledgerEntries')}</span><span>{status?.ledger?.entries ?? ta('dash')}</span></div>
+      <div class="kv"><span class="k">{ta('ledgerSkipped')}</span><span>{status?.ledger?.skipped_lines ?? ta('dash')}</span></div>
+      <div class="kv"><span class="k">{ta('ledgerError')}</span>
+        <span>{status?.ledger?.last_error ?? ta('ledgerOk')}</span></div>
+      <div class="card-head" style="margin-top:20px">
+        <div class="grow"><h2>{ta('diagPackTitle')}</h2></div>{@render mtag('m3Tag')}</div>
+      <p class="adv-note">{ta('diagPackNote')}</p>
+    </div>
+  </div>
+
+{:else if page === 'connection'}
+  <div class="note info"><Icon name="alert" size={18} />
+    <span class="grow" style="flex:1">{ta('connEditNote')}</span>
+    <button class="btn small" onclick={() => go('/simple/connect')}>{ta('goSimpleConnect')}</button></div>
+  <div class="grid2">
+    <div class="card">
+      <h2>{ta('frigateTitle')}</h2>
+      <div class="kv"><span class="k">{ta('frigateServer')}</span><span class="adv-break">{typed.frigate?.server || ta('connUnset')}</span></div>
+      <div class="kv"><span class="k">{ta('publicUrl')}</span><span class="adv-break">{typed.frigate?.public_url || ta('dash')}</span></div>
+      <div class="kv"><span class="k">{ta('ignoressl')}</span><span>{typed.frigate?.ignoressl ? ta('switchOn') : ta('switchOff')}</span></div>
+      <div class="kv"><span class="k">{ta('username')}</span><span>{typed.frigate?.username || ta('dash')}</span></div>
+      <div class="kv"><span class="k">{ts('password')}</span>
+        <span>{typed.frigate?.password_set ? ta('passwordSetNote') : ta('passwordUnsetNote')}</span></div>
+      <div class="kv"><span class="k">{ta('camsExcluded', { n: typed.cameras_exclude?.length ?? 0 })}</span>
+        <span>{(typed.cameras_exclude ?? []).join(ts('listJoin')) || ta('none')}</span></div>
+    </div>
+    <div class="card">
+      <h2>{ta('mqttTitle')}</h2>
+      <div class="kv"><span class="k">{ta('mqttEnabled')}</span><span>{typed.frigate?.mqtt_enabled ? ta('switchOn') : ta('switchOff')}</span></div>
+      <div class="kv"><span class="k">{ta('mqttServer')}</span><span class="adv-break">{typed.frigate?.mqtt_server || ta('connUnset')}</span></div>
+      <div class="kv"><span class="k">{ta('mqttPort')}</span><span>{typed.frigate?.mqtt_port ?? ta('dash')}</span></div>
+      <div class="kv"><span class="k">{ta('mqttClientId')}</span><span>{typed.frigate?.mqtt_clientid || ta('dash')}</span></div>
+      <div class="kv"><span class="k">{ta('username')}</span><span>{typed.frigate?.mqtt_username || ta('dash')}</span></div>
+      <div class="kv"><span class="k">{ts('password')}</span>
+        <span>{typed.frigate?.mqtt_password_set ? ta('passwordSetNote') : ta('passwordUnsetNote')}</span></div>
+      <div class="kv"><span class="k">{ta('mqttTopic')}</span><span>{typed.frigate?.mqtt_topic_prefix || ta('dash')}</span></div>
+      <h2 style="margin-top:20px">{ta('proxyTitle')}</h2>
+      <div class="kv"><span class="k">{ta('proxyUrl')}</span>
+        <span class="adv-break">{typed.general?.proxy_url || ta('none')}</span></div>
+      <p class="adv-note">{ta('proxyNote')}</p>
+    </div>
+  </div>
+
+{:else if page === 'homekit'}
+  <div class="card">
+    <div class="card-head"><div class="grow"><h2>{ta('hkTitle')}</h2><p>{ta('hkNote')}</p></div>
+      {@render mtag('m4Tag')}</div>
+    <div class="kv"><span class="k">{ta('hkStatus')}</span>
+      <span>{caps?.homekit?.status ?? status?.homekit?.status ?? ta('segUnknown')}</span></div>
+    <div class="kv"><span class="k">HomeKit</span>
+      <span>{typed.controls_homekit_enabled ? ta('switchOn') : ta('switchOff')}</span></div>
+  </div>
+  <div class="grid2">
+    <div class="card">
+      <h2>{ta('hkSwitches')}</h2>
+      {#each switchRows as r}
+        <div class="kv"><span>{r.name} <small class="adv-dim">{r.slug}</small></span>
+          <span class="adv-dim">{r.aid !== undefined ? ta('aidLabel', { n: r.aid }) : ta('dash')}
+            · {r.enabled ? ta('switchOn') : ta('switchOff')}</span></div>
+      {/each}
+      <h2 style="margin-top:20px">{ta('sensorsTitle')}</h2>
+      {#if !sensors.length}<p class="sub" style="margin:8px 0 0">{ta('sensorsNone')}</p>
+      {:else}
+        {#each sensors as [slug, r]}
+          <div class="kv"><span>{r.name || slug}</span>
+            <span class="adv-dim">{r.aid !== undefined ? ta('aidLabel', { n: r.aid }) : ''}</span></div>
+        {/each}
+      {/if}
+    </div>
+    <div class="card">
+      <h2>{ta('mqttSwitchTitle')}</h2>
+      <div class="kv"><span class="k">{ta('controlsMqtt')}</span>
+        <span>{typed.controls_mqtt_enabled ? ta('switchOn') : ta('switchOff')}</span></div>
+      <div class="kv"><span class="k">{ta('controlsTopic')}</span>
+        <span>{typed.controls_topic_prefix || ta('dash')}</span></div>
+      <p class="adv-note">{ta('haNote')}</p>
+    </div>
+  </div>
+
+{:else if page === 'system'}
+  <div class="grid2">
+    <div class="card">
+      <div class="card-head"><div class="grow"><h2>{ta('backupTitle')}</h2></div>{@render mtag('m3Tag')}</div>
+      <p class="adv-note">{ta('backupNote')}</p>
+      <h2 style="margin-top:20px">{ta('passwordTitle')}</h2>
+      <div class="kv"><span>{caps?.auth?.enabled ? ta('passwordOn') : ta('passwordOff')}</span>
+        <button class="btn small" onclick={openSettings}>{ta('openSettings')}</button></div>
+      <h2 style="margin-top:20px">{ta('updateTitle')}</h2>
+      <div class="kv"><span class="k">{ta('versionLabel')}</span><span>{caps?.version ?? status?.version ?? ta('dash')}</span></div>
+      <p class="adv-note">{ta('updateNote')}</p>
+    </div>
+    <div class="card">
+      <h2>{ta('languageTitle')}</h2>
+      <div class="kv"><span class="k">{ts('language')}</span>
+        <span class="seg" role="group" aria-label={ts('language')}>
+          <button class={[lang === 'zh' && 'on']} onclick={() => changeLang('zh')}>中文</button>
+          <button class={[lang === 'en' && 'on']} onclick={() => changeLang('en')}>English</button>
+        </span></div>
+      <label>{ta('themeLabel')}
+        <select value={theme} onchange={(e) => setTheme((e.currentTarget as HTMLSelectElement).value)}>
+          <option value="system">{ts('themeSystem')}</option>
+          <option value="light">{ts('themeLight')}</option>
+          <option value="dark">{ts('themeDark')}</option>
+        </select></label>
+      <h2 style="margin-top:20px">{ta('modeTitle')}</h2>
+      <p class="adv-note">{ta('modeNote')}</p>
+      <button class="btn" onclick={switchSimple}>{ts('simpleMode')}</button>
+    </div>
+  </div>
+  <div class="card">
+    <h2>{ta('migration')}</h2>
+    <p class="sub" style="margin:6px 0 0">{ta('migrationSub')}</p>
+    {#if migError}
+      <div class="note bad"><span>{ta('loadFailed')}（{migError}）</span></div>
+    {:else if !migration}
+      <p class="sub">{ta('loading')}</p>
+    {:else}
+      <details style="margin-top:12px">
+        <summary>{ts('migrationRaw')}</summary>
+        <pre class="report">{JSON.stringify(migration, null, 2)}</pre>
+      </details>
+    {/if}
+  </div>
+  <div class="card">
+    <h2>{ta('connectSignals')}</h2>
+    <div class="kv"><span class="k">{ta('attempts')}</span><span>{signals().attempts ?? 0}</span></div>
+    <div class="kv"><span class="k">{ta('failures')}</span><span>{signals().failures ?? 0}</span></div>
+    <div class="kv"><span class="k">{ta('lastStep')}</span><span>{
+      signals().lastStep === 'frigate' ? ts('signalStepFrigate')
+      : signals().lastStep === 'message-server' ? ts('signalStepMsg')
+      : ts('signalStepNone')}</span></div>
+  </div>
+{/if}
+
+{#if recDetail}
+  <div class="modal-bg" role="dialog" aria-modal="true" aria-label={ta('detailTitle')}>
+    <div class="modal">
+      <h2>{ta('detailTitle')}</h2>
+      <div class="kv"><span class="k">{ta('timeLabel')}</span><span>{fmtTime(recDetail.ts)}</span></div>
+      <div class="kv"><span class="k">{ta('kindLabel')}</span><span>{recDetail.kind || ta('dash')}</span></div>
+      <div class="kv"><span class="k">{ta('filterDecision')}</span>
+        <span class={['tag', decTag(recDetail.decision)]}>{decLabel(recDetail.decision)}</span></div>
+      {#if recDetail.camera}<div class="kv"><span class="k">{ta('cameraLabel')}</span><span>{recDetail.camera}</span></div>{/if}
+      {#if recDetail.label}<div class="kv"><span class="k">{ta('labelLabel')}</span><span>{recDetail.label}</span></div>{/if}
+      {#if recDetail.reason_code}
+        <div class="kv"><span class="k">{ta('reasonLabel')}</span><span>{recDetail.reason_code}</span></div>
+      {/if}
+      {#if recDetail.why_not_pushed}
+        <div class="note info"><Icon name="layers" size={18} /><span>
+          {lang === 'zh' ? (recDetail.why_not_pushed.text_zh ?? recDetail.why_not_pushed.zh) : (recDetail.why_not_pushed.text_en ?? recDetail.why_not_pushed.en)}
+          {#if recDetail.why_not_pushed.source}
+            <br /><small>{ta('sourceLabel')}: {recDetail.why_not_pushed.source}</small>{/if}
+        </span></div>
+      {/if}
+      {#if recDetail.gates?.length}
+        <h3 class="adv-h3">{ta('gatesTitle')}</h3>
+        {#each recDetail.gates as g}
+          <div class="kv"><span>{g.gate}{#if g.detail} <small class="adv-dim">{g.detail}</small>{/if}</span>
+            <span class={['tag', g.outcome === 'pass' ? 'ok' : g.outcome === 'drop' ? 'bad' : 'grey']}>{g.outcome}</span></div>
+        {/each}
+      {/if}
+      {#if recDetail.deliveries?.length}
+        <h3 class="adv-h3">{ta('deliveriesTitle')}</h3>
+        {#each recDetail.deliveries as d}
+          <div class="kv"><span>{chanName(d.provider)}{d.index ? ` #${d.index + 1}` : ''}
+            {#if d.detail} <small class="adv-dim">{d.detail}</small>{/if}</span>
+            <span class={['tag', d.status === 'sent' ? 'ok' : d.status === 'failed' ? 'bad' : 'grey']}>{d.status}</span></div>
+        {/each}
+      {/if}
+      <p class="adv-note">{ta('feedbackNote')}</p>
+      <div class="actions" style="justify-content:flex-start;gap:8px;flex-wrap:wrap">
+        <button class={['btn', recDetail.feedback === 'useful' && 'primary']}
+          onclick={() => markFeedback('useful')}>{ta('feedbackUseful')}</button>
+        <button class={['btn', recDetail.feedback === 'false_alarm' && 'primary']}
+          onclick={() => markFeedback('false_alarm')}>{ta('feedbackFalseAlarm')}</button>
+        {#if recDetail.feedback}
+          <button class="btn" onclick={() => markFeedback('')}>{ta('feedbackWithdraw')}</button>
+        {/if}
+      </div>
+      <div class="actions">
+        <button class="btn primary" onclick={() => (recDetail = null)}>{ta('closeBtn')}</button>
+      </div>
+    </div>
+  </div>
+{/if}
