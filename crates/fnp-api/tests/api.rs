@@ -320,3 +320,70 @@ async fn reconcile_ignores_client_list_and_creates_nothing_without_engine() {
         "client list leaked into switches: {body}"
     );
 }
+
+async fn call_raw(
+    app: axum::Router,
+    uri: &str,
+    headers: Vec<(&str, &str)>,
+) -> (StatusCode, axum::http::HeaderMap, Vec<u8>) {
+    let mut builder = Request::builder().method("GET").uri(uri);
+    for (k, v) in headers {
+        builder = builder.header(k, v);
+    }
+    let resp = app
+        .oneshot(builder.body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    let status = resp.status();
+    let headers = resp.headers().clone();
+    let bytes = axum::body::to_bytes(resp.into_body(), 4 << 20)
+        .await
+        .unwrap()
+        .to_vec();
+    (status, headers, bytes)
+}
+
+#[tokio::test]
+async fn spa_shell_fallback_cache_and_csp() {
+    let app = app_with(
+        "frigate:\n  server: http://f:5000\n",
+        &fixture("switches/sample-data.json"),
+        "simple",
+    );
+    for uri in [
+        "/",
+        "/simple/home",
+        "/simple/channels",
+        "/advanced",
+        "/wizard/2",
+    ] {
+        let (status, headers, bytes) = call_raw(app.clone(), uri, vec![]).await;
+        assert_eq!(status, StatusCode::OK, "{uri}");
+        assert_eq!(headers["cache-control"], "no-cache", "{uri}");
+        let csp = headers["content-security-policy"].to_str().unwrap();
+        assert!(csp.contains("default-src 'self'"), "{csp}");
+        assert!(!csp.contains("unsafe-eval"), "{csp}");
+        let html = String::from_utf8_lossy(&bytes);
+        assert!(html.contains("/assets/"), "{uri} serves SPA shell");
+    }
+    // Unknown API paths are JSON 404, never the SPA shell.
+    let (status, _, bytes) = call_raw(app.clone(), "/api/v1/nope", vec![]).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert!(String::from_utf8_lossy(&bytes).contains("not_found"));
+    // Hashed asset: immutable cache + gzip variant when accepted.
+    let (_, _, index) = call_raw(app.clone(), "/", vec![]).await;
+    let html = String::from_utf8_lossy(&index).into_owned();
+    let start = html.find("/assets/").unwrap();
+    let asset = &html[start..html[start..].find('"').unwrap() + start];
+    let (status, headers, _) = call_raw(app.clone(), asset, vec![]).await;
+    assert_eq!(status, StatusCode::OK, "{asset}");
+    assert_eq!(
+        headers["cache-control"],
+        "public, max-age=31536000, immutable"
+    );
+    let (status, headers, gz) =
+        call_raw(app.clone(), asset, vec![("accept-encoding", "gzip")]).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers["content-encoding"], "gzip");
+    assert_eq!(&gz[..2], &[0x1f, 0x8b], "gzip magic");
+}

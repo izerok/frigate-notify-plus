@@ -1,9 +1,10 @@
-//! HTTP API (axum). R1 surface plus R2: connection test/probe,
+//! HTTP API (axum) plus the embedded R3 simple-mode SPA. R1 surface plus R2: connection test/probe,
 //! channel test send, status, simple records, recent changes with
 //! real thumbnail proxy, server-side camera reconcile and scheduled
 //! summary run. The full 77+15 legacy route surface is restored
 //! across M2/M3 (SPEC §3.1); nothing here fakes a result.
 
+pub mod assets;
 pub mod services;
 pub use services::{NoopServices, ServiceError, Services};
 
@@ -74,7 +75,6 @@ impl AppState {
 
 pub fn router(state: AppState) -> Router {
     Router::new()
-        .route("/", get(root))
         .route("/api/capabilities", get(capabilities))
         .route("/api/v1/capabilities", get(capabilities))
         .route("/api/v1/healthz", get(healthz))
@@ -108,6 +108,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/cameras", get(get_cameras))
         .route("/api/v1/summaries", get(get_summaries))
         .route("/api/v1/summaries/{id}/run", post(run_summary))
+        .fallback(get(assets::fallback))
         .layer(middleware::from_fn_with_state(state.clone(), auth_gate))
         .with_state(state)
 }
@@ -216,17 +217,6 @@ fn error_response(status: StatusCode, code: &str, message: &str) -> Response {
         .into_response()
 }
 
-async fn root() -> impl IntoResponse {
-    (
-        StatusCode::OK,
-        [("content-type", "text/plain; charset=utf-8")],
-        format!(
-            "frigate-notify-plus {} (Rust rewrite, M1 R2: API only, frontend lands in R3)\n",
-            fnp_core::VERSION
-        ),
-    )
-}
-
 async fn healthz() -> impl IntoResponse {
     Json(json!({"status": "ok", "version": fnp_core::VERSION}))
 }
@@ -275,7 +265,7 @@ async fn capabilities(State(state): State<AppState>, headers: HeaderMap) -> impl
             "config_patch_advanced": true,
             "migration_report": true,
             "switches_m1_boundary": true,
-            "frontend": false,
+            "frontend": true,
             "mqtt_ingest": true,
             "channel_send": true,
             "ledger": true,
@@ -284,7 +274,6 @@ async fn capabilities(State(state): State<AppState>, headers: HeaderMap) -> impl
             "homekit_protocol": false,
         },
         "known_limitations": [
-            "frontend_not_delivered_r3",
             "homekit_protocol_not_delivered",
             "advanced_funnel_m2_quiet_mute_cooldown_routing",
             "five_channels_unsupported_m1",

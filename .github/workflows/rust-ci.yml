@@ -6,6 +6,7 @@ on:
     paths:
       - "crates/**"
       - "fixtures/**"
+      - "web/**"
       - "Cargo.toml"
       - "Cargo.lock"
       - "rust-toolchain.toml"
@@ -14,6 +15,7 @@ on:
     paths:
       - "crates/**"
       - "fixtures/**"
+      - "web/**"
       - "Cargo.toml"
       - "Cargo.lock"
       - "rust-toolchain.toml"
@@ -23,6 +25,36 @@ permissions:
   contents: read
 
 jobs:
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.34.11
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - name: install (frozen lockfile)
+        run: pnpm install --frozen-lockfile
+      - name: typecheck (zh/en key parity is a compile error)
+        run: pnpm run typecheck
+      - name: simple vocabulary audit (SPEC 1.4)
+        run: pnpm run audit:vocab
+      - name: build (gzip budget enforced in script)
+        run: pnpm run build
+      - name: committed dist is fresh
+        run: |
+          cd ..
+          git diff --exit-code -- web/dist || {
+            echo "web/dist is stale: run pnpm build in web/ and commit the result"
+            exit 1
+          }
   rust:
     runs-on: ubuntu-latest
     steps:
