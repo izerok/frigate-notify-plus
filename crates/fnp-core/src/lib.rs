@@ -185,7 +185,7 @@ mod tests {
 
     #[test]
     fn version_is_rs1() {
-        assert_eq!(VERSION, "v1.0.0-rc.1");
+        assert_eq!(VERSION, "v1.0.0-rc.2");
     }
 
     #[test]

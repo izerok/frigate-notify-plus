@@ -48,8 +48,11 @@ pub struct AppState {
     /// `simple` for a fresh data dir, `advanced` when legacy data was
     /// detected (SPEC §1.2). The frontend persists its own choice.
     pub default_mode: &'static str,
-    pub homekit: Arc<fnp_homekit::NullHomeKit>,
     pub services: Arc<dyn Services>,
+    /// Resolved `homekit/` pairing directory (runtime resolves it
+    /// once so the bridge and the sealed export/import can never
+    /// disagree about where the identity lives).
+    pub homekit_dir: Option<std::path::PathBuf>,
     /// True data directory when the runtime passes it through;
     /// backup/diagnostics path derivation falls back to
     /// $FN_DATA_DIR, then the config directory.
@@ -70,8 +73,8 @@ impl AppState {
             switches: Arc::new(Mutex::new(switches)),
             auth: Arc::new(Mutex::new(auth)),
             default_mode,
-            homekit: Arc::new(fnp_homekit::NullHomeKit),
             services: Arc::new(NoopServices),
+            homekit_dir: None,
             data_dir: None,
             update_cache: Arc::new(tokio::sync::Mutex::new(
                 fnp_frigate::update::UpdateCheckState::default(),
@@ -86,6 +89,11 @@ impl AppState {
 
     pub fn with_data_dir(mut self, data_dir: std::path::PathBuf) -> Self {
         self.data_dir = Some(data_dir);
+        self
+    }
+
+    pub fn with_homekit_dir(mut self, homekit_dir: std::path::PathBuf) -> Self {
+        self.homekit_dir = Some(homekit_dir);
         self
     }
 }
@@ -151,6 +159,19 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/controls/channel", post(set_channel))
         .route("/api/v1/controls/switches", post(create_switch))
         .route("/api/v1/controls/mqtt", get(get_controls_mqtt))
+        // M4 HomeKit: detail (setup code/URI) and pairing
+        // operations sit behind the same auth gate as every
+        // other /api/ route; capabilities only ever carries the
+        // public status without setup material.
+        .route("/api/v1/controls/homekit", get(get_controls_homekit))
+        .route(
+            "/api/v1/controls/homekit/forget-pairings",
+            post(homekit_forget_pairings),
+        )
+        .route(
+            "/api/v1/controls/homekit/reset-identity",
+            post(homekit_reset_identity),
+        )
         .route("/api/v1/controls/scenes", get(get_scenes).post(post_scene))
         .route(
             "/api/v1/controls/scenes/{slug}",
@@ -407,14 +428,12 @@ async fn version() -> impl IntoResponse {
 }
 
 async fn capabilities(State(state): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
-    use fnp_homekit::HomeKitBridge;
     let token = token_from(&headers);
     let (auth_enabled, authenticated) = {
         let mut auth = lock(&state.auth);
         (auth.enabled(), auth.authenticated(&token))
     };
-    let config = lock(&state.config);
-    let typed = config.typed();
+    let typed = lock(&state.config).typed();
     let enabled_profiles: Vec<String> = if authenticated {
         typed
             .profiles
@@ -425,6 +444,18 @@ async fn capabilities(State(state): State<AppState>, headers: HeaderMap) -> impl
     } else {
         vec![]
     };
+    // Public HomeKit status only: the setup code/URI live behind
+    // auth on GET /controls/homekit, never here. (Config lock is
+    // already released: the engine re-reads typed config inside
+    // homekit_public, and a held std Mutex would deadlock.)
+    let mut homekit = state.services.homekit_public();
+    if let Some(obj) = homekit.as_object_mut() {
+        obj.insert("enabled".into(), json!(typed.controls_homekit_enabled));
+        if !typed.controls_homekit_enabled {
+            obj.insert("available".into(), json!(false));
+            obj.insert("status".into(), json!("disabled"));
+        }
+    }
     Json(json!({
         "version": fnp_core::VERSION,
         "default_mode": state.default_mode,
@@ -440,7 +471,7 @@ async fn capabilities(State(state): State<AppState>, headers: HeaderMap) -> impl
         },
         "channels": fnp_channels::catalogue(),
         "enabled_profiles": enabled_profiles,
-        "homekit": state.homekit.status(),
+        "homekit": homekit,
         "features": {
             "config_patch_simple": true,
             "config_patch_advanced": true,
@@ -469,10 +500,9 @@ async fn capabilities(State(state): State<AppState>, headers: HeaderMap) -> impl
             "monitor_test": true,
             "channels_meta": true,
             "telegram_buttons": true,
-            "homekit_protocol": false,
+            "homekit_protocol": true,
         },
         "known_limitations": [
-            "homekit_protocol_not_delivered",
             "matrix_e2ee_unsupported",
             "smtp_authtype_longtail_unsupported",
             "smtp_proxy_not_supported",
@@ -1507,6 +1537,72 @@ async fn actions_status(State(state): State<AppState>) -> Response {
 async fn get_controls_mqtt(State(state): State<AppState>) -> Response {
     match state.services.controls_mqtt().await {
         Ok(value) => Json(value).into_response(),
+        Err(e) => service_error_response(e),
+    }
+}
+
+/// `GET /api/v1/controls/homekit` — authenticated bridge detail:
+/// pairing state, setup code/URI, config number and the read-only
+/// aid inventory. Never reachable without console auth when a
+/// password is set (auth_gate covers every /api/ path).
+async fn get_controls_homekit(State(state): State<AppState>) -> Response {
+    match state.services.homekit_detail().await {
+        Ok(value) => Json(value).into_response(),
+        Err(e) => service_error_response(e),
+    }
+}
+
+fn homekit_confirmed(body: &Option<Json<JsonValue>>) -> bool {
+    body.as_ref()
+        .and_then(|Json(v)| v.get("confirm"))
+        .and_then(|v| v.as_bool())
+        == Some(true)
+}
+
+async fn homekit_forget_pairings(
+    State(state): State<AppState>,
+    body: Option<Json<JsonValue>>,
+) -> Response {
+    if !homekit_confirmed(&body) {
+        return error_response(
+            StatusCode::BAD_REQUEST,
+            "confirmation_required",
+            "forgetting all HomeKit pairings requires {\"confirm\": true}",
+        );
+    }
+    match state.services.homekit_forget_pairings().await {
+        Ok(value) => {
+            state.services.record_system(
+                "api",
+                "homekit pairings forgotten (pair-setup reopened)",
+                vec!["controls.homekit".to_string()],
+            );
+            Json(value).into_response()
+        }
+        Err(e) => service_error_response(e),
+    }
+}
+
+async fn homekit_reset_identity(
+    State(state): State<AppState>,
+    body: Option<Json<JsonValue>>,
+) -> Response {
+    if !homekit_confirmed(&body) {
+        return error_response(
+            StatusCode::BAD_REQUEST,
+            "confirmation_required",
+            "resetting the HomeKit identity requires {\"confirm\": true}; every controller must pair again with the new setup code",
+        );
+    }
+    match state.services.homekit_reset_identity().await {
+        Ok(value) => {
+            state.services.record_system(
+                "api",
+                "homekit identity reset (new setup code, all pairings deleted)",
+                vec!["controls.homekit".to_string()],
+            );
+            Json(value).into_response()
+        }
         Err(e) => service_error_response(e),
     }
 }

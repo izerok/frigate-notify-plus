@@ -261,7 +261,7 @@ async fn capabilities_no_five_channel_limitation() {
     let text = body.to_string();
     assert!(!text.contains("five_channels_unsupported"), "{text}");
     assert_eq!(body["features"]["delivery_queue"], json!(true));
-    assert_eq!(body["version"], json!("v1.0.0-rc.1"));
+    assert_eq!(body["version"], json!("v1.0.0-rc.2"));
     let channels = body["channels"].as_array().unwrap();
     assert_eq!(channels.len(), 12);
     assert!(channels.iter().all(|c| c["supported"] == json!(true)));
@@ -428,7 +428,7 @@ async fn update_check_error_alias_and_diagnostics_bundle() {
     let app = app_in(&dir);
     let (status, body) = call_json(app.clone(), "GET", "/api/v1/update-check", None).await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["current"], json!("v1.0.0-rc.1"));
+    assert_eq!(body["current"], json!("v1.0.0-rc.2"));
     assert!(body.get("error").is_some(), "{body}");
     assert_eq!(body["error"], body["check_error"]);
     let (status, _, bytes) = call_raw(

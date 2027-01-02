@@ -466,7 +466,7 @@ impl SealedPaths {
             ));
         }
         warnings.push(
-            "restart or resync the HomeKit bridge so it picks up the imported pairing identity"
+            "the HomeKit bridge restarts onto the imported pairing identity automatically when enabled; when disabled it picks it up on next enable"
                 .to_string(),
         );
         Ok(SealedImportInfo {

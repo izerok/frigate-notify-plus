@@ -1,11 +1,13 @@
 //! Assembly: resolve the data directory, load config/switches/auth,
-//! decide `default_mode`, serve the API and run the R2 engine
-//! (MQTT ingest, judgement, 7 channels, scheduled summaries,
-//! ledger). HomeKit stays Null in M1 and says so.
+//! decide `default_mode`, serve the API and run the engine
+//! (MQTT ingest, judgement, 12 channels, scheduled summaries,
+//! ledger, and the M4 HomeKit bridge when
+//! `alerts.controls.homekit_enabled` is on).
 
 pub mod actions;
 pub mod delivery;
 pub mod engine;
+pub mod homekit;
 pub mod shadow;
 pub use delivery::QueueApiError;
 pub use engine::Engine;
@@ -17,6 +19,10 @@ pub struct RuntimeOptions {
     pub data_dir: Option<PathBuf>,
     pub config_file: Option<PathBuf>,
     pub port: Option<u16>,
+    /// HomeKit HAP port override (tests); production is 51826.
+    pub homekit_port: Option<u16>,
+    /// HomeKit mDNS override (tests/sandboxes); production on.
+    pub homekit_mdns: Option<bool>,
 }
 
 pub struct Loaded {
@@ -31,8 +37,9 @@ pub struct Loaded {
 
 /// Detect v0.27 migration data for `default_mode` (SPEC §1.2).
 /// Presence checks only: `homekit/` is stat'ed for existence in the
-/// two places it can live (DataDir and config directory) but never
-/// opened, read or written in M1 (zero-touch, SPEC §4.4). An empty
+/// two places it can live (DataDir and config directory); the
+/// bridge itself opens it later, and only when HomeKit is
+/// enabled (SPEC §4.4). An empty
 /// or untouched sample config alone does not make an install
 /// "legacy"; any other data file does.
 pub fn detect_legacy(
@@ -158,6 +165,14 @@ pub fn load(options: &RuntimeOptions) -> Result<Loaded, String> {
         default_mode,
         "loaded data directory"
     );
+    // Resolve the pairing directory exactly once: wherever it
+    // already lives wins (data dir, else config dir in Go
+    // layouts), defaulting to the data dir. The bridge and the
+    // sealed export/import share this resolution.
+    let homekit_dir = [data_dir.join("homekit"), config_dir.join("homekit")]
+        .into_iter()
+        .find(|d| d.is_dir())
+        .unwrap_or_else(|| data_dir.join("homekit"));
     let state = fnp_api::AppState::new(config, switches, auth, default_mode);
     let engine = Engine::new(
         state.config.clone(),
@@ -165,9 +180,15 @@ pub fn load(options: &RuntimeOptions) -> Result<Loaded, String> {
         data_dir.clone(),
         default_mode,
     )?;
+    engine.configure_homekit(
+        homekit_dir.clone(),
+        options.homekit_port.unwrap_or(fnp_homekit::HAP_PORT),
+        options.homekit_mdns.unwrap_or(true),
+    );
     let state = state
         .with_services(engine.clone() as std::sync::Arc<dyn fnp_api::Services>)
-        .with_data_dir(data_dir.clone());
+        .with_data_dir(data_dir.clone())
+        .with_homekit_dir(homekit_dir);
     Ok(Loaded {
         state,
         engine,
@@ -191,9 +212,10 @@ pub async fn serve(options: RuntimeOptions) -> Result<(), String> {
     loaded.engine.start();
     if !loaded.api_enabled {
         tracing::warn!(
-            "app.api.enabled=false: API not started; engine (MQTT/channels/summaries) running"
+            "app.api.enabled=false: API not started; engine (MQTT/channels/summaries/HomeKit) running"
         );
         shutdown_signal().await;
+        loaded.engine.shutdown_homekit().await;
         return Ok(());
     }
     // Dual-stack first ([::] accepts IPv4-mapped on Linux), IPv4
@@ -209,8 +231,10 @@ pub async fn serve(options: RuntimeOptions) -> Result<(), String> {
                 (l, addr)
             }
         };
-    tracing::info!(addr = %addr, version = fnp_core::VERSION, "API listening (R2: MQTT/channels/summaries/ledger live, HomeKit Null)");
-    axum_serve(listener, fnp_api::router(loaded.state)).await
+    tracing::info!(addr = %addr, version = fnp_core::VERSION, "API listening (MQTT/channels/summaries/ledger/HomeKit live)");
+    let result = axum_serve(listener, fnp_api::router(loaded.state)).await;
+    loaded.engine.shutdown_homekit().await;
+    result
 }
 
 async fn shutdown_signal() {

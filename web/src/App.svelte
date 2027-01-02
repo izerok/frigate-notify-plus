@@ -14,13 +14,25 @@
   let lang = $state<Lang>(ls.get('fnp_lang_v1') === 'en' ? 'en' : 'zh');
   const t = (k: SimpleKey, vars: Record<string, string | number> = {}) => fmt(dict[lang].simple[k], vars);
   const ta = (k: AdvKey) => dict[lang].adv[k];
-  let theme = $state(ls.get('fnp_theme_v1') ?? 'system');
-  function applyTheme() {
+  // Carbon theme: new installs / no stored preference default to
+  // light; an explicitly chosen preference is never overwritten.
+  // 'system' leaves data-theme unset so the CSS media query
+  // tracks prefers-color-scheme live.
+  const storedTheme = ls.get('fnp_theme_v1');
+  // Legacy theme names map onto light/dark/system by keyword
+  // instead of all collapsing to light.
+  let theme = $state(
+    storedTheme === 'dark' || storedTheme === 'system' || storedTheme === 'light'
+      ? storedTheme
+      : storedTheme?.includes('dark') ? 'dark'
+      : storedTheme?.includes('system') || storedTheme?.includes('auto') ? 'system'
+      : 'light');
+  function applyTheme(persist = true) {
     if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme;
     else delete document.documentElement.dataset.theme;
-    ls.set('fnp_theme_v1', theme);
+    if (persist) ls.set('fnp_theme_v1', theme);
   }
-  applyTheme();
+  applyTheme(false);
 
   let route = $state(location.pathname + location.hash);
   let caps = $state<any>(null);
@@ -214,8 +226,17 @@
   async function loadAll() {
     caps = await api.capabilities();
     if (caps.auth?.enabled && !caps.auth?.authenticated) { booted = true; return; }
+    // Core state (config/status/controls) is fatal if unreadable.
+    // Cameras/recent/summaries degrade to honest empty markers:
+    // zero configuration is a normal first-run state and must
+    // reach the setup wizard, never a "service not ready" wall
+    // (rc.1 field report: cameras 503 on an unconfigured install
+    // failed the whole boot).
     const [c, s, ct, cm, rc, sm] = await Promise.all([
-      api.config(), api.status(), api.controls(), api.cameras(), api.recent(8), api.summaries(),
+      api.config(), api.status(), api.controls(),
+      api.cameras().catch(() => ({ cameras: [], source: 'unavailable', configured: false })),
+      api.recent(8).catch(() => ({ recent: [] })),
+      api.summaries().catch(() => ({ summaries: [] })),
     ]);
     cfg = c; status = s; controls = ct; cams = cm; recent = rc.recent ?? []; summaries = sm.summaries ?? [];
     const cfgLang: Lang = c.typed?.general?.language === 'en' ? 'en' : 'zh';
@@ -527,13 +548,28 @@
     } catch (e) { showToast(errText(e), false); }
   }
   async function toggleCamera(cam: any, next: boolean) {
+    // A missing slug is a contract bug, not a save: say so
+    // instead of POSTing /switches/undefined and swallowing
+    // the 404 into a fake "saved" (rc.1 field bug).
+    if (!cam?.switch_slug) { showToast(t('cameraSwitchMissing'), false); return; }
     try {
       await api.setSwitch(cam.switch_slug, next);
       cams = await api.cameras();
+      showToast(t('saved'));
     } catch (e) {
       if (e instanceof ApiError && e.status === 404) {
-        try { await api.reconcile(); cams = await api.cameras(); showToast(t('saved')); return; }
-        catch (e2) { showToast(errText(e2), false); return; }
+        // Dedicated row not created yet: reconcile creates it,
+        // then retry the actual toggle before claiming saved.
+        try {
+          await api.reconcile();
+          cams = await api.cameras();
+          const fresh = (cams?.cameras ?? []).find((c: any) => c.id === cam.id);
+          if (!fresh?.switch_slug) throw e;
+          await api.setSwitch(fresh.switch_slug, next);
+          cams = await api.cameras();
+          showToast(t('saved'));
+          return;
+        } catch (e2) { showToast(errText(e2), false); return; }
       }
       showToast(errText(e), false);
     }
@@ -781,7 +817,7 @@
       const secs = status?.connection?.mqtt?.disconnected_for_secs;
       return { title: t('statusDisconnected'), sub: t('statusDisconnectedSub') + (secs ? ` · ${t('disconnectedFor', { time: durationText(secs) })}` : ''), tone: 'bad' };
     }
-    if (cams?.source === 'unavailable') {
+    if (cams?.source === 'unavailable' && cams?.configured !== false) {
       return { title: t('statusCameraListBad'), sub: t('statusCameraListBadSub'), tone: 'bad' };
     }
     if (!enabledSupported.length) return { title: t('statusNoChannel'), sub: t('statusNoChannelSub'), tone: 'warn' };
@@ -994,11 +1030,17 @@
   {#if !camRows.length}
     <div class="empty">
       <Icon name="video" size={36} />
-      <h3>{cams?.source === 'unavailable' ? t('cameraUnavailable') : t('cameraZero')}</h3>
-      <p>{cams?.source === 'unavailable'
+      <h3>{cams?.source === 'unconfigured' ? t('cameraUnconfigured')
+        : cams?.source === 'unavailable' ? t('cameraUnavailable') : t('cameraZero')}</h3>
+      <p>{cams?.source === 'unconfigured' ? t('cameraUnconfiguredSub')
+        : cams?.source === 'unavailable'
         ? (healthy ? t('cameraListBadButConnected') : t('cameraUnavailableSub'))
         : t('cameraZeroSub')}</p>
-      <button class="btn" onclick={async () => { cams = await api.cameras().catch(() => cams); }}><Icon name="refresh" size={16} />{t('redetect')}</button>
+      {#if cams?.source === 'unconfigured'}
+        <button class="btn primary" onclick={() => go('/simple/connect')}>{t('goConnect')}</button>
+      {:else}
+        <button class="btn" onclick={async () => { cams = await api.cameras().catch(() => cams); }}><Icon name="refresh" size={16} />{t('redetect')}</button>
+      {/if}
     </div>
   {:else}
     {#each camRows as cam}
@@ -1284,10 +1326,10 @@
             </div>
             {@render envNote('alerts.general.language')}
             <label for="set-theme">{t('theme')}</label>
-            <select id="set-theme" bind:value={theme} onchange={applyTheme}>
-              <option value="system">{t('themeSystem')}</option>
+            <select id="set-theme" bind:value={theme} onchange={() => applyTheme()}>
               <option value="light">{t('themeLight')}</option>
               <option value="dark">{t('themeDark')}</option>
+              <option value="system">{t('themeSystem')}</option>
             </select>
             <label for="set-pw">{caps?.auth?.enabled ? t('changePassword') : t('consolePassword')}</label>
             {#if caps?.auth?.enabled}

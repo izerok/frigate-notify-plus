@@ -10,7 +10,8 @@ fn print_help() {
          Config:   --config / FN_CONFIGFILE (default: <data-dir>/config.yml).\n\
          Port:     --port / FN_APP__API__PORT / app.api.port (default 8000).\n\
          switches.json and auth.json live next to the config file;\n\
-         homekit/ is only read/written by explicit sealed export/import.",
+         homekit/ holds the HomeKit pairing identity (bridge on :51826\n\
+         when alerts.controls.homekit_enabled is on; mDNS needs host networking).",
         fnp_runtime_version()
     );
 }

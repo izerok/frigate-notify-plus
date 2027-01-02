@@ -592,6 +592,8 @@ alerts:
         data_dir: Some(dir.clone()),
         config_file: None,
         port: Some(18099),
+        homekit_port: Some(0),
+        homekit_mdns: Some(false),
     })
     .unwrap();
     *loaded.engine.snapshot_retry_interval.lock().unwrap() = Duration::from_millis(50);

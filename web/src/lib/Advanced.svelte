@@ -10,6 +10,7 @@
     CHANNEL_IGNORESSL, COMMON, MORE, download } from './api';
   import { dict, fmt, type Lang, type AdvKey, type SimpleKey } from './i18n';
   import { advPageOf, advGroupOf, advPath } from './advanced';
+  import { qrSvgPath } from './qr';
 
   let { page, lang, cfg, status, controls, cams, caps, go, reload, toast,
     openSettings, theme, setTheme, changeLang, switchSimple, signals,
@@ -931,6 +932,100 @@
     } catch (e) { toast(ta('actionFailed', { code: errCode(e) }), false); }
     finally { backupBusy = false; }
   }
+
+
+  // ---------- HomeKit (M4): bridge detail + pairing ops ----------
+  let hk = $state<any>(null);
+  let hkMqtt = $state<any>(null);
+  let hkError = $state('');
+  let hkBusy = $state(false);
+  async function loadHomekit() {
+    try { hk = await api.homekit(); hkError = ''; }
+    catch (e) { hk = null; hkError = errCode(e); }
+    try { hkMqtt = await api.controlsMqtt(); } catch { hkMqtt = null; }
+  }
+  let hkFor = '';
+  $effect(() => {
+    if (page === 'homekit' && hkFor !== 'homekit') { hkFor = 'homekit'; void loadHomekit(); }
+    if (page !== 'homekit') hkFor = '';
+  });
+  const hkPublic = $derived<any>(status?.homekit ?? caps?.homekit ?? null);
+  const hkState = $derived<string>(hk?.status ?? hkPublic?.status ?? 'unavailable');
+  const hkQr = $derived(hk?.setup_uri ? qrSvgPath(String(hk.setup_uri)) : null);
+  function hkStateLabel(state: string) {
+    return state === 'paired' ? ta('hkPaired')
+      : state === 'unpaired' ? ta('hkUnpaired')
+      : state === 'disabled' ? ta('hkDisabled')
+      : state === 'error' ? ta('hkErrorState')
+      : state === 'starting' ? ta('hkStarting') : ta('hkUnavailable');
+  }
+  function hkStateTag(state: string) {
+    return state === 'paired' ? 'ok'
+      : state === 'unpaired' || state === 'starting' ? 'warn'
+      : state === 'error' ? 'bad' : 'grey';
+  }
+  function hkKindLabel(kind: string) {
+    return kind === 'bridge' ? ta('hkKindBridge')
+      : kind === 'scene' ? ta('hkKindScene')
+      : kind === 'motion_sensor' ? ta('hkKindSensor') : ta('hkKindSwitch');
+  }
+  function hkHeldLabel(reason: string) {
+    return reason === 'hidden' ? ta('hkHeldHidden')
+      : reason === 'sensor_disabled' ? ta('hkHeldSensorDisabled')
+      : reason === 'duplicate_aid' ? ta('hkHeldDuplicateAid')
+      : ta('hkHeldInvalidAid');
+  }
+  async function hkToggleEnabled(v: boolean) {
+    await save({ 'alerts.controls.homekit_enabled': v });
+    // Bridge start/stop is async on the server; re-read shortly.
+    setTimeout(() => { void loadHomekit(); }, 900);
+    void loadHomekit();
+  }
+  function hkForget() {
+    confirmBox = { text: ta('hkForgetConfirm'), run: async () => {
+      hkBusy = true;
+      try {
+        hk = await api.homekitForget();
+        toast(ta('hkForgetDone'));
+        await reload();
+      } catch (e) { toast(ta('hkActionFailed', { code: errCode(e) }), false); }
+      finally { hkBusy = false; }
+    } };
+  }
+  function hkReset() {
+    confirmBox = { text: ta('hkResetConfirm'), run: async () => {
+      hkBusy = true;
+      try {
+        hk = await api.homekitReset();
+        toast(ta('hkResetDone'));
+        await reload();
+      } catch (e) { toast(ta('hkActionFailed', { code: errCode(e) }), false); }
+      finally { hkBusy = false; }
+    } };
+  }
+  async function hkCopyUri() {
+    try {
+      await navigator.clipboard.writeText(String(hk?.setup_uri ?? ''));
+      toast(ta('hkCopied'));
+    } catch { toast(ta('hkCopyFailed'), false); }
+  }
+  // Topology HomeKit node reads the same public status the
+  // capabilities/status endpoints publish (never setup material).
+  const hkTopo = $derived.by(() => {
+    const pub = hkPublic;
+    if (!pub) return { state: 'unknown', text: ta('topoUnknown'), detail: ta('topoHomekitDetail', { status: ta('segUnknown') }) };
+    const c = pub.config_number ?? '—';
+    if (pub.status === 'paired') return { state: 'ok', text: ta('hkPaired'),
+      detail: ta('topoHkPaired', { n: pub.pairings ?? 0, c }) };
+    if (pub.status === 'unpaired' || pub.status === 'starting') return { state: 'warn',
+      text: hkStateLabel(pub.status), detail: ta('topoHkUnpaired', { c }) };
+    if (pub.status === 'error') return { state: 'bad', text: ta('hkErrorState'),
+      detail: ta('topoHkError') };
+    if (pub.status === 'disabled') return { state: 'unknown', text: ta('hkDisabled'),
+      detail: ta('topoHkDisabled') };
+    return { state: 'unknown', text: ta('topoUnknown'),
+      detail: ta('topoHomekitDetail', { status: hkStateLabel(pub.status ?? '') }) };
+  });
 
   // ---------- topology (link page, SPEC §2.2 graphical chain) ----------
   type SegState = 'ok' | 'warn' | 'bad' | 'unknown';
@@ -1903,12 +1998,14 @@
       </div>
     {/if}
     <div class="topo-branch">
-      <button type="button" class="topo-node unknown" onclick={() => go(advPath('homekit'))}>
-        <span class="t-head"><span class="dot"></span>{ta('chainHomekit')}</span>
-        <span class="t-state">{ta('topoUnknown')}</span>
-        <small>{ta('topoHomekitDetail', {
-          status: caps?.homekit?.status ?? status?.homekit?.status ?? ta('segUnknown') })}
-          · {ta('m4Tag')}</small>
+      <button type="button" class={['topo-node', hkTopo.state]}
+        onclick={() => go(advPath('homekit'))}>
+        <span class="t-head">
+          <span class={['dot', hkTopo.state === 'ok' && 'ok',
+            hkTopo.state === 'warn' && 'warn', hkTopo.state === 'bad' && 'bad']}></span>
+          {ta('chainHomekit')}</span>
+        <span class="t-state">{hkTopo.text}</span>
+        <small>{hkTopo.detail}</small>
       </button>
       <button type="button"
         class={['topo-node', queue ? (queueEntries.length ? 'warn' : 'ok') : 'unknown']}
@@ -2007,35 +2104,117 @@
 {:else if page === 'homekit'}
   <div class="card">
     <div class="card-head"><div class="grow"><h2>{ta('hkTitle')}</h2><p>{ta('hkNote')}</p></div>
-      {@render mtag('m4Tag')}</div>
-    <div class="kv"><span class="k">{ta('hkStatus')}</span>
-      <span>{caps?.homekit?.status ?? status?.homekit?.status ?? ta('segUnknown')}</span></div>
-    <div class="kv"><span class="k">HomeKit</span>
-      <span>{typed.controls_homekit_enabled ? ta('switchOn') : ta('switchOff')}</span></div>
+      <span class={['tag', hkStateTag(hkState)]}>{hkStateLabel(hkState)}</span>
+      <button class="btn small" onclick={loadHomekit}>{ta('refreshBtn')}</button></div>
+    {#if hkError}
+      <div class="note bad" role="alert"><Icon name="alert" size={18} />
+        <span>{ta('hkLoadFailed', { code: hkError })}</span></div>
+    {/if}
+    {#if hk?.identity_regenerated && !hk?.paired}
+      <div class="note"><Icon name="alert" size={18} /><span>{ta('hkIdentityRegenerated')}</span></div>
+    {/if}
+    {#if hkState === 'error' && (hk?.error ?? hkPublic?.error)}
+      <div class="note bad" role="alert"><Icon name="alert" size={18} />
+        <span class="adv-break">{hk?.error ?? hkPublic?.error}</span></div>
+    {/if}
+    <p class="sub" style="margin:10px 0 0">
+      {hkState === 'paired' ? ta('hkPairedSub')
+        : hkState === 'disabled' ? ta('hkDisabledSub')
+        : hkState === 'error' ? ta('hkErrorSub') : ta('hkUnpairedSub')}</p>
+  </div>
+  <div class="grid2">
+    <div class="card">
+      <h2>{ta('hkSetupCode')}</h2>
+      {#if hk?.setup_code}
+        <div class="hk-pair">
+          {#if hkQr}
+            <svg class="hk-qr" viewBox={`0 0 ${hkQr.size} ${hkQr.size}`} role="img"
+              aria-label={ta('hkQrAlt')}>
+              <rect width={hkQr.size} height={hkQr.size} fill="#fff" />
+              <path d={hkQr.path} fill="#111" />
+            </svg>
+          {/if}
+          <div class="hk-code-wrap">
+            <div class="hk-code">{hk.setup_code}</div>
+            <p class="sub" style="margin:6px 0 0">{ta('hkQrHint')}</p>
+          </div>
+        </div>
+        <div class="kv"><span class="k">{ta('hkSetupUri')}</span>
+          <span class="adv-break hk-uri">{hk.setup_uri}</span></div>
+        <div class="adv-savebar" style="justify-content:flex-start">
+          <button class="btn small" onclick={hkCopyUri}>{ta('hkCopyUri')}</button>
+        </div>
+      {:else}
+        <p class="sub" style="margin:10px 0 0">{ta('hkNoCode')}</p>
+      {/if}
+    </div>
+    <div class="card">
+      <h2>{ta('hkStatus')}</h2>
+      <div class="kv"><span class="k">{ta('hkEnabled')}</span>
+        {@render sw(!!typed.controls_homekit_enabled, ta('hkEnabled'), hkToggleEnabled,
+          !!envFor('alerts.controls.homekit_enabled') || saving)}</div>
+      {@render envNote('alerts.controls.homekit_enabled')}
+      <div class="kv"><span class="k">{ta('hkPairings')}</span><span>{hk?.pairings ?? hkPublic?.pairings ?? ta('dash')}</span></div>
+      <div class="kv"><span class="k">{ta('hkConfigNumber')}</span><span>{hk?.config_number ?? hkPublic?.config_number ?? ta('dash')}</span></div>
+      <div class="kv"><span class="k">{ta('hkAccessories')}</span><span>{hk?.accessory_count ?? hkPublic?.accessory_count ?? ta('dash')}</span></div>
+      <div class="kv"><span class="k">{ta('hkPort')}</span><span>{hk?.port ?? ta('dash')}</span></div>
+      <div class="kv"><span class="k">{ta('hkBridgeId')}</span><span class="adv-break">{hk?.bridge_id ?? ta('dash')}</span></div>
+      {#if hk?.warnings?.length}
+        <h3 class="adv-h3">{ta('hkWarnings')}</h3>
+        {#each hk.warnings as w}<p class="adv-note adv-break">{w}</p>{/each}
+      {/if}
+      <div class="adv-savebar" style="justify-content:flex-start;flex-wrap:wrap">
+        <!-- Forget/reset stay available in error/disabled states:
+             they are the recovery action when the bridge cannot
+             start (offline store operation server-side). Only a
+             transient starting state disables them. -->
+        <button class="btn" disabled={hkBusy || !hk || hkState === 'starting'} onclick={hkForget}>{ta('hkForget')}</button>
+        <button class="btn hk-danger" disabled={hkBusy || !hk || hkState === 'starting'} onclick={hkReset}>{ta('hkReset')}</button>
+      </div>
+    </div>
   </div>
   <div class="grid2">
     <div class="card">
       <h2>{ta('hkSwitches')}</h2>
-      {#each switchRows as r}
-        <div class="kv"><span>{r.name} <small class="adv-dim">{r.slug}</small></span>
-          <span class="adv-dim">{r.aid !== undefined ? ta('aidLabel', { n: r.aid }) : ta('dash')}
-            · {r.enabled ? ta('switchOn') : ta('switchOff')}</span></div>
-      {/each}
-      <h2 style="margin-top:20px">{ta('sensorsTitle')}</h2>
-      {#if !sensors.length}<p class="sub" style="margin:8px 0 0">{ta('sensorsNone')}</p>
-      {:else}
-        {#each sensors as [slug, r]}
-          <div class="kv"><span>{r.name || slug}</span>
-            <span class="adv-dim">{r.aid !== undefined ? ta('aidLabel', { n: r.aid }) : ''}</span></div>
+      {#if hk?.accessories?.length}
+        {#each hk.accessories as a}
+          <div class="kv">
+            <span style="min-width:0"><b>{a.name}</b>
+              <small class="adv-dim">{hkKindLabel(a.kind)} · {a.slug}</small>
+              {#if !a.visible && a.held_back}
+                <br /><small class="adv-dim">{hkHeldLabel(a.held_back)}</small>
+              {/if}</span>
+            <span class="adv-dim" style="white-space:nowrap">
+              {a.aid !== null && a.aid !== undefined ? ta('aidLabel', { n: a.aid }) : ta('dash')}
+              {#if a.kind === 'motion_sensor'}
+                · {a.on ? ta('hkMotionOn') : ta('hkMotionOff')}
+              {:else if a.on !== null && a.on !== undefined}
+                · {a.on ? ta('switchOn') : ta('switchOff')}
+              {/if}</span>
+          </div>
         {/each}
+      {:else}
+        <p class="sub" style="margin:10px 0 0">{ta('loading')}</p>
       {/if}
     </div>
     <div class="card">
       <h2>{ta('mqttSwitchTitle')}</h2>
       <div class="kv"><span class="k">{ta('controlsMqtt')}</span>
-        <span>{typed.controls_mqtt_enabled ? ta('switchOn') : ta('switchOff')}</span></div>
+        <span>{(hkMqtt?.enabled ?? typed.controls_mqtt_enabled) ? ta('switchOn') : ta('switchOff')}</span></div>
       <div class="kv"><span class="k">{ta('controlsTopic')}</span>
-        <span>{typed.controls_topic_prefix || ta('dash')}</span></div>
+        <span class="adv-break">{hkMqtt?.prefix ?? typed.controls_topic_prefix ?? ta('dash')}</span></div>
+      {#if hkMqtt}
+        <div class="kv"><span class="k">{ta('haDiscoveryCount')}</span>
+          <span>{hkMqtt.ha_discovery_topics?.length ?? 0}</span></div>
+        <div class="kv"><span class="k">{ta('haRetainedCount')}</span>
+          <span>{hkMqtt.retained?.length ?? 0}</span></div>
+        <div class="kv"><span class="k">switch</span>
+          <span class="adv-break adv-dim">{hkMqtt.switch_state_topic}<br />{hkMqtt.switch_set_topic}</span></div>
+        <div class="kv"><span class="k">scene</span>
+          <span class="adv-break adv-dim">{hkMqtt.scene_state_topic}<br />{hkMqtt.scene_set_topic}</span></div>
+        <div class="kv"><span class="k">sensor</span>
+          <span class="adv-break adv-dim">{hkMqtt.sensor_motion_topic}</span></div>
+      {/if}
       <p class="adv-note">{ta('haNote')}</p>
     </div>
   </div>
@@ -2120,9 +2299,9 @@
         </span></div>
       <label>{ta('themeLabel')}
         <select value={theme} onchange={(e) => setTheme((e.currentTarget as HTMLSelectElement).value)}>
-          <option value="system">{ts('themeSystem')}</option>
           <option value="light">{ts('themeLight')}</option>
           <option value="dark">{ts('themeDark')}</option>
+          <option value="system">{ts('themeSystem')}</option>
         </select></label>
       <h2 style="margin-top:20px">{ta('modeTitle')}</h2>
       <p class="adv-note">{ta('modeNote')}</p>

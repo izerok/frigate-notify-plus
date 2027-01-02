@@ -339,7 +339,7 @@ async fn diagnostics_bundle_is_redacted() {
             "bundle leaked {secret}:\n{bundle}"
         );
     }
-    assert!(bundle.contains("version: v1.0.0-rc.1"), "{bundle}");
+    assert!(bundle.contains("version: v1.0.0-rc.2"), "{bundle}");
     assert!(bundle.contains("log tail"), "{bundle}");
 
     let (status, body) = call_json(app, "GET", "/api/v1/diagnostics", None).await;

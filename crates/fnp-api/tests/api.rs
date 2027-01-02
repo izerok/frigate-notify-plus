@@ -57,7 +57,7 @@ async fn capabilities_default_mode_and_risk_warning() {
     let (status, body) = call(app.clone(), "GET", "/api/capabilities", None, vec![]).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["default_mode"], json!("simple"));
-    assert_eq!(body["version"], json!("v1.0.0-rc.1"));
+    assert_eq!(body["version"], json!("v1.0.0-rc.2"));
     assert_eq!(body["auth"]["password_set"], json!(false));
     assert!(
         body["auth"]["risk_warning"]

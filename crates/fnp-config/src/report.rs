@@ -169,7 +169,7 @@ impl ConfigDoc {
             .iter()
             .any(|s| s.legacy_derived);
         let mut notes = vec![
-            "HomeKit pairing data (homekit/) is only touched by the explicit sealed export/import; default backups exclude it".to_string(),
+            "HomeKit pairing data (homekit/) is read by the bridge when alerts.controls.homekit_enabled is on; default backups exclude it, the sealed export/import moves it".to_string(),
             "unknown keys are preserved verbatim and listed above".to_string(),
         ];
         if legacy_derived {

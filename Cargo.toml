@@ -14,7 +14,7 @@ members = [
 ]
 
 [workspace.package]
-version = "1.0.0-rc.1"
+version = "1.0.0-rc.2"
 edition = "2024"
 license = "MIT"
 rust-version = "1.85"
@@ -26,7 +26,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order", "arbitrary_precision"] }
 noyalib = { version = "=0.0.65", features = ["compat-serde-yaml"] }
 axum = "0.8"
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time", "io-util"] }
 tower = { version = "0.5", features = ["util"] }
 sha2 = "0.10"
 hmac = "0.12"
@@ -56,6 +56,17 @@ zip = { version = "4.6", default-features = false, features = ["deflate"] }
 argon2 = { version = "0.5", default-features = false, features = ["alloc"] }
 chacha20poly1305 = "0.10"
 zeroize = "1"
+# M4 HomeKit HAP subset (SPEC 4.4): hap-crypto/hap-tlv8/mdns-sd are young
+# single-maintainer crates, so they are pinned to exact versions and
+# Cargo.lock is checked in; vendor/fork is the fallback (Apache-2.0).
+hap-crypto = { version = "=1.4.0" }
+hap-tlv8 = { version = "=1.0.0" }
+mdns-sd = { version = "=0.23.1" }
+ed25519-dalek = "2"
+x25519-dalek = { version = "2", features = ["static_secrets"] }
+hkdf = "0.12"
+md-5 = "0.11"
+rand_core = { version = "0.6", features = ["getrandom"] }
 fnp-core = { path = "crates/fnp-core" }
 fnp-config = { path = "crates/fnp-config" }
 fnp-store = { path = "crates/fnp-store" }

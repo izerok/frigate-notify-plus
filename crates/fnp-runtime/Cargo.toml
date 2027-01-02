@@ -10,6 +10,8 @@ fnp-core.workspace = true
 fnp-config.workspace = true
 fnp-store.workspace = true
 fnp-api.workspace = true
+fnp-homekit.workspace = true
+fnp-homekit-hap.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 axum.workspace = true
@@ -22,3 +24,6 @@ chrono-tz.workspace = true
 rustls.workspace = true
 reqwest.workspace = true
 sha2.workspace = true
+
+[dev-dependencies]
+tower.workspace = true

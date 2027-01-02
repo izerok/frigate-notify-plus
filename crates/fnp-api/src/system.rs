@@ -77,12 +77,17 @@ pub fn system_paths(state: &AppState) -> Result<SystemPaths, Response> {
         template_dir,
         backup_dir: state_dir.join("backups"),
     };
-    // Pairing identity: wherever it already lives wins (data dir
-    // per SPEC §6.2, config dir in some Go layouts).
-    let homekit_dir = [data_dir.join("homekit"), state_dir.join("homekit")]
-        .into_iter()
-        .find(|d| d.is_dir())
-        .unwrap_or_else(|| data_dir.join("homekit"));
+    // Pairing identity: the runtime resolves this once (same
+    // directory the bridge reads); the probe below is only the
+    // fallback for engine-less API use. Wherever it already
+    // lives wins (data dir per SPEC §6.2, config dir in some Go
+    // layouts).
+    let homekit_dir = state.homekit_dir.clone().unwrap_or_else(|| {
+        [data_dir.join("homekit"), state_dir.join("homekit")]
+            .into_iter()
+            .find(|d| d.is_dir())
+            .unwrap_or_else(|| data_dir.join("homekit"))
+    });
     let sealed = fnp_store::sealed::SealedPaths {
         homekit_dir,
         auth_file: state_dir.join("auth.json"),
@@ -353,7 +358,7 @@ fn restore_archive(state: &AppState, paths: &SystemPaths, data: &[u8]) -> Respon
     );
     state.services.config_changed();
     state.services.switches_changed();
-    state.services.state_restored();
+    state.services.state_restored(false);
     let files: Vec<String> = manifest.files.iter().map(|f| f.path.clone()).collect();
     if !reload_errors.is_empty() {
         return (
@@ -376,7 +381,7 @@ fn restore_archive(state: &AppState, paths: &SystemPaths, data: &[u8]) -> Respon
         "reloaded": reloaded,
         "warnings": [
             "actions_secret 不在备份内：本机恢复按钮继续有效，跨机恢复后旧按钮失效",
-            "mute 已由运行时重载；stats/templates 已落盘（无内存副本，下次使用时读取）；HomeKit 无配对会话可 resync（协议未交付）",
+            "mute 已由运行时重载；stats/templates 已落盘（无内存副本，下次使用时读取）；HomeKit 配对不在备份内，桥已按恢复后的开关表全量对账（c# 仅结构变化时递增）",
         ],
     }))
     .into_response()
@@ -735,6 +740,17 @@ pub async fn sealed_import(
         Ok(p) => p,
         Err(resp) => return resp,
     };
+    // Stop the HomeKit bridge BEFORE swapping its directory
+    // (review P1-4): a still-serving old bridge could write
+    // pairings/version into the imported store between the swap
+    // and the restart. If it cannot stop, abort the import.
+    if let Err(e) = state.services.homekit_stop_for_import().await {
+        return error_response(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "homekit_stop_failed",
+            &format!("sealed import aborted: {}", e.message),
+        );
+    }
     let sealed_paths = paths.sealed.clone();
     let data = body.to_vec();
     let result = tokio::task::spawn_blocking(move || sealed_paths.import(&passphrase, &data)).await;
@@ -750,6 +766,10 @@ pub async fn sealed_import(
                         auth_reloaded = true;
                     }
                     Err(e) => {
+                        // Bridge was stopped for the swap; bring
+                        // it back onto the imported identity even
+                        // though auth reload needs a restart.
+                        state.services.state_restored(true);
                         return error_response(
                             StatusCode::INTERNAL_SERVER_ERROR,
                             "sealed_import_reload_failed",
@@ -767,7 +787,7 @@ pub async fn sealed_import(
                 ),
                 vec!["system.sealed_export".to_string()],
             );
-            state.services.state_restored();
+            state.services.state_restored(true);
             Json(json!({
                 "status": "ok",
                 "files": info.files,
@@ -778,12 +798,20 @@ pub async fn sealed_import(
             }))
             .into_response()
         }
-        Ok(Err(e)) => sealed_error_response(e),
-        Err(e) => error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "sealed_failed",
-            &format!("sealed import task failed: {e}"),
-        ),
+        Ok(Err(e)) => {
+            // Import failed: restart the bridge onto the
+            // unchanged store it was stopped from.
+            state.services.state_restored(true);
+            sealed_error_response(e)
+        }
+        Err(e) => {
+            state.services.state_restored(true);
+            error_response(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "sealed_failed",
+                &format!("sealed import task failed: {e}"),
+            )
+        }
     }
 }
 

@@ -33,7 +33,7 @@ const check = (name, ok, detail = '') => {
 
 // ---- API pre-seed / contract checks ----
 let r = await api('GET', '/api/v1/healthz');
-check('healthz', r.status === 200 && r.json.version === 'v1.0.0-rc.1', JSON.stringify(r.json));
+check('healthz', r.status === 200 && r.json.version === 'v1.0.0-rc.2', JSON.stringify(r.json));
 r = await api('POST', '/api/v1/backup');
 check('backup create (api)', r.status === 200, `status=${r.status}`);
 r = await api('GET', '/api/v1/delivery/retry-queue');

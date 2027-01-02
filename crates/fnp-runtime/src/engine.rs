@@ -304,7 +304,11 @@ pub struct Engine {
     pub(crate) feedback: Arc<Mutex<fnp_store::FeedbackStore>>,
     pub(crate) judge_state: Arc<Mutex<JudgeStateStore>>,
     /// camera -> (motion on, since unix)
-    motion: Mutex<std::collections::BTreeMap<String, (bool, i64)>>,
+    pub(crate) motion: Mutex<std::collections::BTreeMap<String, (bool, i64)>>,
+    // ---- M4 HomeKit bridge (homekit.rs) ----
+    pub(crate) homekit: Mutex<crate::homekit::HomeKitSlot>,
+    /// Serialises snapshot diffs into the bridge.
+    pub(crate) homekit_sync: Mutex<()>,
     pub(crate) data_dir: PathBuf,
     pub(crate) started_at: i64,
     default_mode: &'static str,
@@ -407,6 +411,8 @@ impl Engine {
             feedback: Arc::new(Mutex::new(feedback)),
             judge_state: Arc::new(Mutex::new(judge_state)),
             motion: Mutex::new(std::collections::BTreeMap::new()),
+            homekit: Mutex::new(crate::homekit::HomeKitSlot::new(&data_dir)),
+            homekit_sync: Mutex::new(()),
             data_dir,
             started_at: now_unix(),
             default_mode,
@@ -530,6 +536,7 @@ impl Engine {
     pub fn start(self: &Arc<Self>) {
         *lock(&self.self_ref) = Some(Arc::downgrade(self));
         self.restart_mqtt_if_needed(true);
+        self.reconcile_homekit(true);
         self.reconcile_telegram_pollers();
         let engine = self.clone();
         tokio::spawn(async move {
@@ -537,6 +544,9 @@ impl Engine {
             loop {
                 ticker.tick().await;
                 engine.restart_mqtt_if_needed(false);
+                // Throttled inside: retries a failed bridge start
+                // at most once a minute, no-op when healthy.
+                engine.reconcile_homekit(false);
                 engine.scheduler_tick(now_unix()).await;
             }
         });
@@ -3256,6 +3266,9 @@ fn record_view(row: &JsonValue, feedback: Option<&str>, acked: bool) -> JsonValu
                 "reason_code": reason,
                 "text_zh": zh,
                 "text_en": en,
+                // Simple-mode aliases (SPA reads .zh/.en there).
+                "zh": zh,
+                "en": en,
                 "detail": detail,
             }),
         );
@@ -3270,7 +3283,11 @@ fn record_view(row: &JsonValue, feedback: Option<&str>, acked: bool) -> JsonValu
         .and_then(|v| v.as_str())
         .unwrap_or_default()
         .to_string();
-    if !id.is_empty() && !event_id.is_empty() {
+    // SPA gates the <img> on thumbnail_available; without it
+    // thumbnails never render even when the URL exists.
+    let thumbnail_available = !id.is_empty() && !event_id.is_empty();
+    obj.insert("thumbnail_available".into(), json!(thumbnail_available));
+    if thumbnail_available {
         obj.insert(
             "thumbnail_url".into(),
             json!(format!("/api/v1/records/{id}/thumbnail")),
@@ -3472,6 +3489,49 @@ fn ledger_query_from_json(query: &JsonValue) -> LedgerQuery {
 }
 
 impl Engine {
+    /// Join Frigate cameras with the switch system for the
+    /// console contract (rc.1 field bug: the SPA reads
+    /// switch_slug/switch_enabled/enabled_in_frigate/excluded,
+    /// and their absence made every camera toggle POST
+    /// /switches/undefined, 404 into a fake "saved" toast, and
+    /// pinned the on-count at 0/n). A camera without a dedicated
+    /// row gets the deterministic slug reconcile will create
+    /// (`camera_<id>`) and the creation default (enabled), so
+    /// the first toggle can reconcile-then-retry for real.
+    /// `enabled` stays as the legacy alias of
+    /// `enabled_in_frigate`.
+    fn cameras_json(&self, cameras: &[fnp_frigate::CameraInfo]) -> Vec<JsonValue> {
+        let excluded = self.typed().cameras_exclude;
+        let gates = lock(&self.switches).gates();
+        cameras
+            .iter()
+            .map(|cam| {
+                // Prefer the deterministic camera_<id> row: a
+                // custom switch bound to the same camera must not
+                // shadow it, or the simple page would toggle the
+                // custom row instead of the camera gate (P2-10).
+                let gate = gates
+                    .iter()
+                    .find(|g| g.slug == format!("camera_{}", cam.id))
+                    .or_else(|| {
+                        gates.iter().find(|g| {
+                            g.kind == Some(fnp_core::TargetKind::Camera) && g.target_id == cam.id
+                        })
+                    });
+                json!({
+                    "id": cam.id,
+                    "enabled": cam.enabled,
+                    "enabled_in_frigate": cam.enabled,
+                    "track_labels": cam.track_labels,
+                    "switch_slug": gate.map(|g| g.slug.clone())
+                        .unwrap_or_else(|| format!("camera_{}", cam.id)),
+                    "switch_enabled": gate.map(|g| g.enabled).unwrap_or(true),
+                    "excluded": excluded.iter().any(|id| id == &cam.id),
+                })
+            })
+            .collect()
+    }
+
     fn view_of(&self, row: &JsonValue) -> JsonValue {
         let review_id = row
             .get("review_id")
@@ -3774,6 +3834,10 @@ impl Services for Engine {
                         .map(str::to_string)
                 })
                 .collect();
+            // Before judge/ledger locks: homekit status re-reads
+            // typed config; keep lock order acyclic.
+            let homekit_status = serde_json::to_value(self.homekit_public_status())
+                .unwrap_or_else(|_| json!({"available": false, "status": "unavailable"}));
             let judge = lock(&self.judge_state);
             let ledger = lock(&self.ledger);
             Ok(json!({
@@ -3823,6 +3887,9 @@ impl Services for Engine {
                 "motion": lock(&self.motion).iter().map(|(camera, (on, since))| {
                     json!({"camera": camera, "motion": on, "since": since})
                 }).collect::<Vec<_>>(),
+                // Public HomeKit status (no setup code/URI here;
+                // those live behind auth on /controls/homekit).
+                "homekit": homekit_status,
                 "signal_counts": lock(&self.signal_counts).clone(),
                 "feedback_count": lock(&self.feedback).len(),
                 "ledger_entries": ledger.len(),
@@ -4035,35 +4102,90 @@ impl Services for Engine {
 
     fn cameras(&self) -> fnp_api::services::ServiceFuture<'_> {
         Box::pin(async move {
+            // Zero configuration is a normal state, not an error:
+            // the console loads this in parallel at boot, and an
+            // `unavailable` here used to fail the whole first-run
+            // boot ("service not ready") before the setup wizard
+            // could ever render. Unconfigured and unreachable both
+            // degrade to an empty list plus an explicit marker.
+            if self.typed().frigate.server.trim().is_empty() {
+                return Ok(json!({
+                    "cameras": [],
+                    "source": "unconfigured",
+                    "configured": false,
+                    "cached": false,
+                }));
+            }
             let now = now_unix();
             if let Some((at, cameras)) = lock(&self.cameras_cache).clone() {
                 if now - at < 60 {
                     return Ok(json!({
-                        "cameras": cameras,
+                        "cameras": self.cameras_json(&cameras),
                         "source": "frigate",
+                        "configured": true,
                         "cached": true,
                     }));
                 }
             }
-            let client = self
-                .frigate_client()
-                .map_err(|f| ServiceError::unavailable(f.message.clone()))?;
+            let client = match self.frigate_client() {
+                Ok(client) => client,
+                Err(f) => {
+                    return Ok(json!({
+                        "cameras": [],
+                        "source": "unavailable",
+                        "configured": true,
+                        "cached": false,
+                        "error": f.message,
+                    }));
+                }
+            };
             match client.cameras_and_hint().await {
                 Ok((cameras, _hint)) => {
                     *lock(&self.cameras_cache) = Some((now, cameras.clone()));
                     Ok(json!({
-                        "cameras": cameras,
+                        "cameras": self.cameras_json(&cameras),
                         "source": "frigate",
+                        "configured": true,
                         "cached": false,
                     }))
                 }
-                Err(f) => Err(ServiceError::unavailable(f.message.clone())),
+                Err(f) => {
+                    // Serve the last known list as stale when we
+                    // have one; otherwise an honest empty marker.
+                    if let Some((_, cameras)) = lock(&self.cameras_cache).clone() {
+                        if !cameras.is_empty() {
+                            return Ok(json!({
+                                "cameras": self.cameras_json(&cameras),
+                                "source": "frigate",
+                                "configured": true,
+                                "cached": true,
+                                "stale": true,
+                                "error": f.message,
+                            }));
+                        }
+                    }
+                    Ok(json!({
+                        "cameras": [],
+                        "source": "unavailable",
+                        "configured": true,
+                        "cached": false,
+                        "error": f.message,
+                    }))
+                }
             }
         })
     }
 
     fn reconcile_cameras(&self) -> fnp_api::services::ServiceFuture<'_> {
         Box::pin(async move {
+            if self.typed().frigate.server.trim().is_empty() {
+                return Ok(json!({
+                    "source": "unconfigured",
+                    "configured": false,
+                    "cameras": [],
+                    "created": [],
+                }));
+            }
             let client = self
                 .frigate_client()
                 .map_err(|f| ServiceError::unavailable(f.message.clone()))?;
@@ -4094,7 +4216,8 @@ impl Services for Engine {
             }
             Ok(json!({
                 "source": "frigate",
-                "cameras": cameras,
+                "configured": true,
+                "cameras": self.cameras_json(&cameras),
                 "created": created,
             }))
         })
@@ -4214,6 +4337,7 @@ impl Services for Engine {
             .and_then(|weak| weak.upgrade())
         {
             engine.restart_mqtt_if_needed(false);
+            engine.reconcile_homekit(false);
             engine.reconcile_telegram_pollers();
         }
         let retention = self.typed().general.ledger_retention as usize;
@@ -4221,12 +4345,18 @@ impl Services for Engine {
     }
 
     fn switches_changed(&self) {
+        // Two independent legs. The HomeKit diff must NOT sit
+        // behind the MQTT-controls gate: with MQTT control off,
+        // HomeKit (including motion EVENTs) still has to track
+        // every switch/scene/sensor change.
         let typed = self.typed();
-        if !typed.controls_mqtt_enabled {
-            return;
+        if typed.controls_mqtt_enabled {
+            for (topic, payload) in self.retained_state() {
+                self.publish_mqtt(topic, payload, true);
+            }
         }
-        for (topic, payload) in self.retained_state() {
-            self.publish_mqtt(topic, payload, true);
+        if typed.controls_homekit_enabled {
+            self.sync_homekit();
         }
     }
 
@@ -4949,7 +5079,15 @@ impl Services for Engine {
         Box::pin(async move {
             let typed = self.typed();
             let prefix = typed.controls_topic_prefix.clone();
-            let switches = lock(&self.switches);
+            // retained_state() re-locks switches; never hold the
+            // guard across it (std Mutex deadlock).
+            let discovery_topics: Vec<String> = {
+                let switches = lock(&self.switches);
+                fnp_store::ha_discovery_messages(&switches, &prefix)
+                    .iter()
+                    .map(|(topic, _)| topic.clone())
+                    .collect()
+            };
             let retained: Vec<JsonValue> = self
                 .retained_state()
                 .iter()
@@ -4961,11 +5099,6 @@ impl Services for Engine {
                     })
                 })
                 .collect();
-            let discovery_topics: Vec<String> =
-                fnp_store::ha_discovery_messages(&switches, &prefix)
-                    .iter()
-                    .map(|(topic, _)| topic.clone())
-                    .collect();
             Ok(json!({
                 "enabled": typed.controls_mqtt_enabled,
                 "prefix": prefix,
@@ -5116,13 +5249,11 @@ impl Services for Engine {
         })
     }
 
-    fn state_restored(&self) {
+    fn state_restored(&self, homekit_replaced: bool) {
         // Backup restore / sealed import landed on disk: reload
         // the timed-mute layer from where the restore wrote it.
         // stats/templates have no in-memory engine copy (templates
-        // render from config profile strings). HomeKit is still
-        // the Null bridge in this line — there is no pairing
-        // session to resync, and saying so beats faking one.
+        // render from config profile strings).
         match fnp_store::MuteStore::load_file(self.data_dir.join("mute.json")) {
             Ok(mute) => {
                 *lock(&self.mute) = mute;
@@ -5132,13 +5263,24 @@ impl Services for Engine {
                 tracing::error!(error = %e, "state restored but mute reload failed; restart to apply");
             }
         }
-        tracing::info!(
-            "state restored: HomeKit resync unavailable (protocol not delivered in this line)"
-        );
         if let Some(engine) = lock(&self.self_ref)
             .as_ref()
             .and_then(|weak| weak.upgrade())
         {
+            if homekit_replaced {
+                // Sealed import swapped the pairing identity:
+                // restart the bridge onto it (new setup code /
+                // pairing set; sf follows the imported pairings).
+                tracing::info!("state restored: restarting HomeKit bridge onto imported identity");
+                engine.reconcile_homekit(true);
+            } else {
+                // Plain backup restore: pairing identity is
+                // untouched, the switches table may have changed
+                // wholesale — one full diff reconciles (c# bumps
+                // only if the structure actually changed).
+                engine.reconcile_homekit(false);
+                engine.sync_homekit();
+            }
             engine.reconcile_telegram_pollers();
         }
     }
@@ -5174,6 +5316,32 @@ impl Services for Engine {
 
     fn actions_status(&self) -> fnp_api::services::ServiceFuture<'_> {
         Box::pin(async move { Ok(self.actions_status_json()) })
+    }
+
+    fn homekit_public(&self) -> JsonValue {
+        serde_json::to_value(self.homekit_public_status())
+            .unwrap_or_else(|_| json!({"available": false, "status": "unavailable"}))
+    }
+
+    fn homekit_detail(&self) -> fnp_api::services::ServiceFuture<'_> {
+        Box::pin(async move { Ok(self.homekit_detail_json()) })
+    }
+
+    fn homekit_stop_for_import(&self) -> fnp_api::services::ServiceFuture<'_> {
+        Box::pin(async move {
+            self.stop_homekit_for_import()
+                .await
+                .map(|()| json!({"status": "ok"}))
+                .map_err(fnp_api::ServiceError::unavailable)
+        })
+    }
+
+    fn homekit_forget_pairings(&self) -> fnp_api::services::ServiceFuture<'_> {
+        Box::pin(async move { self.homekit_forget_pairings() })
+    }
+
+    fn homekit_reset_identity(&self) -> fnp_api::services::ServiceFuture<'_> {
+        Box::pin(async move { self.homekit_reset_identity() })
     }
 
     fn switch_deleted(&self, kind: &str, slug: &str) {

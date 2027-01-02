@@ -4,6 +4,32 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
+description = "Self-written HomeKit Accessory Protocol (HAP) bridge subset: Pair-Setup/Verify, encrypted sessions, characteristics, pairings, mDNS; imports the Go brutella/hap FsStore fail-closed"
 
 [dependencies]
-fnp-homekit.workspace = true
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+base64.workspace = true
+sha2.workspace = true
+chacha20poly1305.workspace = true
+tracing.workspace = true
+hap-crypto.workspace = true
+hap-tlv8.workspace = true
+mdns-sd.workspace = true
+ed25519-dalek.workspace = true
+x25519-dalek.workspace = true
+hkdf.workspace = true
+md-5.workspace = true
+rand_core.workspace = true
+
+# Protocol E2E tests drive the accessory with the independent hap-crypto
+# controller half (PairSetupClient/PairVerifyClient) over raw TCP, the
+# same harness shape as homekit-sample/controller (sends a Host header).
+[dev-dependencies]
+tokio.workspace = true
+serde_json.workspace = true
+base64.workspace = true
+chacha20poly1305.workspace = true
+hap-crypto.workspace = true
+hap-tlv8.workspace = true

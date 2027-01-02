@@ -140,10 +140,53 @@ pub trait Services: Send + Sync {
         Box::pin(async { Ok(json!([])) })
     }
     /// Backup restore / sealed import landed on disk: reload
-    /// mute/stats/templates and resync HomeKit. Default no-op —
-    /// the API already reloads config/switches/auth itself and
-    /// says so in its response warnings.
-    fn state_restored(&self) {}
+    /// mute/stats/templates and resync HomeKit.
+    /// `homekit_replaced` is true only for the sealed import
+    /// (the pairing identity directory was swapped, so the
+    /// bridge must restart onto it); a plain backup restore only
+    /// needs a full accessory diff. Default no-op — the API
+    /// already reloads config/switches/auth itself and says so
+    /// in its response warnings.
+    fn state_restored(&self, _homekit_replaced: bool) {}
+    /// Stop the HomeKit bridge and wait until it is fully down
+    /// before a sealed import swaps the `homekit/` directory
+    /// (review P1-4: the old bridge must not write pairings or
+    /// version into the imported store). The caller restarts it
+    /// via `state_restored(true)` after the swap — and also on
+    /// import failure, onto the unchanged store. Default: no
+    /// bridge, nothing to stop.
+    fn homekit_stop_for_import(&self) -> ServiceFuture<'_> {
+        Box::pin(async { Ok(json!({"status": "ok"})) })
+    }
+    // ---- M4 HomeKit (SPEC §4.4) ----
+    /// Public bridge status for the unauthenticated capabilities
+    /// endpoint. Must never carry the setup code/URI.
+    fn homekit_public(&self) -> JsonValue {
+        use fnp_homekit::HomeKitBridge;
+        serde_json::to_value(fnp_homekit::NullHomeKit::default().status())
+            .unwrap_or_else(|_| json!({"available": false, "status": "unavailable"}))
+    }
+    /// Authenticated bridge detail: setup code/URI, pairing
+    /// count, config number and the read-only aid inventory.
+    fn homekit_detail(&self) -> ServiceFuture<'_> {
+        Box::pin(async {
+            use fnp_homekit::HomeKitBridge;
+            Ok(
+                serde_json::to_value(fnp_homekit::NullHomeKit::default().detail())
+                    .unwrap_or_else(|_| json!({"available": false, "status": "unavailable"})),
+            )
+        })
+    }
+    /// Delete every pairing; pair-setup reopens with the same
+    /// setup code. The API layer enforces explicit confirmation.
+    fn homekit_forget_pairings(&self) -> ServiceFuture<'_> {
+        Box::pin(async { Err(ServiceError::unavailable("homekit bridge is not running")) })
+    }
+    /// New bridge identity (new setup code, all pairings gone).
+    /// The API layer enforces explicit confirmation.
+    fn homekit_reset_identity(&self) -> ServiceFuture<'_> {
+        Box::pin(async { Err(ServiceError::unavailable("homekit bridge is not running")) })
+    }
     /// Entity deleted: clear retained state/discovery topics.
     fn switch_deleted(&self, _kind: &str, _slug: &str) {}
     // ---- M3-B delivery infrastructure ----

@@ -6,9 +6,10 @@
 //! counters (except allocation for a newly created row), `hidden`
 //! flags, scenes, sensors and unknown fields are preserved verbatim —
 //! the whole document is kept as JSON and mutated surgically.
-//! The `homekit/` directory is opened only by the sealed
-//! export/import on explicit user action (passphrase-sealed,
-//! SPEC §6.4); default backups never include it.
+//! The `homekit/` directory is owned by the HAP bridge
+//! (fnp-homekit-hap) and moved only by the sealed export/import
+//! on explicit user action (passphrase-sealed, SPEC §6.4);
+//! default backups never include it.
 
 pub mod auth;
 pub mod backup;

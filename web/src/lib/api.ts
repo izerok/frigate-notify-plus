@@ -106,6 +106,14 @@ export const api = {
   // GET /api/v1/update-check -> {current,latest,update_available,
   //   release_url,checked_at,error}
   updateCheck: () => req<any>('/api/v1/update-check'),
+  // ---- M4 HomeKit (authenticated detail; setup code/URI only
+  // ever come from here, never from capabilities) ----
+  homekit: () => req<any>('/api/v1/controls/homekit'),
+  homekitForget: () => req<any>('/api/v1/controls/homekit/forget-pairings',
+    { method: 'POST', body: JSON.stringify({ confirm: true }) }),
+  homekitReset: () => req<any>('/api/v1/controls/homekit/reset-identity',
+    { method: 'POST', body: JSON.stringify({ confirm: true }) }),
+  controlsMqtt: () => req<any>('/api/v1/controls/mqtt'),
 };
 
 /** Download an attachment endpoint (ledger export, backup,

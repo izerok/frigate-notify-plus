@@ -4,7 +4,7 @@ name: docker-rust
 # musl static binaries, scratch multi-arch images on GHCR + Docker
 # Hub, and (on a v*-rs.* or v*-rc.* tag) a GitHub prerelease with
 # tar assets. Image/release tags use the git tag verbatim (e.g.
-# v1.0.0-rc.1); `rust-edge` always follows the branch/tag head.
+# v1.0.0-rc.2); `rust-edge` always follows the branch/tag head.
 # This workflow NEVER pushes `latest`; latest stays Go until GA.
 
 on:
